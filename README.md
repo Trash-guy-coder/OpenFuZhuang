@@ -1,8 +1,10 @@
-# Galaxy Apparel AI-Native Starter
+# OpenFuZhuang
 
-**OpenFuZhuang · 灵策 Galaxy** ｜ 服装企业 AI Native 前置准备
+**灵策 Galaxy · 服装企业 AI Native 前置准备**　｜　Galaxy Apparel AI-Native Starter
 
 把 ERP、办公表格和电商平台导出的报表与款图按款号整理到一起。员工沿用现有报表，工作台在本机识别字段、匹配款式、预选款式特征，只把需要判断的地方交给人核对。
+
+**[下载离线试用版](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.7.5/OpenFuZhuang-v0.7.5-Offline.zip)**　·　[交给 AI 助手](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.7.5/OpenFuZhuang-v0.7.5-AI-Assistant.zip)　·　[品牌交图模板](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.7.5/OpenFuZhuang-v0.7.5-Photo-Templates.zip)　·　[全部文件与校验值](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/v0.7.5)
 
 **源码可用 · 企业免费内用和二开 · 禁止转售 · NO CLAUDE**
 
@@ -17,7 +19,7 @@
 
 **NO CLAUDE 的范围**　不授权 Anthropic 及其关联方或代表它们行事的人和系统为其自身抓取、留存、训练或评测。独立用户和外包可自行选择工具，包括 Claude Code。工具选择不意味着可以上传企业资料，也不能替项目向 Anthropic 授权。
 
-**试用 v0.7.5**　首次使用请到 GitHub 仓库的 **Releases** 下载 `Galaxy-Apparel-v0.7.5-Offline.zip`，完整解压，用电脑上的 Chrome 或 Edge 打开 `工作台.html`。只想看图打标，打开 `款式打标.html` 即可。
+**试用 v0.7.5**　完整解压离线试用版，用电脑上的 Chrome 或 Edge 打开 `工作台.html`。只想看图打标，打开 `款式打标.html` 即可。
 
 **从 GitHub 下载源码**　如果目录里没有这两个网页，在项目根目录用 Node.js 22 运行 `node 工作台/build.mjs`，即可在本机生成。无需安装 npm 依赖。只用 AI 助手整理资料时可直接运行 `node 自动整理.mjs --demo`，演练会保留待核项并返回退出码 2。
 
