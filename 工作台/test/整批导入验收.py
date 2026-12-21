@@ -84,6 +84,43 @@ def run(pw,work):
           document.body.dispatchEvent(event);
         }""",[heading,base64.b64encode(image).decode()])
         q('#intakeCount').wait_for()
+    def native_drop(allow_picker=True):
+        client=ctx.new_cdp_session(tab)
+        try:
+            box=q('#dropzone').bounding_box()
+            for phase in ['dragEnter','dragOver','drop']:
+                client.send('Input.dispatchDragEvent',{'type':phase,'x':box['x']+32,'y':box['y']+20,
+                    'data':{'items':[],'files':[str(folder.resolve())],'dragOperationsMask':1}})
+        finally:
+            client.detach()
+        q('#intakeCount,[data-do="retryFolder"]').first.wait_for()
+        if q('[data-do="retryFolder"]').count():
+            assert allow_picker,'可读取的目录被错误要求重新选择'
+            assert '没有导入任何新文件' in q('#dialog').inner_text()
+            with tab.expect_file_chooser() as fc:click('retryFolder')
+            fc.value.set_files(folder)
+            print('PASS 本机浏览器限制拖放目录时提示中文，直接重选原目录')
+        else:
+            print('PASS 本机浏览器原生拖放目录')
+        q('#intakeCount').wait_for()
+        assert q('[data-pick-file=sheet]').count()==1 and '1 张图片' in q('#intakeCount').inner_text()
+    def unreadable_drop():
+        # 枚举在第一批返回后中断。不能把残余的历史表带到下一个批次。
+        tab.evaluate(r"""()=>{
+          const partial={name:'资料',isDirectory:true,createReader:()=>{
+            let first=true;
+            return {readEntries(ok,fail){if(first){first=false;ok([{isFile:true,name:'旧表.csv'}])}
+              else fail(new DOMException('failed','EncodingError'))}};
+          }};
+          const event=new DragEvent('drop',{bubbles:true,cancelable:true});
+          Object.defineProperty(event,'dataTransfer',{value:{files:[],items:[
+            {kind:'file',webkitGetAsEntry:()=>partial}]}});
+          document.body.dispatchEvent(event);
+        }""")
+        q('[data-do="retryFolder"]').wait_for()
+        assert '没有导入任何新文件' in q('#dialog').inner_text() and '旧表.csv' not in q('#dialog').inner_text()
+        click('close')
+        print('PASS 目录中途失败后丢弃不完整的清单，取消不改变本批')
     def sizes(where):
         for width in [320,360,390,540,768,1024,1280]:
             tab.set_viewport_size({'width':width,'height':900})
@@ -148,7 +185,9 @@ def run(pw,work):
             q('#dialog').screenshot(path=args.shots/'folder.png',animations='disabled')
             tab.keyboard.press('Escape')
             q('dialog[open]').wait_for(state='detached')
-        q('#batchFolder').set_input_files(folder)
+        unreadable_drop()
+        stage(1)
+        native_drop()
         click('acceptIntake')
         stage(4)
         assert q('.headcount').inner_text()=='159'
@@ -165,6 +204,9 @@ def run(pw,work):
         tab.keyboard.press('8')
         q('[data-tag="exit"]:visible').first.click()
         q('#tagRoom').wait_for(state='detached')
+        assert '动销款' in q('.story').inner_text()
+        unreadable_drop()
+        stage(4)
         assert '动销款' in q('.story').inner_text()
         q('#styleSearch').fill('没有此款')
         assert q('#card').is_disabled() and '本批未找到' in q('#styleHint').inner_text()
@@ -268,6 +310,18 @@ def run(pw,work):
         click('delivery')
         assert excel()['问题汇总'].max_row==4
         reset()
+        drop('经营核算.csv',('主体代号,渠道,期间,款号,版次,统计口径,净收入,成本,渠道费\n'
+                        'AC,线上,2026-09,A,V1,结算,7395,495.29,45').encode())
+        stage(2)
+        click('check')
+        stage(3)
+        click('delivery')
+        stage(4)
+        drop('K0159_正反面平铺合图.png',image)
+        assert '受限分区不接收款图' in q('#toast').inner_text()
+        assert q('.headcount').inner_text()=='1' and '款式图片' not in excel().sheetnames
+        reset()
+        print('PASS 受限分区不读取拖入的图片，原有报表可独立交付')
         q('#inspectFirst').uncheck()
         print('PASS 按未配款原因和原表联动筛选，切换后不遗留旧条件，Excel 可回查原行')
         sample=(heading+'\nK0159,AA-9,雾蓝色,').encode()
@@ -279,6 +333,9 @@ def run(pw,work):
         q('[data-do="go"][data-step="3"]').click()
         q('[data-cell="尺码"]').fill('S')
         assert guarded()
+        drop('K0159_正反面平铺合图.png',image)
+        assert '先保存当前行' in q('#toast').inner_text()
+        assert guarded() and q('[data-cell="尺码"]').input_value()=='S'
         click('edit')
         assert guarded()
         click('delivery')
@@ -349,6 +406,25 @@ def run(pw,work):
         assert state['day'] in q('#batch').inner_text() and q('[data-tab=ok] strong').inner_text()=='1'
         assert not bad,bad
         print('PASS 跨日续标先确认截止日，恢复、撤销、重做保持一致')
+        # 和流式导出测试一样，以离线拦截的页面模拟允许读取目录的来源。不会监听端口。
+        url='http://127.0.0.1:18911/ofz-folder-check.html'
+        tab.route(url,lambda route:route.fulfill(body='<input type="file" id="build">',content_type='text/html; charset=utf-8'))
+        tab.goto(url)
+        assert bad==['network'],bad
+        bad.clear()
+        q('#build').set_input_files(args.app.resolve())
+        tab.evaluate("""async()=>{const text=await document.getElementById('build').files[0].text();
+            document.open();document.write(text);document.close()}""")
+        q('#dropzone').wait_for()
+        native_drop(allow_picker=False)
+        click('acceptIntake')
+        stage(4)
+        assert q('.headcount').inner_text()=='159'
+        q('#styleSearch').fill('K0159')
+        q('#styleSearch').press('Enter')
+        q('#cardImages img').first.wait_for()
+        assert not bad,bad
+        print('PASS 允许读取目录的离线模拟来源，原生拖入 159 款并显示末款原图')
     finally:
         browser.close()
 if __name__=='__main__':

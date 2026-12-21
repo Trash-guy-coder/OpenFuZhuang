@@ -648,6 +648,7 @@ async function operate(el){
     case 'sample':return download(asXlsx('三表练习'),'Galaxy-三表练习.xlsx');
     case 'pick':return $('files').click();
     case 'batchFolder':return $('batchFolder').click();
+    case 'retryFolder':close();return $('batchFolder').click();
     case 'acceptIntake':return acceptIntake();
     case 'paste':
       modal('粘贴一张报表',`<p>从 WPS、飞书或钉钉复制表头和明细。先删除个人资料与未经授权的列。</p><label class="stack">表格内容<textarea rows="8" id="paste" spellcheck="false" placeholder="从表头开始粘贴，保持列间制表符"></textarea></label><p id="pasteHint" role="status" class="warn"></p><div class="btns end">${btn('close','取消')}${btn('readPaste','导入表格','primary')}</div>`);

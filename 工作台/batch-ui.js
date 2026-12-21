@@ -124,17 +124,23 @@ function attachReport(added){
   const {tables,media}=intakeInputs();
   showIntake({...prior,tables:[...prior.tables,...group.tables],checked:new Set([...tables,...media,...group.tables]),keepPictures:!!$('batchImages')?.checked});
 }
+function canAddPictures(){
+  if(!batch.result)return true;
+  if(batch.step===4&&batch.zone!=='common'||!batch.result.zones.common){
+    toast('请在普通业务资料分区补图。受限分区不接收款图。');return false;
+  }
+  if(dirty){toast('请先保存当前行的修正，再补图。');return false}
+  return true;
+}
 async function receiveFiles(files){
   if(!files.length)return;
   if(batch.demo)return toast('请先退出示例，再导入自己的资料。');
   const plan=planIntake(files);
   const supplement=!!batch.result;
   if(supplement){
-    if(batch.step===4&&batch.zone!=='common'||!batch.result.zones.common)
-      return toast('请在普通业务资料分区补图。受限分区不接收款图。');
+    if(!canAddPictures())return;
     if(!plan.folder&&plan.tables.length)
       return toast('这一批已整理。需要补表时，请回到「核对字段」点「调整字段」。原来的修正请先保存。');
-    if(dirty)return toast('请先保存当前行的修正，再补图。');
   }
   if(plan.folder||plan.excluded.system||!plan.tables.length&&!hasInput()&&!library?.styles)
     return showIntake({...plan,supplement});
@@ -143,12 +149,20 @@ async function receiveFiles(files){
 }
 async function acceptDrop(dt){
   if(walking)return toast('正在查看文件夹，请等本次选择完成。');
+  if(!canAddPictures())return;
   walking=true;
   const prior=batch,step=batch.step,result=batch.result;
   try{
-    const selection=await dropFiles(dt);
+    let selection;
+    try{selection=await dropFiles(dt)}
+    catch(err){if(!(err instanceof DOMException))throw err;selection=null}
     if(busy||batch!==prior||batch.step!==step||batch.result!==result||document.querySelector('dialog[open]'))
       return toast('页面已切换，未加入拖放的资料。请重新选择。');
+    if(!canAddPictures())return;
+    if(selection===null){
+      const note=batch.result?'本批保留，选中的文件夹只用来补图。':'若还要一起选散放的报表，请先放入这批资料的第一层。';
+      return modal('请重新选择文件夹','<p>浏览器无法直接读取这次拖入的目录。没有导入任何新文件。点下方按钮，选回同一份资料。</p><p>'+note+'</p><div class="btns end">'+btn('close','取消')+btn('retryFolder','选择文件夹','primary')+'</div>');
+    }
     await receiveFiles(selection);
   }finally{walking=false}
 }

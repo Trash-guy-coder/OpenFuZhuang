@@ -79,12 +79,15 @@ function imageTitle(type,number,view){
   return type+' '+photoNo(number)+(hint?' · '+hint:'');
 }
 async function dropFiles(dt){
-  const plain=[...dt.files],roots=[...(dt.items||[])].filter(x=>x.kind==='file').map(x=>x.webkitGetAsEntry?.());
-  if(!roots.some(x=>x?.isDirectory))return plain;
-  if(roots.some(x=>!x))throw Error('有文件无法读取，请重新选择本批文件夹。');
+  const plain=[...dt.files],items=[...(dt.items||[])].filter(x=>x.kind==='file');
+  const roots=items.map(x=>x.webkitGetAsEntry?.());
+  const folder=roots.some(x=>x?.isDirectory);
+  if(!folder)return plain;
+  if(roots.some(x=>!x))return null;
   const files=[];
-  async function walk(entry,deep=0){
-    if(!entry||deep>12)throw Error('目录层级太深，请只选择本批资料所在的文件夹。');
+  async function walk(entry,deep=0,prefix=''){
+    if(deep>12)throw Error('目录层级太深，请只选择本批资料所在的文件夹。');
+    const path=prefix+entry.name;
     if(entry.isDirectory){
       const reader=entry.createReader();
       for(;;){
@@ -92,15 +95,16 @@ async function dropFiles(dt){
         if(!entries.length)break;
         for(const child of entries){
           if(child.isDirectory&&/^(?:\.|~\$|__MACOSX$)/i.test(child.name))continue;
-          await walk(child,deep+1);
+          await walk(child,deep+1,path+'/');
         }
       }
     }else if(entry.isFile){
       // 这里只列名称。历史表、临时文件和用户取消勾选的文件均不访问文件内容。
-      files.push({entry,path:entry.fullPath.replace(/^\//,''),name:entry.name});
+      files.push({entry,path,name:entry.name});
       if(files.length>40036)throw Error('文件过多，请按品牌或波段分批。');
     }
   }
+  // 部分 file: 页面能列出入口但无法枚举目录。任何一步失败均不返回部分清单。
   for(const entry of roots)await walk(entry);
   if(!files.length)throw Error('文件夹里没有可选文件，请选择本批资料所在的目录。');
   return files;

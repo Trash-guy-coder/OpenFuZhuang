@@ -2,7 +2,7 @@
 
 先用示例走一遍，再换自己的表。第一次只要一台电脑、一个文件。
 
-[下载工作台](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.9.0/OpenFuZhuang.html)　·　[回项目首页](../README.md)
+[下载工作台](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.9.1/OpenFuZhuang.html)　·　[回项目首页](../README.md)
 
 ## 1　打开文件，先试一件衬衫
 
@@ -49,7 +49,7 @@
 
 ### 一次选好一批资料
 
-把同一品牌本批要用的报表放进一个专用文件夹，点首页的 **选择文件夹**。也可以把文件夹拖到首页。只把这批确实要整理的资料放进去。
+把同一品牌本批要用的报表放进一个专用文件夹，点首页的 **选择文件夹**。如果拖入时浏览器提示「请重新选择文件夹」，直接点提示框里的按钮，选回同一目录。没有读完整的目录不会加入本批。
 
 ![文件夹确认框。示例选中商品色码表、设计评审表和五张散图](./images/folder.png)
 
@@ -91,7 +91,7 @@ JK001_模特上身多视角02.jpg
 JK001_设计细节图01.jpg
 ```
 
-同一个款号的色码共用一组图。换成自己的款号后再交。已有带图 XLSX 可以直接使用。[一页交图说明](../工作台/品牌交图说明.pdf) · [空表和示例](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.9.0/OpenFuZhuang-v0.9.0-Photo-Templates.zip)
+同一个款号的色码共用一组图。换成自己的款号后再交。已有带图 XLSX 可以直接使用。[一页交图说明](../工作台/品牌交图说明.pdf) · [空表和示例](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.9.1/OpenFuZhuang-v0.9.1-Photo-Templates.zip)
 
 ## 5　找回结果，下次少做一步
 
