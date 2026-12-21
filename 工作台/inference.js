@@ -50,9 +50,8 @@ function makeInference(ort,reference,assets,notify=()=>{},localLoader=''){
     }
     return ids.slice(0,47).concat(102);
   }
-  async function language(names){
-    const missing=[...new Set(names)].filter(k=>!embeddings.has(k));
-    if(!missing.length)return new Map(names.map(k=>[k,embeddings.get(k)]));
+  async function encodeTexts(missing,title,accept){
+    if(!missing.length)return;
     const net=await session('zh');
     if(!tokenMap)tokenMap=new Map(new TextDecoder().decode(await asset('vocab.txt')).trim().split(/\r?\n/).map((w,j)=>[w,j]));
     for(let i=0;i<missing.length;i+=8){
@@ -64,16 +63,37 @@ function makeInference(ort,reference,assets,notify=()=>{},localLoader=''){
       const out=r.last_hidden_state.data;
       for(let j=0;j<n;j++){
         const v=unit(out.subarray(j*width*512,j*width*512+512));
+        accept(labels[j],v);
+      }
+      notify(title,Math.min(i+8,missing.length),missing.length);
+    }
+  }
+  async function language(names){
+    const missing=[...new Set(names)].filter(k=>!embeddings.has(k));
+    await encodeTexts(missing,'理解陌生表头',(label,v)=>{
         const ranks=fields.map(([k,[literal,group]])=>{
           const a=dot(literal,v),b=dot(group,v);
           return [k,Math.max(.65*a+.35*b,.1*a+.9*b)];
         }).sort((a,b)=>b[1]-a[1]);
         if(embeddings.size>=1800)embeddings.delete(embeddings.keys().next().value);
-        embeddings.set(labels[j],ranks);
-      }
-      notify('理解陌生表头',Math.min(i+8,missing.length),missing.length);
-    }
+        embeddings.set(label,ranks);
+    });
     return new Map(names.map(k=>[k,embeddings.get(k)]));
+  }
+  // 与字段识别共用本机模型。缓存的只有公开示例向量，用户的提问既不保存也不进入表头缓存。
+  let phrases;
+  async function rankTasks(question,anchors){
+    if(!phrases){
+      const examples=Object.entries(anchors).flatMap(([kind,list])=>list.map(text=>[text,kind]));
+      const types=new Map(examples),vecs=[];
+      await encodeTexts([...types.keys()],'准备本机问答',(text,v)=>vecs.push([types.get(text),v]));
+      phrases=vecs;
+    }
+    const scores=new Map();
+    await encodeTexts([question],'理解这句话',(_,q)=>{
+      for(const [kind,v] of phrases)scores.set(kind,Math.max(scores.get(kind)??-1,dot(q,v)));
+    });
+    return [...scores].sort((a,b)=>b[1]-a[1]);
   }
   function order(vec,refs){
     return refs.map((v,i)=>[i,dot(vec,v)]).sort((a,b)=>b[1]-a[1]);
@@ -127,6 +147,6 @@ function makeInference(ort,reference,assets,notify=()=>{},localLoader=''){
         view:angle,gap:Math.round((v[0][1]-v[1][1])*10000),category:angle<0?'':reference.names[c[0][0]]};
     }finally{bitmap.close()}
   }
-  return {language,picture,classify,pixels};
+  return {language,picture,classify,pixels,rankTasks};
 }
 if(typeof module!=='undefined')module.exports={makeInference};

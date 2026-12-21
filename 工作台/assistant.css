@@ -1,0 +1,51 @@
+/* 一条输入栏贯穿导入、核对和交付。查询与上传复用同一页，不再叠加对话窗口。 */
+.intro.importBand{padding:clamp(22px,2vw,32px) 0 22px;gap:11px 24px}
+.intro.importBand .askStart{grid-column:1/-1;margin-top:8px}
+.askWrap{min-width:0;max-width:100%;margin:18px 0 0;line-height:1.55}
+.askLine{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:15px;align-items:center;
+  border:1px solid #d6d6d1;background:#f8f8f6;padding:6px 7px 6px 17px}
+.askLine:focus-within{border-color:#161615;background:white;box-shadow:0 0 0 1px #161615}
+.askLine label{cursor:text;font-size:13px;font-weight:600;white-space:nowrap;color:#1d1d1b;border-right:1px solid #c8c8c5;padding-right:15px}
+.askLine input#taskPrompt{font:inherit;font-size:14px;display:block;width:100%;min-width:0;min-height:36px;
+  height:36px;color:#121211;border:none;padding:0;outline:none;box-shadow:none;background:none}
+.askLine input#taskPrompt::placeholder{color:#676764;opacity:1}
+.askLine button.sendTask,.askLine button.sendTask:focus{min-height:36px;min-width:36px;padding:0;color:white;background:#181817;border:1px solid #181817}
+.askLine .sendTask svg{transform:rotate(-90deg)}
+.askLine .sendTask:hover:not(:disabled){background:#383835;color:white}
+.askStart .askLine{padding:9px 10px 9px 20px}
+.askStart .askLine input#taskPrompt{font-size:15px}
+#taskAnswer:not([hidden]){position:relative;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;
+  gap:10px 24px;background:#f8f8f6;border:1px solid #d6d6d1;border-top:none;padding:14px 46px 14px 18px;min-width:0}
+.taskText{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere;flex:1 1 380px}
+.taskText strong,.fieldQuestion strong{font-weight:600;font-size:15px;line-height:1.6;color:#111}
+.taskText span,.fieldQuestion p{font-size:14px;color:#484844;line-height:1.68;white-space:pre-line;margin:0}
+.taskActions{display:flex;flex-wrap:wrap;min-width:0;gap:8px}
+.taskActions button.small{color:#191918;background:white;white-space:normal;max-width:100%;overflow-wrap:anywhere;min-height:33px}
+.taskActions button.small:hover{border-color:#111}
+#taskAnswer .taskClose{position:absolute;right:6px;top:7px;width:32px;height:32px;min-height:0;padding:0}
+.fieldQuestion{display:flex;justify-content:space-between;gap:12px 18px;align-items:center;flex-wrap:wrap;
+  background:#fbf4ed;border-left:3px solid #ad4f2e;padding:16px 20px;margin-bottom:16px}
+.quickGoods .title{gap:12px;flex-wrap:wrap}
+.quickGoods .title>div{min-width:0;overflow-wrap:anywhere}
+#mapOptions>summary{cursor:pointer;font-size:14px;padding:11px 0;width:fit-content}
+#mapOptions>.btns{margin:4px 0 15px}
+.fieldQuestion>div:first-child{flex:1 1 300px}
+.fieldQuestion p{margin-top:4px}
+@media(max-width:750px){
+  .intro.importBand{gap:10px;padding:21px 0 16px}
+  .importActions{margin:4px 0 0}
+  .intro.importBand .askStart{margin:4px 0 0}
+  .askWrap{margin-top:13px}
+  .askLine,.askStart .askLine{gap:9px;padding:6px 7px 6px 11px}
+  .askLine label{padding-right:9px;font-size:12px}
+  .askLine input#taskPrompt,.askStart .askLine input#taskPrompt{font-size:14px}
+  .askLine button.sendTask{width:36px}
+  #taskAnswer:not([hidden]){padding:12px 35px 12px 12px}
+  #taskAnswer .taskClose{top:6px;right:2px}
+  .fieldQuestion{padding:14px}
+  .taskActions button.small{min-height:38px}
+}
+@media(max-width:540px){
+  .askStart .askLine label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);padding:0;border:0}
+  .askStart .askLine{grid-template-columns:minmax(0,1fr) auto}
+}

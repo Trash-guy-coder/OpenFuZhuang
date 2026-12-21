@@ -21,7 +21,7 @@ const plateData=[
   [0,'正反面平铺合图','正面与背面合在一张，按一张原图归档。'],
   [1,'正面','上身照按实际拍摄角度提供。'],
   [1,GALAXY_CASE.local?'侧面':'背面','第二张可以是侧面、背面或其他角度。'],
-  [2,GALAXY_CASE.local?'定制挂环特写':'门襟与纽扣','默认一张设计细节，可用单处特写或细节拼版。'],
+  [2,GALAXY_CASE.local?'白色挂钩特写':'门襟与纽扣','默认一张设计细节，可用单处特写或细节拼版。'],
   [2,GALAXY_CASE.local?'小狗刺绣特写':'胸袋明线特写','有第二个细节时可以再加一张，最多两张。']
 ];
 const caseName=GALAXY_CASE.local?'粉色短款外套':'雾蓝条纹衬衫';
@@ -37,7 +37,7 @@ let plateIndex=0;
 function lookbook(){
   return `<section class="lookbook" aria-labelledby="lookTitle">
     <div class="lookTop">
-      <div class="lookName"><span class="redFlag">示例</span><h2 id="lookTitle">${caseName}</h2><span class="caseCode">JK001</span></div>
+      <div class="lookName"><span class="redFlag">${GALAXY_CASE.local?'仅本机':'示例'}</span><h2 id="lookTitle">${caseName}</h2><span class="caseCode">JK001</span></div>
       <div class="plateFilters" role="group" aria-label="查看案例图片">
         ${['全部',...plateTypes].map((t,i)=>btn('plateFilter',t+'<sup>'+[5,1,2,2][i]+'</sup>','filterKey',`data-i="${i-1}" aria-pressed="${!i}"`)).join('')}
       </div>
@@ -247,6 +247,9 @@ function photoDelivery(){
 }
 const cardLabel=card=>card.款号+(card.色码.length?'　/　'+card.色码.length+' 个色码':card.图片?'　/　'+card.图片.length+' 张图':'');
 function cardSelector(cards){
+  if(cards.length<=12)return `<div class="stack jumpStyle">
+    <label for="card">选择款号 <small>本批 ${fmt(cards.length)} 款</small></label>
+    <select id="card">${styleOptions(cards)}</select></div>`;
   return `<div class="stack jumpStyle">
     <label for="styleSearch">查找款式 <small>本批 ${fmt(cards.length)} 款</small></label>
     <input id="styleSearch" type="search" placeholder="输入款号或 SKU 编码，按回车定位" autocomplete="off" aria-describedby="styleHint">
@@ -261,7 +264,7 @@ function styleOptions(cards){
 function chooseStyle(index){
   const card=batch.result.cards[index];
   if(!card)return;
-  batch.card=index;
+  batch.card=index;lastTopic={kind:'cards',code:card.款号};
   if(styleTags.reviewable(card))batch.tagCursor=card.款号;
   render();
   $('styleSearch')?.focus({preventScroll:true});
@@ -401,12 +404,15 @@ async function photoOperate(op,el){
       if(library||hasInput())return;
       const files=[asXlsx('合图与多视角案例')];
       // 案例也走真实的导入与配款流程。逐列练习沿用原先那张图表。
-      if(!inspectFirst&&!GALAXY_CASE.local){
+      if(!inspectFirst){
         const csv=(name,rows)=>new File(['\uFEFF'+rows.join('\r\n')],name+'.csv',{type:'text/csv'});
-        files.push(csv('商品色码',['款号,SKU编码,颜色,尺码',...['S','M','L'].map(size=>'JK001,JK001-BL-'+size+',雾蓝色,'+size)]),
+        const pink=GALAXY_CASE.local,colour=pink?'粉色':'雾蓝色',suffix=pink?'PK':'BL';
+        const [first,second]=pink?['胸前图案太抢眼，缩小一点再看。','小狗刺绣缩小后更干净，保留粉色和立领。']:
+          ['口袋条纹错位，穿在外套里显得太花。','口袋对齐条纹，保留明线，正面更干净。'];
+        files.push(csv('商品色码',['款号,SKU编码,颜色,尺码',...['S','M','L'].map(size=>'JK001,JK001-'+suffix+'-'+size+','+colour+','+size)]),
           csv('设计评审',['款号,开发号,版次,评审时间,结果,原因',
-            'JK001,K17,V1,2026-09-01 14:00,改后再看,口袋条纹错位，穿在外套里显得太花。',
-            'JK001,K17,V2,2026-09-03 10:30,通过,口袋对齐条纹，保留明线，正面更干净。']));
+            'JK001,K17,V1,2026-09-01 14:00,改后再看,'+first,
+            'JK001,K17,V2,2026-09-03 10:30,通过,'+second]));
       }
       return load(files,false,'DEMO-JK001');
     }

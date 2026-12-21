@@ -43,6 +43,25 @@ def main(app,n):
             q('#cardImages img').first.wait_for()
             assert q('#card option').count()<=101
             print('按 SKU 定位到最后一款，款图可见，秒',round(perf_counter()-t1,2),flush=True)
+            def ask(text):
+                q('#taskPrompt').fill(text)
+                q('#taskPrompt').press('Enter')
+                q('#view[aria-busy=false]').wait_for()
+                return q('#taskAnswer').inner_text().replace(',','')
+            assert f'K{n:06d}' in ask(f'查 SKU{n:07d}')
+            assert '1 张平铺图' in ask('这款有没有平铺图')
+            assert str(n-1)+' 款没带图' in ask('给摄影师补图清单')
+            with tab.expect_download(timeout=150000) as sheet:q('#taskAnswer [data-do=taskChoice]').first.click()
+            check=home/'missing.xlsx'
+            sheet.value.save_as(check)
+            wb=load_workbook(check,read_only=True)
+            try:
+                ws=wb['款式图片']
+                assert ws.max_row==n
+                assert ws['A2'].value=='K000001' and ws[f'A{n}'].value==f'K{n-1:06d}'
+                assert len(wb.sheetnames)==1 and ws.max_column==7
+            finally:wb.close()
+            print('PASS 末款连问与补图表，缺图',n-1,'款，末款未误入，秒',round(perf_counter()-t1,2),flush=True)
             t2=perf_counter()
             with tab.expect_download(timeout=150000) as grab:q('[data-do=excel]').click()
             output=home/'result.xlsx'

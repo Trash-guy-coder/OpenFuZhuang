@@ -16,7 +16,7 @@ const engine=makeCleaner(db,kit,cat);
 const output=makeOutput(db,cat,engine,deps);
 const mapping=makeRules(db,cat,engine,sha);
 const ai=makeInference(ort,GALAXY_REFERENCES,localWeight,notify);
-const learned=makeUnderstanding(db,cat,ai);
+const learned=makeUnderstanding(db,cat,ai),assistant=makeDeskAssistant();
 const checker=makeImageCheck(cat,deps,streams);
 const album=makeAlbum(cat,engine,deps,streams,checker);
 const registry=makeRegistry(db,cat,engine,learned,deps),vault=makeVault(registry,cat,deps);
@@ -89,11 +89,26 @@ async function invoke(msg){
   }
   if(/^lib|^match|^vision/.test(msg.type))return desk.run(msg);
   switch(msg.type){
+    case 'suggestTask':{
+      if(typeof msg.text!=='string'||msg.text.length>100||assistant.interpret(msg.text).kind!=='unknown')return '';
+      try{return assistant.suggest(await ai.rankTasks(msg.text,assistant.anchors))}
+      catch{return ''}
+    }
+    case 'reviewTasks':{
+      if(!result?.zones.common)return [];
+      const groups=output.reviewGroups(result.rows.filter(r=>r.zone==='common'));
+      return groups.filter(g=>msg.unbound?g.state==='可用未配款':g.state==='待核').slice(0,6);
+    }
+    case 'needPhotos':return output.imageChecklist(result,msg.category);
     case 'nextBatch':{
       parts=[];plans={};current=null;result=null;desk.reset();
       return desk.info();
     }
     case 'ready':return {catalog:cat.catalog,zones:cat.zoneNames,lexicon:engine.lexicon,reasons:engine.reasons,
+      departments:db.departments.map(({name,start,boundary,ids})=>{
+        const {name:title,report,required,oneOf,paths,software}=db.sources.find(s=>s.id===ids[0]);
+        return {name,start,boundary,title,report,required,oneOf,paths,software};
+      }),
       views:cat.views,maxPerStyle:cat.maxPerStyle,detailLimit:cat.detailLimit,version:output.version,standard:db.version,results:db.results};
     case 'load':{
       if(msg.demo&&desk.book())throw Error('请先锁定当前品牌库，再进入练习。');

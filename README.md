@@ -2,27 +2,43 @@
 
 <p align="center">
   <strong>服装企业的离线数据整理工作台</strong><br>
-  把报表、款图和过稿意见按款号放在一起。员工沿用原表，只核对拿不准的地方。
+  把原表和款图拖进来，按款号整理。直接问「哪些款缺图」「这款为什么没过稿」，回到原表核对。
 </p>
 
 <p align="center">
-  <a href="https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.9.1/OpenFuZhuang.html"><img src="./docs/images/download.svg" width="246" height="52" alt="下载单文件工作台 OpenFuZhuang.html"></a><br>
-  <sub>v0.9.1　·　约 164 MB，含本机模型　·　下载后用电脑上的 Chrome 或 Edge 打开</sub>
+  <a href="https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.10.0/OpenFuZhuang.html"><img src="./docs/images/download.svg" width="246" height="52" alt="下载单文件工作台 OpenFuZhuang.html"></a><br>
+  <sub>v0.10.0　·　约 164 MB，含本机模型　·　下载后用电脑上的 Chrome 或 Edge 打开</sub>
 </p>
 
 <p align="center">
-  <a href="./docs/quick-start.md">图文教程</a>　 ·　 <a href="#交给-ai-助手">交给 AI 助手</a>　 ·　 <a href="#按部门分工">部门清单</a>　 ·　 <a href="https://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/v0.9.1">其他下载</a>
+  <a href="./docs/quick-start.md">图文教程</a>　 ·　 <a href="#交给-ai-助手">交给 AI 助手</a>　 ·　 <a href="#按部门分工">部门清单</a>　 ·　 <a href="https://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/v0.10.0">其他下载</a>
 </p>
 
-![工作台首页。可选择本地报表、粘贴表格，或使用雾蓝条纹衬衫的五张自绘款图练习](./docs/images/start.png)
+![工作台首页。输入一句要求、拖入文件或直接粘贴表格。可用自绘衬衫的五张图练习](./docs/images/start.png)
 
 ## 先试一款
 
-1. **打开** `OpenFuZhuang.html`，点 **用示例试一遍**。不用安装、注册或准备自家资料。
-2. **看结果**。示例衬衫 `JK001` 有 3 个尺码、5 张图和 2 次评审。第一版为什么没过，第二版改了哪里，都能回到原记录看。
-3. **下载 Excel**。点「使用说明」左列的蓝字就能跳到明细。想换自己的表，点右上角 **退出示例**。
+1. 打开 `OpenFuZhuang.html`，点 **用示例试一遍**。无需安装、注册或填写公司情况。
+2. 输入 **这款为什么没过稿**，按回车。再问 **那第二版呢**。点回答下方的原始记录，可以对照 5 张图和两次评审原话。
+3. 点 **下载 Excel**。第一张工作表可以直接跳到明细。换自家资料前，先点 **退出示例**。
 
-![示例结果。左侧对照款图、色码和两次评审，右侧可下载 Excel、补标或另存原图](./docs/images/result.png)
+![本机助手按 JK001 找到第一版“改后再看”的原始理由和出处。下方是原图、色码和两次评审](./docs/images/assistant.png)
+
+## 直接说要做什么
+
+按 **Ctrl + K** 聚焦本机助手。可以先说要求再拖表，也可以直接拖表，整理完再问。一次处理一个要求。
+
+| 你可以这样说 | 工作台会怎么做 |
+| --- | --- |
+| 我是设计，先导什么表 | 列出第一张表、要取的列，提供部门清单 |
+| 聚水潭第一步导什么 | 显示现有导出指引，保留原款号和 SKU |
+| 这批还有什么问题 | 把同类问题合在一起，点一下回到第一条 |
+| 找出缺上身图的款 | 按款去重，可下载补图表，图片不必填满 |
+| 查 00127 的 SKU | 显示色码、图片和评审来源。多个候选可以接着说「看第二个」 |
+| 这款是怎么配上的 | 分组显示匹配依据，点原始记录回查 |
+| 哪些是利润款 | 只查原表或人工确认过的标签 |
+
+内置规则和中文模型在本机运行，支持表格整理相关的短句。拿不准会先问你。它不会联网调用通用聊天模型、替你改原表或决定款式角色。
 
 ## 换成自己的报表
 
@@ -36,10 +52,10 @@
 把表拖进首页，或从 WPS、飞书、钉钉复制表头和明细，直接按 **Ctrl + V**。列名清楚的普通表会自动整理。遇到多义列、未识别的列或受限资料，工作台会停下来请你核对。
 
 - **表和图在一起**　点「选择文件夹」。报表和图片 ZIP 放第一层，散图可放子文件夹。确认选中的资料再开始。
-- **图片晚点到**　先出表。把收到的图片拖到结果页，输入款号或 SKU 找到对应款。图没交齐也能下载。
+- **图片晚点到**　问「哪些款还没图」，点「下载补图表」。把收到的图片拖到结果页即可。
 - **一批做不完**　中途点「核对进度」保存。下次按原顺序选同批文件再读取进度。Excel 的「问题汇总」可以按原因回查首条记录。
 
-[看「货号」怎么选、图片怎么交、结果在哪找](./docs/quick-start.md)　·　[下载品牌交图模板](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.9.1/OpenFuZhuang-v0.9.1-Photo-Templates.zip)
+[看「货号」怎么选、图片怎么交、结果在哪找](./docs/quick-start.md)　·　[下载品牌交图模板](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.10.0/OpenFuZhuang-v0.10.0-Photo-Templates.zip)
 
 ## 看图打标
 
@@ -55,9 +71,11 @@
 
 ## 交给 AI 助手
 
-下载 [AI 助手包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.9.1/OpenFuZhuang-v0.9.1-AI-Assistant.zip) 并解压。让能在本机运行 **Node.js 22** 的助手打开项目，复制下面这段话，把文件夹改成你授权的本批资料位置。
+下载 [AI 助手包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.10.0/OpenFuZhuang-v0.10.0-AI-Assistant.zip) 并解压。让能在本机运行 **Node.js 22** 的助手打开项目，复制下面这段话，把文件夹改成你授权的本批资料位置。
 
-> 请先读 AGENTS.md，只在本机整理「本批资料」中的报表和款图。原件不动，结果放新目录。按款号和 SKU 配款，生成带图核对页。遇到不明确的地方，按原因合并后列给我。缺角色或有特征待确认时，给我打开款式打标页。不要外传资料。
+> 请先读 AGENTS.md，只在本机整理「本批资料」中的报表和款图。原件不动，结果放新目录。按款号和 SKU 配款，生成带图核对页。货号含义不明或有重名列时，优先给我本机列名确认页。其余问题按原因合并，想补图时给我补图清单。缺角色或有特征待确认时，给我打开款式打标页。不要外传资料。
+
+能操作本机文件的 Codex 等助手可以用这个入口。按页面选好列，点「保存给助手」，把结果文件的位置交给它继续，无需手改 JSON。外部助手能读取什么由其运行环境和权限决定。
 
 [完整提示词](./交给AI整理.txt)　·　[助手命令与打标回填](./工作台/助手操作说明.md)
 
@@ -77,7 +95,7 @@
 <details>
 <summary><strong>完整离线包、款式库和大批量交图</strong></summary>
 
-下载 [完整离线包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.9.1/OpenFuZhuang-v0.9.1-Offline.zip) 并全部解压。打开 `工作台.html` 整理资料，`款式打标.html` 可单独打标，`index.html` 可查部门清单和连接配置。
+下载 [完整离线包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.10.0/OpenFuZhuang-v0.10.0-Offline.zip) 并全部解压。打开 `工作台.html` 整理资料，`款式打标.html` 可单独打标，`index.html` 可查部门清单和连接配置。
 
 - 第一次想存历史，先新建品牌款式库。以后打开同一个库，只交新增资料。清理浏览器或换电脑前请另存加密备份，口令和原图分开保管。
 - 每款最多 6 张图，正反平铺可合可分，模特上身角度不限，细节图默认 1 张、最多 2 张。支持带图 XLSX 或商品表加图片 ZIP。
@@ -114,7 +132,7 @@ node 自动整理.mjs --demo
 
 维护者可用 `python 工作台/test/发布验收.py` 在本机跑回归。加 `--stress` 可覆盖 12 万行表格、4 万张小图、带图 Excel 和跨批恢复。[验收环境与步骤](./工作台/使用说明.md#维护者本机验收)
 
-[含离线网页的源码包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.9.1/OpenFuZhuang-v0.9.1-Source-Offline.zip) · [校验值](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.9.1/SHA256SUMS.txt) · [验收记录](./工作台/验收记录.md) · [技术选型](./工作台/研究/开源选型与源码研究.md) · [试点方案](./工作台/方案.md)
+[含离线网页的源码包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.10.0/OpenFuZhuang-v0.10.0-Source-Offline.zip) · [校验值](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.10.0/SHA256SUMS.txt) · [验收记录](./工作台/验收记录.md) · [技术选型](./工作台/研究/开源选型与源码研究.md) · [试点方案](./工作台/方案.md)
 
 </details>
 

@@ -60,7 +60,7 @@ def audit_samples(temp):
     print('PASS',len(bundles),'份业务包，目录链接',links,'处，问题定位',n,'处',flush=True)
 
 def browser_tests(temp,stress):
-    for name in ['快速上手验收','整批导入验收','界面验收','看图核对','多视角验收','助手验收','跨批验收']:
+    for name in ['快速上手验收','本机助手验收','整批导入验收','界面验收','看图核对','多视角验收','助手验收','跨批验收']:
         python(name)
     python('跨批验收','--practice',ROOT/'工作台/示例/跨批练习')
     if not stress:
@@ -68,6 +68,7 @@ def browser_tests(temp,stress):
         return
     python('浏览器验收','--large')
     python('大批量核对验收')
+    python('本机助手验收','--app',ROOT/'工作台.html')
     embed,many,tags=temp/'混合嵌图',temp/'多文件',temp/'打标'
     python('大文件样本',embed,'--count',768,'--width',512,'--height',448,'--rows',120000)
     python('大文件样本',many,'--many',40000)

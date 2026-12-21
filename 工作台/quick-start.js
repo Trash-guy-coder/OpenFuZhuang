@@ -1,13 +1,17 @@
 'use strict';
 // 只省略明确无歧义的本批预览。文件仍走原来的读取、逐行校验、配款和分区导出流程。
-function canPreviewDirectly(info, plans, tables, media) {
+function canPreviewDirectly(info, plans, tables, media, confirmedGoods=null) {
   if(!info.length||media.only||media.ignored)return false;
   return info.every(sheet=>{
     const p=plans[sheet.id],t=tables[p?.table];
     if(!p?.use||!t||t.zone!=='common'||t.basis||p.header!==0||sheet.choices[0]?.n!==1||
        sheet.rows<1||sheet.errors.length||sheet.scope||sheet.locked||sheet.derived||sheet.merges||
        sheet.skipped?.length||p.amb?.length||p.confirm||p.origin||p.insight?.length||p.aiUnavailable||
-       Object.keys(p.fixed||{}).length||sheet.labels.some(label=>!label||/^(货号|编号|编码|ID)$/i.test(label.trim())))return false;
+       Object.keys(p.fixed||{}).length)return false;
+    if(sheet.labels.some((label,j)=>{
+      if(label.trim()==='货号'&&t.id==='B02'&&p.map.款号===j&&confirmedGoods?.part===sheet.id&&confirmedGoods.index===j)return false;
+      return !label||/^(货号|编号|编码|ID)$/i.test(label.trim());
+    }))return false;
     // 仅处理可核实的来源列。不能因为模型能猜到某一列就忽略其他列。
     const known=new Set(Object.values(p.map));
     const pics=Object.keys(p.photos||{}).map(Number);

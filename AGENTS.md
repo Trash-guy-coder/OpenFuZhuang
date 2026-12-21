@@ -20,15 +20,21 @@ node 自动整理.mjs --scope BrandA --out "新结果" "商品色码.xlsx" "退�
 
 - 已有经确认的同品牌列规则就附加 `--rules "列规则.json"`。不猜品牌、店铺、财务单位或统计口径。没有代号可省略 `--scope` 临时清洗，明确品牌后再复用规则。未指定截止日采用本机当日，汇报时说明。不补猜原表日期。
 - 省略 `--out` 做内存检查，不写业务文件，此时不要传 `--previews`。用户需要看图且有权在本机留预览时再加 `--previews`。原图独立保管，仅明确要求另存原件时用 `--originals`。
-- 读取标准输出中唯一的 JSON。解析 `status`、`sheets`、`stats`、`binding`、`photos`、`styleTags`、`featureTags`、`todo`、`reviewGroups`、`warnings`、`ignored`、`files`。不要把退出码 2 当成崩溃反复执行。
+- 读取标准输出中唯一的 JSON。解析 `status`、`sheets`、`stats`、`binding`、`photos`、`styleTags`、`featureTags`、`todo`、`questions`、`reviewGroups`、`warnings`、`ignored`、`files`。不要把退出码 2 当成崩溃反复执行。
 - 普通业务区优先看 `reviewGroups.items`。每组有表号、原因、涉及行数、首条位置 `first` 和建议核对方法 `action`。最多展示前 12 组，全量组数见 `total`。同一行可有多个原因，不能按组相加代替行数。`restrictedHold` 只报受限待核总数，将获授权的负责人引导至相应分区 Excel，勿回显明细。
 
 |状态|退出码|处理方式|
 |---|---|---|
 |ready|0|抽查对账、匹配依据和图片计数，列出生成的文件。|
 |review|2|查看 `待核.jsonl` 和本机看图核对页。可用行可能仍未配款。按原因合并问题。|
-|needs_mapping|2|还没有业务包。先根据 `sheets[].errors` 处理整表级问题。|
+|needs_mapping|2|还没有业务包。有 `questions.page` 时先交给业务同事点选。其余问题按 `sheets[].errors` 合并。|
 |error|1|核实提示和文件格式。不要改写原件或覆盖旧结果。|
+
+## 请同事选列或补图
+
+- 若 `questions.page` 指向「列名确认.html」，给同事本机链接和 `questions.total`。不把原表数据复制到聊天。只有同款不同色码确实共用一个货号时才可当款号使用。重名列按 Excel 或 WPS 列字母确认。不能代选。
+- 收到「保存给助手」下载的「列确认结果.json」后，用同一批原件、顺序、截止日、品牌和识别选项，加 `--decisions "列确认结果.json"` 并换一个新输出目录。不修改摘要或列号。如果没有生成简易页面，按下文确认单方式核实。
+- 用户要求找缺图或准备补图表时加 `--require-photos`。有 `--out` 且有完全缺图的款时，交付 `files` 中的「补图清单.xlsx」。一款一行，不含色码明细。待核图不能算作缺图或已配图。不要求补满六张。
 
 ## 缺角色或待确认特征时交给商品负责人
 

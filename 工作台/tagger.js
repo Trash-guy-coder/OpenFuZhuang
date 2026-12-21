@@ -1,12 +1,23 @@
 'use strict';
-// 离线打标页只带图像模型。权重留在内存，首次看到符合条件的款式再交给后台线程。
-function tagWeightProvider(){
+// 模型从活动页面移开。首次真正使用某个模型时才为它创建 Blob，避免开页就占用大量浏览器临时空间。
+function collectLocalWeights(){
   const files=new Map();
-  for(const s of document.querySelectorAll('script[id^="bin-"]')){
-    files.set(s.id.slice(4),new Blob([s.textContent],{type:'text/plain'}));s.remove();
+  for(const node of document.querySelectorAll('script[id^="bin-"]')){
+    files.set(node.id.slice(4),node);node.remove();
   }
+  window.addEventListener('pagehide',e=>{if(!e.persisted)files.clear()},{once:true});
+  return name=>{
+    const source=files.get(name);
+    if(!source||source instanceof Blob)return source;
+    const blob=new Blob([source.textContent],{type:'text/plain'});
+    files.set(name,blob);
+    return blob;
+  };
+}
+function tagWeightProvider(){
+  const read=collectLocalWeights();
   return worker=>worker.addEventListener('message',({data})=>{
-    if(data.weight)worker.postMessage({asset:data.weight,value:files.get(data.weight)});
+    if(data.weight)worker.postMessage({asset:data.weight,value:read(data.weight)});
   });
 }
 // 工作台、独立打标页和助手交付页共用一个交互。所有按钮和快捷键走同一入口。

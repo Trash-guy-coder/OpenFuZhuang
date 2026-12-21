@@ -1,4 +1,4 @@
-"""在离线 Chrome 验证首次使用。只使用公开自绘示例和虚构的短表。"""
+"""在离线 Chrome 验证首次使用。默认使用公开自绘示例和虚构的短表。"""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
@@ -15,6 +15,7 @@ parser=argparse.ArgumentParser()
 parser.add_argument('--app',type=Path,default=ROOT/'OpenFuZhuang.html')
 parser.add_argument('--browser',default='chrome')
 parser.add_argument('--shots',type=Path)
+parser.add_argument('--pink',action='store_true',help='核对显式指定的本机案例，只把截图放在本机案例目录')
 args=parser.parse_args()
 widths=[320,360,390,540,700,750,751,768,820,900,901,960,1024,1180,1280,1440,1920]
 
@@ -91,9 +92,9 @@ def run(p,tmp):
         tab.goto(args.app.resolve().as_uri(),timeout=65000)
         q('#dropzone').wait_for()
         assert not q('#inspectFirst').is_checked()
-        assert '雾蓝条纹衬衫' in q('#lookTitle').inner_text()
+        assert ('粉色短款外套' if args.pink else '雾蓝条纹衬衫') in q('#lookTitle').inner_text()
         fit('入口')
-        capture('start',814)
+        capture('start',858)
         if op('departmentSheets').count():
             assert not q('a[href="./index.html"]').count()
             act('departmentSheets')
@@ -115,8 +116,8 @@ def run(p,tmp):
         fit('示例')
         assert '6'==q('.delivery .headcount').inner_text()
         assert '3 个色码' in q('.styleProof').inner_text() and len(q('.story .event').all())==2
-        assert '口袋对齐条纹' in q('.story').inner_text() and not op('libAdopt').count()
-        capture('result',952)
+        assert ('小狗刺绣' if args.pink else '口袋对齐条纹') in q('.story').inner_text() and not op('libAdopt').count()
+        capture('result',1028)
         act('styleTags')
         q('.tgAi[data-state="proposed"]:visible').wait_for(timeout=45000)
         assert q('.tgRoles [aria-checked=true]').count()==0
@@ -176,11 +177,10 @@ def run(p,tmp):
         step(2)
         assert '「货号」需要你确认' in q('#view').inner_text()
         assert q('select[data-map="款号"]').input_value()==''
-        if args.shots:
-            tab.set_viewport_size({'width':1280,'height':1500})
-            tab.evaluate("window.scrollTo(0,0)")
-            q('article').first.screenshot(path=args.shots/'columns.png',animations='disabled')
-            tab.set_viewport_size({'width':1280,'height':900})
+        assert q('details#mapOptions:not([open])').count()==1
+        fit('goods')
+        tab.evaluate("window.scrollTo(0,0)")
+        capture('columns',640)
         act('check')
         assert not op('excel').count()
         assert q('select[data-map="款号"]').evaluate('e=>e===document.activeElement')

@@ -1,5 +1,6 @@
 """从命令行启动离线整理，重新打开核对页。只用自绘三表及显式指定的测试款。"""
 from pathlib import Path
+from hashlib import sha256
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 from subprocess import run
@@ -13,6 +14,7 @@ parser.add_argument('--root',type=Path,default=root,help='解压后的助手包�
 parser.add_argument('--case',type=Path,default=root/'工作台'/'示例'/'合图与多视角案例.xlsx')
 parser.add_argument('--python',type=Path,help='可选的 Pillow 环境')
 parser.add_argument('--shots',type=Path)
+parser.add_argument('--pink',action='store_true',help='检查主动生成过本机三表练习的源码目录')
 args=parser.parse_args()
 
 def run_tool(code,*arguments):
@@ -29,6 +31,14 @@ def exercise(folder):
     assert check['stats']['read']==13 and check['stats']['ok']==11
     assert check['binding']['unbound']==2 and check['photos']['photos']==5 and check['issueCount']==3
     assert check['pictures']['included']==5 and check['pictures']['failed']==0,check['warnings']
+    demo_style='JK001' if args.pink else '00127'
+    sample=args.root/'工作台'/('本地案例' if args.pink else '示例')/'三表练习.xlsx'
+    with ZipFile(sample) as x,ZipFile(target/'common.zip') as z:
+        ids=[json.loads(line) for line in z.read('款式图片.jsonl').splitlines()]
+        assert {item['款号'] for item in ids}=={demo_style}
+        # 公开三表的第 3 列为细节，输出按平铺、上身、细节分组。本机三表按首页顺序。
+        order=[1,2,3,4,5] if args.pink else [1,2,4,5,3]
+        assert [item['SHA256'] for item in ids]==[sha256(x.read('xl/media/image%d.png'%i)).hexdigest() for i in order]
     assert json.loads((target/'识别报告.json').read_text(encoding='utf-8'))==check
     real=folder/'款式'
     case=run_tool(0,'--scope','TEST-A','--out',real,'--previews',*opt,args.case.resolve())
@@ -80,7 +90,7 @@ def exercise(folder):
                 '(a)=>a.every(i=>i.complete&&i.naturalWidth>0&&i.naturalHeight>0&&Math.max(i.naturalHeight,i.naturalWidth)<=480)'),errors
             body=page.locator('body').inner_text()
             if base==target:
-                assert '实检量 4' in body and '可复架量 5' in body and '按 SKU 参考' in body and '00127' in body
+                assert '实检量 4' in body and '可复架量 5' in body and '按 SKU 参考' in body and demo_style in body
             assert 'RAW.png' not in body
             for width in [320,390,768,1360]:
                 page.set_viewport_size({'width':width,'height':760})

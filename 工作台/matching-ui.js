@@ -102,7 +102,7 @@ async function matchOperate(op,el){
   switch(op){
     case 'matchStats':return countModal();
     case 'matchPending':case 'matchChosen':case 'matchBound':{
-      close();batch.tab=op==='matchPending'?'unbound':op==='matchChosen'?'chosen':'bound';batch.issue='';batch.q='';batch.filter='';batch.page=0;batch.active=null;
+      close();batch.ordinary=false;batch.tab=op==='matchPending'?'unbound':op==='matchChosen'?'chosen':'bound';batch.issue='';batch.q='';batch.filter='';batch.page=0;batch.active=null;
       return go(3);
     }
     case 'matchPick':return matchBox(await rpc('matchRow',{row},'根据商品线索查找候选款式'));

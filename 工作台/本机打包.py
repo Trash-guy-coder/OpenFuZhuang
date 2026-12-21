@@ -27,7 +27,7 @@ suffix={'试用':'Offline','AI助手':'AI-Assistant','品牌交图':'Photo-Templ
 dest=args.output.resolve()
 local=base/'工作台'/'本地案例'
 if args.local_case:
-    for name in ['合图与多视角案例.xlsx','品牌交图说明.pdf','多视角/原图.zip','多视角/款号清单.csv']:
+    for name in ['合图与多视角案例.xlsx','品牌交图说明.pdf','三表练习.xlsx','三表练习.json','多视角/原图.zip','多视角/款号清单.csv']:
         if not (local/name).is_file():raise SystemExit('缺少本地案例 '+name)
 dest.mkdir(exist_ok=False)
 work=staging_dir('galaxy-release-')
@@ -49,7 +49,7 @@ studio.extend(['inference.js','understand.js','linkage.js','registry.js','vault.
         'test/跨批验收.py','test/learning.test.mjs','test/vault.test.mjs','先读我.txt','款式库上手指南.pdf','生成款式库指南.py','示例/生成跨批练习.py',
         '模型/README.md','模型/lock.json','模型/准备参照.py'])
 studio.extend('示例/跨批练习/'+name for name in pair)
-studio.extend(['agent.mjs','agent-inference.mjs','agent-review.mjs','agent-pixels.mjs','助手预览.py','助手操作说明.md','test/agent.test.mjs','test/助手验收.py'])
+studio.extend(['agent.mjs','agent-columns.mjs','agent-inference.mjs','agent-review.mjs','agent-pixels.mjs','助手预览.py','助手操作说明.md','test/agent.test.mjs','test/助手验收.py'])
 tagging=['tagging.js','tag-page.mjs','tagger.js','tagger.css','tag-relink.js','feature-vision.js','feature-stream.js','browser-model.js']
 studio.extend(tagging+['tag-adapter.js','tag-reader.js','tag-standalone.js','tag-stream.js','test/tagging.test.mjs','test/打标验收.py','test/feature.test.mjs','test/特征验收.py','模型/准备特征.py'])
 optional=['合图双细节模板.xlsx','分图双细节模板.xlsx']
@@ -60,6 +60,7 @@ models=json.loads((base/'工作台'/'模型'/'lock.json').read_text(encoding='ut
 studio.extend(['quick-start.js','quick-start.css','test/quick-start.test.mjs','test/快速上手验收.py'])
 studio.extend(['batch-tools.js','batch-ui.js','test/batch-tools.test.mjs','test/整批导入验收.py'])
 studio.append('test/大批量核对验收.py')
+studio.extend(['assistant.js','assistant-ui.js','assistant.css','test/assistant.test.mjs','test/本机助手验收.py'])
 assert set(models)=={'bge.LICENSE','clip.LICENSE','ort.LICENSE','ort.NOTICE','ort-wasm-simd-threaded.mjs','ort-wasm-simd-threaded.wasm',
                     'ort.wasm.min.js','vision.onnx','zh.onnx','vocab.txt','参照.json','款式特征.json'}
 for name,digest in models.items():
@@ -72,7 +73,7 @@ for group,items in [('数据准备',sel),('工作台',studio)]:
         shutil.copyfile(base/group/k,out)
 tmpl=work/'数据准备'/'入口模板.html'
 tmpl.write_text(tmpl.read_text(encoding='utf8').replace('<a href="./galaxy_rfc_v3_6.html">按岗位分工</a>',''),encoding='utf-8',newline='\n')
-for name in ['quick-start.md','images/start.png','images/result.png','images/tags.png','images/columns.png','images/folder.png','images/download.svg']:
+for name in ['quick-start.md','images/start.png','images/result.png','images/assistant.png','images/tags.png','images/columns.png','images/folder.png','images/download.svg']:
     path=work/'docs'/name
     path.parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(base/'docs'/name,path)
@@ -119,7 +120,7 @@ def package(folder,kind):
             if p.suffix not in {'.xlsx','.pdf','.zip','.png'} and 'vendor' not in p.parts and '模型' not in p.parts and '第三方许可' not in p.parts:
                 text=b.decode('utf-8-sig')
                 assert not any(f in text for f in ['\uFFFD', 'C:'+chr(92)+'Users'+chr(92), 'D:'+chr(92)+'Orca'+chr(92),'file:'+'///']),p
-            info=zipfile.ZipInfo(p.relative_to(folder).as_posix(),(2026,12,21,0,0,0))
+            info=zipfile.ZipInfo(p.relative_to(folder).as_posix(),(2026,12,22,0,0,0))
             z.writestr(info,b,compress_type=zipfile.ZIP_DEFLATED,compresslevel=9)
     with zipfile.ZipFile(zname) as z:
         if z.read('LICENSE')!=project_license:
@@ -143,9 +144,9 @@ for name in assistant_files:
 for name in ['标准.json','core.js']:
     (agent/'数据准备').mkdir(exist_ok=True)
     shutil.copyfile(work/'数据准备'/name,agent/'数据准备'/name)
-allowed={'agent.mjs','agent-inference.mjs','agent-review.mjs','agent-pixels.mjs','助手预览.py','助手操作说明.md','批量.mjs',
+allowed={'agent.mjs','agent-columns.mjs','agent-inference.mjs','agent-review.mjs','agent-pixels.mjs','助手预览.py','助手操作说明.md','批量.mjs',
          'node.mjs','local-file.mjs','xlsx-output.js','xlsx-images.js','album.js','catalog.js','clean.js','comparison.js','image-check.js',
-         'inference.js','intake.js','linkage.js','output.js','registry.js','rules.js','streams.js','understand.js','vault.js',
+         'inference.js','intake.js','linkage.js','assistant.js','output.js','registry.js','rules.js','streams.js','understand.js','vault.js',
          '款式图片.schema.json','示例/三表练习.xlsx'}
 for name in studio:
     if name in allowed or name in tagging or name.startswith('vendor/') or name.startswith('模型/') and (name[3:] in models or name=='模型/lock.json'):

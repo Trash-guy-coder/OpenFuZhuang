@@ -28,8 +28,8 @@ function tagEntry(){
   const stat=styleTags.counts(cards,batch.tagEdits),ai=styleTags.featureCounts(cards,batch.tagEdits);
   const total=cards.filter(styleTags.reviewable).length,pending=stat.pending+ai.only;
   if(!total)return '';
-  const title=stat.pending?fmt(stat.pending)+' 款待补角色':ai.only?fmt(ai.only)+' 款待核特征':'已完成 '+fmt(total)+' 款打标';
-  const desc=[ai.pending?fmt(ai.pending)+' 款可看图核对特征':'',stat.imported?'保留原表已有的 '+fmt(stat.imported)+' 款角色':'同款不同颜色、尺码只标一次',
+  const title=stat.pending&&ai.only?fmt(pending)+' 款待打标':stat.pending?fmt(stat.pending)+' 款待补角色':ai.only?fmt(ai.only)+' 款待核特征':'已完成 '+fmt(total)+' 款打标';
+  const desc=[stat.pending&&ai.only?fmt(stat.pending)+' 款待补角色':'',ai.pending?fmt(ai.pending)+' 款可看图核对特征':'',stat.imported?'保留原表已有的 '+fmt(stat.imported)+' 款角色':'同款不同颜色、尺码只标一次',
     stat.conflicts?'待补中有 '+fmt(stat.conflicts)+' 款角色冲突':'',stat.unknown?fmt(stat.unknown)+' 款原值待确认':'',
     stat.marked&&stat.pending?'已补 '+fmt(stat.marked)+' 款':''].filter(Boolean).join('。');
   return `<section class="tagEntry"><div><h2>${title}</h2><p>${desc}。</p></div>

@@ -17,8 +17,8 @@ captions = [
     ('平铺图', '正反合图'),
     ('模特上身多视角', '正面'),
     ('模特上身多视角', '侧面' if local else '背面'),
-    ('设计细节图', '定制挂环特写' if local else '门襟与纽扣'),
-    ('设计细节图', '刺绣特写' if local else '口袋明线')]
+    ('设计细节图', '白色挂钩特写' if local else '门襟与纽扣'),
+    ('设计细节图', '小狗刺绣特写' if local else '口袋明线')]
 cards = ''.join(f'<figure><div><img alt="{a}" src="data:image/png;base64,{src}"></div>'
                 f'<figcaption>{a}<small>0{i}　{b}</small></figcaption></figure>'
                 for i, (src, (a, b)) in enumerate(zip(photos, captions), 1))
@@ -71,7 +71,7 @@ footer{position:absolute;left:42px;right:42px;bottom:24px;border-top:1px solid #
 <code>JK001_设计细节图02.png</code>
 </div></section>
 <div class="note"><b>交付前</b>　无需凑齐某种组合，有一张就能交。只交已获授权的资料，检查图片内有无联系方式等个人信息。每张不超过 32 MiB、4800 万像素。示例款号仅作演示，请换成自己的款号。</div>
-<footer><span>GALAXY　/　v0.9.1　·　{SCOPE}</span><b>01　/　01</b></footer>
+<footer><span>GALAXY　/　v0.10.0　·　{SCOPE}</span><b>01　/　01</b></footer>
 </main></html>'''.replace('{CARDS}', cards).replace('{STYLE}', '粉色短款外套' if local else '雾蓝条纹衬衫').replace(
     '{SCOPE}', '品牌案例仅供内部参考，转发前请确认素材授权' if local else '自绘示意图')
 with sync_playwright() as pw:

@@ -9,6 +9,9 @@ import {localFile} from './local-file.mjs';
 import {assistantModels,preselect} from './agent-inference.mjs';
 import {json,save,reviewRows,visuals,proposals} from './agent-review.mjs';
 import {assistantTagPage} from './tag-page.mjs';
+import {makeDeskAssistant} from './assistant.js';
+import {columnQuestions,questionPage} from './agent-columns.mjs';
+const assistant=makeDeskAssistant();
 
 const protocol='galaxy-assistant/1',review='galaxy-confirm/1';
 const {assert,own,plain}=st;
@@ -33,11 +36,11 @@ const describe={protocol,version:st.version,standard:db.version,
     '--labels':'读取本批款式打标页交回的 JSON，仅应用人工选择，原表明确角色不改动',
     '--all-features':'本机逐款预选全部可识别图片。默认按整款预处理最多 48 张，其余在打标页补看原图后识别。原表角色与特征优先，模型建议须人工确认。',
     '--rules':'上次复核的同品牌列规则','--set':'例如 F01S01.店铺=Store7，需有明确依据','--decisions':'复核后的确认单.json，逐项 approved 才会应用',
-    '--bare-view':'企业明确提供的仅编号图片统一类型','--require-photos':'纯色码表也核对缺图','--no-model':'仅用规则和字段特征',
+    '--bare-view':'企业明确提供的仅编号图片统一类型','--require-photos':'纯色码表也核对缺图，指定 --out 时为完全缺图的款生成补图清单.xlsx','--no-model':'仅用规则和字段特征',
     '--previews':'在本机输出独立看图核对页，最多 48 张缩略图，Windows 支持系统解码 JPG 和 PNG，另可用 Python 和 Pillow','--python':'可选的本机 Python 可执行文件绝对路径',
     '--originals':'另存原图包，需用户明确要求并有权使用','--demo':'仅使用自绘三表练习'},
   states:{ready:0,review:2,needs_mapping:2,error:1},
-  summary:{reviewGroups:'列对应通过后，普通业务区按表和原因分组，items 最多 12 组。按 first 回查原行，action 给出核对方法。原因可重叠。受限待核仅列 restrictedHold 数量。',
+  summary:{questions:'按已核实的来源列回答。questions.page 为本机列名确认页，选择后用 --decisions 读取结果。不可自动批准货号或同名列。',reviewGroups:'列对应通过后，普通业务区按表和原因分组，items 最多 12 组。按 first 回查原行，action 给出核对方法。原因可重叠。受限待核仅列 restrictedHold 数量。',
     todo:'styles 为待处理的不同款数，等于 roles + featureReview - both。ready 仍可能需要补标。styleTags.page 指向本机打标页。'},
   notes:['核对案例和建议不代表通过。review 可有分区包，needs_mapping 不交付业务数据。','不上传文件，不在聊天中粘贴原表、图片或受限明细。','列对应中的列序号从 1 数起。复核选择与当前资料摘要绑定。']};
 
@@ -51,12 +54,28 @@ async function readJson(path,limit=2*1024*1024){
   try{return JSON.parse(Buffer.from(await f.blob.arrayBuffer()).toString('utf8').replace(/^\uFEFF/,''))}
   catch{throw Error('列规则、确认单或打标结果不是有效的 JSON 文件。')}
 }
+// 仅在主动生成过本机练习的源码目录选择本机案例，公开包只带自绘演练。
+async function demoFile(){
+  const folder=fileURLToPath(new URL('./本地案例/',import.meta.url));
+  const base=fileURLToPath(new URL('./示例/三表练习.xlsx',import.meta.url));
+  const probe=path=>lstat(path).catch(e=>{if(e.code!=='ENOENT')throw e});
+  const root=await probe(folder);
+  if(!root)return localFile(base);
+  assert(root.isDirectory()&&!root.isSymbolicLink(),'请使用本机练习目录。');
+  const marker=join(folder,'三表练习.json');
+  if(!await probe(marker))return localFile(base);
+  const info=await readJson(marker,65536);
+  const file=await localFile(join(folder,'三表练习.xlsx'),32*1024**2);
+  assert(info?.format==='ofz-local-demo/1'&&info.sha256===await sha(new Uint8Array(await file.blob.arrayBuffer())),
+    '练习文件与本机示例不一致，请重新生成三表练习。');
+  return file;
+}
 async function inputs(v,paths){
   const files=[],ignored={unsupported:0,folders:0,temporary:0,links:0};
   let jsonLeft=0,convert=0;
   if(v.demo){
     assert(!paths.length&&!v.input&&!v['photo-dir']&&!v.rules,'演练不能和真实文件或规则一起使用。');
-    paths=[fileURLToPath(new URL('./示例/三表练习.xlsx',import.meta.url))];
+    return {files:[await demoFile()],ignored,hints:[]};
   }
   if(v.input){
     const root=local(v.input),stat=await lstat(root);
@@ -111,19 +130,25 @@ function validateChoices(c,proof){
     assert(a.every(x=>plain(x)&&typeof x[k]==='string'&&typeof x.approved==='boolean')&&new Set(a.map(x=>x[k])).size===a.length,'确认项无效或重复。');
   }
 }
+function goodsCandidate(part,p){
+  return part.locked||part.upstream?-1:assistant.goodsColumn(st.headersOf(part,p.header),p);
+}
 function sheetInfo(part,p,errors){
   const t=st.catalog[p.table];
   const labels=st.headersOf(part,p.header);
   const col=j=>({column:j+1+(part.offset||0),...(t?.zone==='common'&&!part.locked?{label:labels[j]}:{})});
   const uncertain=(p.amb||[]).filter(k=>!own(p.map,k)&&!own(p.fixed,k));
+  const goods=goodsCandidate(part,p);
+  const ambiguous=t?.zone==='common'&&!part.locked?uncertain.map(field=>({field,
+    choices:labels.flatMap((v,i)=>t.aliases[field]?.includes(st.fold(v))?[col(i)]:[])})):[];
+  if(goods>=0)ambiguous.unshift({field:'款号',reason:'货号含义未确定',choices:[col(goods)]});
   return {part:part.id,table:p.table||null,name:t?.title||'待识别',zone:t?.zone||null,
     header:part.data[p.header]?.n,rows:part.data.length-p.header-1,origin:p.origin||(part.locked?'上游取数':'标准列名'),
     columns:Object.entries(p.map).map(([field,j])=>({field,...(j===-1?{pair:st.reasonPair(labels)?.map(col)}:
       part.derived&&j>=part.derived.at?{...col(part.derived.from),split:true}:col(j))})),
     tagColumns:st.tags.columns(t,p,labels).map(({i,field})=>({...col(i),field})),
     images:Object.entries(p.photos||{}).map(([j,view])=>({...col(+j),view})),embedded:part.pics?.length||0,
-    ...(t?.zone==='common'&&uncertain.length?{ambiguous:uncertain.map(field=>({field,
-      choices:labels.flatMap((v,i)=>t.aliases[field]?.includes(st.fold(v))?[col(i)]:[])}))}:{}),
+    ...(ambiguous.length?{ambiguous}:{}),
     split:part.derived?{parsed:part.derived.parsed,failed:part.derived.bad}:null,errors};
 }
 async function recognize(parts,settings,v,models){
@@ -150,13 +175,15 @@ async function recognize(parts,settings,v,models){
       const plan=own(plans,x.part)&&plans[x.part];
       const part=parts.find(p=>p.id===x.part);
       assert(plan&&part&&!part.locked&&x.table===plan.table&&x.mapping===await hash(plan.map)&&
-        (plan.confirm||plan.amb?.length),'请核实表头建议，确认单不能替换原始列对应。');
+        (plan.confirm||plan.amb?.length||goodsCandidate(part,plan)>=0),'请核实表头建议，确认单不能替换原始列对应。');
       const select=x.select||{};
       assert(plain(select),'多义列选择格式错误。');
       for(const [field,column] of Object.entries(select)){
         const t=st.catalog[plan.table],j=column-1-(part.offset||0);
-        assert(t?.zone==='common'&&plan.amb.includes(field)&&!own(plan.map,field)&&!own(plan.fixed,field)&&
-          Number.isInteger(column)&&j>=0&&t.aliases[field]?.includes(st.fold(st.headersOf(part,plan.header)[j])),
+        const goods=field==='款号'&&j===goodsCandidate(part,plan);
+        const offered=plan.amb.includes(field)&&t?.aliases[field]?.includes(st.fold(st.headersOf(part,plan.header)[j]));
+        assert(t?.zone==='common'&&!own(plan.map,field)&&!own(plan.fixed,field)&&
+          Number.isInteger(column)&&j>=0&&(goods||offered),
           '请仅从原表同义候选中选一列。');
         plan.map[field]=j;
       }
@@ -246,6 +273,10 @@ export async function runAgent(args){
     if(job){
       await writeBatch(job,{out,originals:v.originals,'require-bound':true});
       report.files.push(...Object.keys(job.result.zones).map(k=>k+'.zip'),'完成.json','待核.jsonl');
+      if(v['require-photos']&&report.photos?.missing&&job.result.zones.common){
+        await save(out,'补图清单.xlsx',st.imageChecklist(job.result));
+        report.files.push('补图清单.xlsx');
+      }
       if(v.originals&&report.photos?.photos)report.files.push('originals.zip');
       if(v.scope&&parts.some(p=>!p.locked)){
         let config;
@@ -295,11 +326,23 @@ export async function runAgent(args){
   if(report.pictures.failed)report.warnings.push('有图片无法预览，请检查本地原图。');
   if(report.status==='ready'&&v.previews&&(report.pictures.failed||models.usage.previews==='unavailable'))report.status='review';
   if(report.pictures.queued>report.pictures.examined)report.warnings.push('本轮只抽取前 12 张待配图，请先按款号和类型批量整理原图。');
+  if(!job){
+    const questions=columnQuestions(sheets,choices,plans);
+    if(questions.length){
+      report.questions={total:questions.length,items:questions};
+      if(out){
+        await save(out,'列名确认.html',questionPage(questions,choices));
+        report.questions.page='列名确认.html';report.files.push('列名确认.html');
+      }
+    }
+  }
   if(out&&[...choices.sheets,...choices.photos,...choices.links].some(x=>!x.approved)){
     await json(out,'确认单.json',choices);report.files.push('确认单.json');
   }
   report.next=report.status==='needs_mapping'?'按 sheets.errors 核实表头和固定值，确认后重跑。未写出业务包。':
     report.status==='review'?'先看例外与待核清单。可用记录与未配款、待核记录分开统计。':'可抽查已识别字段和配款结果。';
+  if(report.questions?.page)report.next='打开列名确认.html，对照原表作答。用 --decisions 指定保存的列确认结果和新目录重新整理。未写出业务包。';
+  if(report.files.includes('补图清单.xlsx'))report.next+=' 补图清单.xlsx 只列完全缺图的款，一款一行，图片列可留空。';
   if(report.reviewGroups?.total)report.next+=' 先按 reviewGroups 合并普通区的同类问题，一行可涉及多个原因。';
   if(report.reviewGroups?.restrictedHold)report.next+=' 受限问题请在对应分区的 Excel 内查看。';
   if(report.todo?.styles){

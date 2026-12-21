@@ -1,7 +1,7 @@
 'use strict';
 function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkbook,notify}){
   const {assert,own,catalog,zoneNames,unsafeValue}=cat;
-  const version='0.9.1';
+  const version='0.10.0';
   const utf=s=>new TextEncoder().encode(s);
   const json=x=>JSON.stringify(x,null,2)+'\n';
   const lines=rows=>rows.length?rows.map(x=>JSON.stringify(x)).join('\n')+'\n':'';
@@ -216,6 +216,25 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
     files['批次.json']=utf(json(manifest));
     return fflate.zipSync(files,{level:5,mtime:new Date(2000,0,1)});
   }
-  return {version,bundle,excel,reviewGroups};
+  // 补图表不能把业务明细、受限分区或图片有争议的款式捎给拍摄同事。
+  function imageChecklist(result,category=''){
+    assert(result?.zones?.common,'只有普通业务资料可以整理补图表。');
+    const helper=typeof makeDeskAssistant==='function'?makeDeskAssistant():require('./assistant.js').makeDeskAssistant();
+    assert(category===''||helper.categories.includes(category),'请选择平铺图、模特上身多视角或设计细节图。');
+    const cols=['正反面平铺合图','模特上身多视角 01','模特上身多视角 02','模特上身多视角 03','模特上身多视角 04','设计细节图 01'];
+    const rows=[['款号',...cols.filter(header=>!category||header.includes(category)||category==='平铺图'&&header==='正反面平铺合图')]];
+    const used=new Set();
+    for(const card of result.cards){
+      if(!helper.hasNoImage(card,category)||used.has(card.款号))continue;
+      assert(typeof card.款号==='string'&&card.款号&&!unsafeValue(card.款号,true),'有未核对的款号，请先复核来源。');
+      used.add(card.款号);
+      rows.push([card.款号]);
+    }
+    assert(rows.length>1,'这批没有需要补图的款。');
+    const book=createReviewWorkbook(fflate,notify);
+    book.sheet('款式图片',rows,rows[0].map((header,i)=>i?header==='正反面平铺合图'?34:26:23));
+    return book.finish();
+  }
+  return {version,bundle,excel,reviewGroups,imageChecklist};
 }
 if(typeof module!=='undefined')module.exports={makeOutput};

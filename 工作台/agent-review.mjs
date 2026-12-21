@@ -32,7 +32,7 @@ export async function reviewRows(folder,parts,plans,job,report,choices){
   }
   const record=value=>{
     count++;
-    if(report.examples.length<8)report.examples.push({at:value.at,reason:value.reason});
+    if(value.zone==='common'&&report.examples.length<8)report.examples.push({at:value.at,reason:value.reason});
     if(fp)buf+=JSON.stringify(value)+'\n';
   };
   try{

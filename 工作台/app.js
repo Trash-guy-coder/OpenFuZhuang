@@ -63,19 +63,14 @@ function download(data,name,mime='application/octet-stream'){
   setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
 let abortJob;
-// 大体积的只读权重从活动 DOM 移到 Blob，避免复制或序列化页面时重复展开数百 MB 文本。
-const offlineWeights=new Map();
-for(const node of document.querySelectorAll('script[id^="bin-"]')){
-  offlineWeights.set(node.id.slice(4),new Blob([node.textContent],{type:'text/plain'}));
-  node.remove();
-}
+const readWeight=collectLocalWeights();
 function supply(filename){
-  worker.postMessage({asset:filename,value:offlineWeights.get(filename)});
+  worker.postMessage({asset:filename,value:readWeight(filename)});
 }
 async function rpc(type,args={},text='正在整理'){
   if(busy)throw Error('上一步还在处理，请稍候。');
   const cancel=$('wait').querySelector('[data-do="cancel"]');
-  cancel.hidden=['libSave','libDelete','libUndo','libOpen','libAdopt','libResolve'].includes(type);
+  cancel.hidden=['libSave','libDelete','libUndo','libOpen','libAdopt','libResolve','reviewTasks','suggestTask','needPhotos'].includes(type);
   indexing=type==='vision'&&args.mode==='index';
   cancel.textContent=indexing?'先停在这里':'取消并清空';
   $('bar').hidden=true;busy=true;$('view').setAttribute('aria-busy','true');$('waiting').textContent=text;
@@ -108,7 +103,8 @@ async function rpc(type,args={},text='正在整理'){
 async function init(){
   if(worker)worker.terminate();
   if(!workerSrc){
-    const data=Uint8Array.from(atob($('engine').textContent.trim()),s=>s.charCodeAt(0));
+    const raw=$('engine').textContent.trim();
+    const data=Uint8Array.fromBase64?Uint8Array.fromBase64(raw):Uint8Array.from(atob(raw),s=>s.charCodeAt(0));
     workerSrc=URL.createObjectURL(new Blob([data],{type:'text/javascript'}));
   }
   worker=new Worker(workerSrc);
@@ -118,12 +114,13 @@ async function init(){
 }
 async function clear(keep=false){
   close();releasePhotos();$('dialog').replaceChildren();$('folder').value='';$('photos').value='';$('files').value='';$('recipe').value='';$('progress').value='';
-  batch=fresh();dirty=false;draft=[];clearAux();
+  batch=fresh();dirty=false;draft=[];clearAux();resetAssistant();
   if(keep&&library){library=await rpc('nextBatch');batch.scope=library.scope;render()}
   else{library=null;await init()}
   window.scrollTo(0,0);
 }
 function render(){
+  taskReply=null;
   reconcileTags();
   clearRowPictures();
   $('steps').innerHTML=['导入资料','核对字段','检查问题','下载结果'].map((t,i)=>{
@@ -140,7 +137,9 @@ function render(){
   document.body.classList.toggle('entrance',batch.step===1);
   document.body.classList.toggle('exporting',batch.step===4);
   $('batch').textContent=hasInput()?(batch.demo?'模拟数据　/　':'')+batch.scope+'　·　'+batch.day:'';
-  $('view').innerHTML=(batch.step>1&&library?libBar():'')+[null,home,mapping,review,deliver][batch.step]();
+  $('view').innerHTML=(batch.step>1&&library?libBar():'')+
+    (batch.step>1&&!batch.media.only?askForm():'')+[null,home,mapping,review,deliver][batch.step]();
+  renderTask();
   if(batch.step===3&&!batch.media.only)drawRows();else mountComparison();
 }
 function go(step){
@@ -160,13 +159,14 @@ function home(){
   <section class="intro importBand" id="dropzone">
     <div class="importCopy">
       <h1>把报表拖到这里</h1>
-      <p>一份 Excel 或 CSV 就能开始。报表和款图在一起时，${btn('batchFolder','选择文件夹','link pickBatch')}。</p>
+      <p>自动识别表格、按款号配图。整批资料可以${btn('batchFolder','选择文件夹','link pickBatch')}。</p>
     </div>
     <div class="importActions">
       ${btn('pick',icon('plus',19)+'选择文件','primary big chooseKey')}
       ${btn('paste','粘贴表格 <kbd>Ctrl V</kbd>','big pasteKey')}
     </div>
     ${library?'<span class="modeHint">已打开款式库，导入后先核对字段。</span>':`<div class="startMode"><label><input type="checkbox" id="inspectFirst" ${inspectFirst?'checked':''}>每次先核对字段</label><span>默认自动整理，拿不准时再问你。</span></div>`}
+    ${askForm(true)}
   </section>
   ${library?`<section class="libraryHome">
     <div class="panel pad pile"><h2>品牌款图</h2><p>正反平铺可分开或合成一张，上身照不限角度。设计细节默认一张，最多两张。</p>
@@ -185,6 +185,7 @@ function help(){
   modal('第一次用，先整理一份表',`<div><h3>1　选文件，或者直接粘贴</h3><p>没准备资料时，先试首页的示例。有表时，从 WPS 复制表头和明细，在首页按 Ctrl + V。款号、SKU 保留为文本，ET 先另存为 XLSX，公式请复制为值。</p></div>
   <div><h3>2　只处理提示你的地方</h3><p>列名清楚会自动整理。看见「核对字段」，先看标出的表和列。待核记录不会算进可用行，未配款的记录也不会随意归到某款。要先看每列或复用规则，导入前勾选「每次先核对字段」。</p></div>
   <div><h3>3　下载 Excel，打开看结果</h3><p>点「使用说明」左列蓝字跳到明细。有问题先看「问题汇总」，点「首条位置」回查。图片只放索引，原图另存。未确认的 AI 预选不算正式特征。</p></div>
+  <details><summary>可以直接问什么？</summary><p>按 Ctrl + K，在输入框里说“找出缺图的款”“有哪些重复记录”或“这款为什么没过稿”。可以先说要求再选表，也可以直接拖表。结果只来自本批普通业务资料，原话缺失就留空。保存、上传和修改数据不会因一句问话自动执行。</p></details>
   <details><summary>报表和款图分两次交</summary><p>有表先拖表，有图再拖到结果页。也可以一起选专用文件夹，表和图片 ZIP 放第一层，散图可以放子目录。按款号或 SKU 找到对应款，核对原图。</p></details>
   <details><summary>这批还没做完</summary><p>关闭页面会清空临时资料。先点「核对进度」保存，按原顺序重新选同一批原表和图片，再读取进度文件。修改原表会让旧进度失效。</p></details>
   <details><summary>下批还要用这批的款号</summary><p>先打开对应品牌的款式库，再导入新增资料。检查后预览入库变化，确认存入并另存加密备份。受限资料分开交付。</p></details>
@@ -226,7 +227,7 @@ function mapping(){
   const cautions=[];
   const goodsColumn=current.labels.indexOf('货号');
   const confirmGoods=goodsColumn>=0&&s?.fields.includes('款号')&&!Object.hasOwn(plan.map,'款号');
-  if(confirmGoods){
+  if(confirmGoods&&!fieldQuestion()?.goods){
     cautions.push('「货号」需要你确认。若同款不同颜色、尺码都用同一个号，请在「款号」一行选「'+colName(goodsColumn+current.offset+1)+' 货号」。若每个色码的号不同，请先找对应的款号。');
   }
   const split=current.derived;
@@ -268,7 +269,16 @@ function mapping(){
       ${has?`<input class="smallLine" data-fixed="${esc(k)}" value="${esc(f)}" maxlength="64" placeholder="${s.source?'如 Store01':'整表固定值'}" aria-label="${esc(k)} 固定值" ${freeze}>`:''}`;
     return `<tr class="${missing?'miss':''}"><td>${esc(k)}${req?'<span class="req">＊</span>':''}${s.either.includes(k)?'<small> 二选一</small>':''}</td><td>${col}</td><td${!constant&&!has&&j>=0?' data-example="'+j+'"':''}>${esc(constant?'按平台保留':j===-1?'按行核对两列':has?f||'待填写':current.examples[j]||'—')}</td></tr>`;
   }).join('')}</tbody></table></div>${photoMapping(current,plan,freeze)}${ignored.length?`<details><summary>忽略 ${ignored.length} 列 · 展开核对</summary><p>${esc(ignored.join('　 / 　'))}</p></details>`:''}`:''}`;
-  return title+photoImport(fixed)+`<div class="split">${navigation}<section class="pile"><article class="panel pad pile">${header}${detail}</article>${warning}</section></div>`;
+  const setup=photoImport(fixed)+`<div class="split">${navigation}<section class="pile"><article class="panel pad pile">${header}${detail}</article>${warning}</section></div>`;
+  if(oneGoodsQuestion()){
+    return `<section class="quickGoods"><div class="title"><div><h1>只需确认「货号」</h1>
+      <p>${esc(current.sheetLabel||current.label)}　·　${fmt(current.rows)} 条。已识别 SKU、颜色和尺码，确认后继续整理。</p>
+      </div>${btn('check','查看全部字段','small','aria-controls="mapOptions"')}</div>
+      ${questionPanel()}</section>
+      <details id="mapOptions"><summary>批次、图片与更多设置</summary>
+      <div class="btns">${btn('apply',icon('tune')+'读取列规则')}${btn('pick',icon('plus')+'添加文件')}</div>${setup}</details>`;
+  }
+  return title+questionPanel()+setup;
 }
 async function updatePlan(id,args){
   const x=await rpc('plan',{id,...args});
@@ -278,10 +288,19 @@ async function load(files,demo=false,example=''){
   if((batch.demo||demo||example)&&hasInput())return toast('请先退出当前批次。示例和自己的资料需要分开整理。');
   if((demo||example)&&library)return toast('请先锁定款式库，再试用示例。');
   const add=!!hasInput()&&!demo;
+  const typed=!add&&batch.step===1&&$('taskPrompt')?.value.trim();
+  const wanted=typed&&assistant.interpret(typed);
   if(!demo&&!files.length)return;
   const data=await rpc('load',{files:demo?null:fileList(files),demo,add},'正在本机读取表格');
   const n=add?batch.info.length:0;
-  if(!add)batch=fresh();
+  if(!add){
+    batch=fresh();lastTopic=null;taskDraft='';
+    if(typed){
+      // 打字后直接拖表也能接续日常查询。不会执行表格内、文件名中或未确认的语义建议。
+      queuedTask=!wanted.sample&&['summary','issues','unbound','missing','reviews','duplicates','cards','delivery','tags','evidence'].includes(wanted.kind)?wanted:null;
+      if(wanted.kind==='columns')inspectFirst=true;
+    }
+  }
   Object.assign(batch,data,{demo:demo||!!example,step:2,instant:false,receipt:null});
   batch.part=data.info.slice(n).find(i=>i.errors.length)?.id||data.info[n]?.id||batch.part||data.info[0]?.id||'';
   const fixedScope=data.info.find(i=>i.scope);
@@ -291,7 +310,7 @@ async function load(files,demo=false,example=''){
   else if(fixedScope)batch.scope=fixedScope.scope;
   if(!add&&!inspectFirst&&!library&&!batch.demo&&!batch.media.placements&&!batch.media.count)
     batch.requirePhotos=false;
-  const quick=!add&&!inspectFirst&&!library&&!demo&&(!example||example==='DEMO-JK001'&&!GALAXY_CASE.local)&&
+  const quick=!add&&!inspectFirst&&!library&&!demo&&(!example||example==='DEMO-JK001')&&
     validBatch()&&canPreviewDirectly(batch.info,batch.plans,catalog,batch.media);
   if(quick){
     close();
@@ -306,6 +325,7 @@ async function load(files,demo=false,example=''){
 }
 function options(extra={}){return {scope:batch.scope,day:batch.day,edits:batch.edits,rules:batch.rules,attach:batch.attach,links:batch.links,photoChoices:batch.photoChoices,bareView:batch.bareView,requirePhotos:batch.requirePhotos,...extra}}
 function locateField(){
+  if($('mapOptions'))$('mapOptions').open=true;
   const p=selected(batch.part);
   const pick=!p?.use?$('include'):!p.table?$('tableKind'):
     document.querySelector('.miss select:not(:disabled),[data-fixed]:invalid')||
@@ -317,6 +337,7 @@ function locateField(){
 }
 async function check(instant=false){
   if(!validBatch()){
+    if($('mapOptions'))return locateField();
     const first=batch.info.find(i=>selected(i.id).use&&(i.errors.length||i.scope&&i.scope!==batch.scope));
     if(first){batch.part=first.id;render();window.scrollTo(0,0)}
     locateField();
@@ -327,6 +348,7 @@ async function check(instant=false){
   batch.zone=Object.keys(batch.result.zones).includes('common')?'common':Object.keys(batch.result.zones)[0];
   dirty=false;batch.card=0;batch.instant=instant;batch.receipt=null;
   go(instant?nextPreviewStep(batch.result):3);
+  await resumeTask();
 }
 async function saveRecipe(){
   const config=await rpc('save',{options:options()});
@@ -436,12 +458,13 @@ function review(){
 }
 function filtered(){
   const q=batch.q.trim().toLowerCase();
-  return batch.result.rows.filter(r=>(!batch.filter||r.part===batch.filter)&&
+  return batch.result.rows.filter(r=>(!batch.ordinary||r.zone==='common')&&(!batch.filter||r.part===batch.filter)&&
     (batch.tab==='all'||batch.tab==='unbound'&&r.unbound||batch.tab==='bound'&&r.link||batch.tab==='chosen'&&r.chosen||batch.tab==='edited'&&r.action||batch.tab==='notes'&&r.status==='ok'&&r.notes.length||r.status===batch.tab)&&
     (!batch.issue||(batch.tab==='unbound'?r.unbound===batch.issue:batch.tab==='hold'?r.errors.includes(batch.issue):r.notes.includes(batch.issue)))&&
     (!q||[r.id,r.table,r.link?.款号,...Object.values(r.values),...r.errors,...r.notes].join(' ').toLowerCase().includes(q)));
 }
 function drawRows(){
+  if(!queuedTask)dismissAnswer();
   clearRowPictures();
   const found=filtered(),total=found.length, pages=Math.max(1,Math.ceil(total/pageSize));
   batch.page=Math.max(0,Math.min(batch.page,pages-1));
@@ -450,6 +473,7 @@ function drawRows(){
   const withPhotos=comparisonAvailable()&&page.some(canCompare);
   const current=page.find(r=>r.id===batch.active)||page[0];
   batch.active=current?.id||null;
+  if(current&&current.zone!=='common'){lastTopic=null;dismissAnswer()}
   $('records').innerHTML=page.length?`<table class="${withPhotos?'withPhotos':''}"><thead><tr>${withPhotos?'<th class="coverCell">款图</th>':''}<th>资料 / 位置</th><th>原始编号</th><th>核对事项</th><th>状态</th></tr></thead><tbody>${page.map(r=>{
     const key=catalog[r.table].keys;
     const identifiers=r.redacted||r.upstream?[]:[r.values.款号||r.values.开发号,r.values.SKU编码,...key.map(k=>r.values[k])].filter(Boolean);
@@ -621,6 +645,16 @@ async function operate(el){
     abortJob?.();await Promise.resolve();return clear();
   }
   if(busy)return;
+  if(op==='askTask')return askTask();
+  if(op==='dismissTask'){queuedTask=null;return dismissAnswer()}
+  if(op==='taskChoice'){
+    if(!taskGuard())return;
+    const action=taskReply?.actions[+i]?.[1];
+    if(action){queuedTask=null;dismissAnswer();await action()}
+    return;
+  }
+  if(op==='answerField')return answerField(el);
+  if(op==='explainField')return say('先别把货号当成款号','请从商品档案导出款号与 SKU 对应表。若原表另有真实款号列，可直接选那一列。',[['查看来源列',locateField]]);
   if(op==='sampleNext'||op==='samplePrev')return sampleStep(op==='sampleNext'?1:-1);
   if(op==='compareOpen'||op==='rowPlate'&&dirty)return openCompare(el.dataset.ref);
   if(op==='compareTurn')return turnCompare(+i);
@@ -674,7 +708,7 @@ async function operate(el){
     case 'unlockYes':close();batch.kept.clear();batch.tagEdits=new Map();batch.tagCursor='';batch.photoChoices=[];batch.attach={};batch.links={};batch.saved=false;batch.result=null;batch.undo=[];batch.redo=[];batch.edits={};render();return;
     case 'backResults':return go(batch.instant?nextPreviewStep(batch.result):3);
     case 'delivery':return go(4);
-    case 'zone':batch.zone=zone;render();return;
+    case 'zone':batch.zone=zone;if(zone!=='common')lastTopic=null;render();return;
     case 'download':case 'excel':{
       const x=op==='excel',data=await rpc(x?'excel':'bundle',{zone:batch.zone,tags:batch.zone==='common'?tagFile():undefined},'正在生成交付文件');
       const filename='Galaxy-'+batch.scope+'-'+batch.day+'-'+zones[batch.zone]+(batch.result.zones[batch.zone].hold?'-含待核':'')+(x?'.xlsx':'.zip');
@@ -688,11 +722,11 @@ async function operate(el){
       return;
     }
     case 'tab':case 'notes':case 'changes':
-      batch.tab=tab||(op==='changes'?'edited':op==='notes'?'notes':'all');
+      batch.ordinary=false;batch.tab=tab||(op==='changes'?'edited':op==='notes'?'notes':'all');
       batch.filter='';batch.issue='';batch.q='';batch.active=null;batch.page=0;render();return;
     case 'prev':case 'next':batch.page+=op==='next'?1:-1;batch.active=null;drawRows();return;
     case 'select':batch.active=row;drawRows();if(innerWidth<=860)$('detail').scrollIntoView({block:'start'});return;
-    case 'jump':batch.tab='all';batch.filter='';batch.q='';batch.active=row;batch.page=Math.floor(batch.result.rows.findIndex(r=>r.id===row)/pageSize);go(3);$('detail').scrollIntoView({block:'nearest'});return;
+    case 'jump':batch.ordinary=false;batch.issue='';batch.tab='all';batch.filter='';batch.q='';batch.active=row;batch.page=Math.floor(batch.result.rows.findIndex(r=>r.id===row)/pageSize);go(3);$('detail').scrollIntoView({block:'nearest'});return;
     case 'edit':case 'skip':case 'revert':return edit(op);
     case 'undo':case 'redo':if(batch[op].length)return commit(batch[op].at(-1),op);return;
     case 'progress':return progress();
@@ -740,7 +774,7 @@ async function change(e){
   if(el.id==='dictKey'){dictValues();return}
   if(el.id==='which'){
     if(!discard()){el.value=batch.filter;return}
-    batch.filter=el.value;batch.page=0;batch.active=null;$('issuePick').innerHTML=issuePick();drawRows();return;
+    batch.ordinary=false;batch.filter=el.value;batch.page=0;batch.active=null;$('issuePick').innerHTML=issuePick();drawRows();return;
   }
   if(batch.step!==2||batch.result)return;
   const p=structuredClone(batch.plans[id]);
@@ -787,6 +821,7 @@ document.addEventListener('click',async e=>{
 document.addEventListener('change',e=>change(e).catch(error));
 document.addEventListener('input',e=>{
   const el=e.target;
+  if(el.id==='taskPrompt'){taskDraft=el.value;return}
   if(el.id==='photoSearch'){batch.photoSearch=el.value;albumIndex=-1;candidatePage=0;return drawAlbum()}
   if(el.id==='styleSearch')return filterCards(el.value);
   if(el.id==='search'){
@@ -803,6 +838,17 @@ document.addEventListener('input',e=>{
   }
 });
 document.addEventListener('keydown',e=>{
+  if(!e.isComposing&&!busy&&!document.querySelector('dialog[open]')&&$('taskPrompt')){
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
+      e.preventDefault();$('taskPrompt').focus();$('taskPrompt').select();return;
+    }
+    if(e.target.id==='taskPrompt'&&e.key==='Enter'){
+      e.preventDefault();if(!e.repeat)askTask().catch(error);return;
+    }
+    if(e.target.id==='taskPrompt'&&e.key==='Escape'){
+      queuedTask=null;taskDraft='';e.target.value='';dismissAnswer();return;
+    }
+  }
   if(e.key==='Enter'&&!e.isComposing&&e.target.id==='styleSearch'&&!busy){
     e.preventDefault();return filterCards(e.target.value,true);
   }
@@ -827,9 +873,16 @@ async function readPastedTable(data){
   await load([new File([data],data.includes('\t')?'粘贴内容.tsv':'粘贴内容.csv')]);
 }
 document.addEventListener('paste',e=>{
-  if(busy||batch.step!==1||hasInput()||document.querySelector('dialog[open]')||e.defaultPrevented||
-    e.target.closest?.('input,textarea,select,[contenteditable]'))return;
+  if(busy||document.querySelector('dialog[open]')||e.defaultPrevented)return;
   const data=e.clipboardData?.getData('text/plain');
+  const intoTask=e.target.id==='taskPrompt';
+  if(intoTask&&data&&/[\t\r\n]/.test(data)){
+    e.preventDefault();
+    if(batch.step===1&&!hasInput()&&/[\r\n]/.test(data)&&/[\t,]/.test(data))readPastedTable(data).catch(error);
+    else toast('这里输入简短要求。新表请在导入页粘贴表头和明细。');
+    return;
+  }
+  if(batch.step!==1||hasInput()||e.target.closest?.('input,textarea,select,[contenteditable]'))return;
   if(!data||!/[\t,\r\n]/.test(data))return;
   e.preventDefault();readPastedTable(data).catch(error);
 });
