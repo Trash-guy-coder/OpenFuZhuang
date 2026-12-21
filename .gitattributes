@@ -6,3 +6,5 @@
 *.xlsx binary
 *.pdf binary
 *.zip binary
+# 部门清单构建脚本固定输出 LF，Windows 克隆后保持一致
+/index.html text eol=lf
