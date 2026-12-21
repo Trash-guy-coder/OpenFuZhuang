@@ -1,7 +1,7 @@
 import {check,post,request,IntakeError,required} from './transport.mjs';
 import {queryFeishu} from './feishu.mjs';
 
-function cell(type,v) {
+export function cell(type,v) {
   if(v===undefined||v===null)return '';
   if(typeof v==='string'||typeof v==='number'){
     if(type.startsWith('日期')&&/^\d{13}$/.test(String(v))){

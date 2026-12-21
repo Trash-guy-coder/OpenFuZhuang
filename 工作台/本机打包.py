@@ -23,7 +23,7 @@ if args.github and args.local_case:
 if not __debug__:
     raise SystemExit('打包检查需要启用 Python 断言。')
 version=re.search(r"const version='(\d+\.\d+\.\d+)'",(base/'工作台'/'output.js').read_text(encoding='utf8')).group(1)
-suffix={'试用':'Offline','AI助手':'AI-Assistant','品牌交图':'Photo-Templates','源码':'Source-Offline'}
+suffix={'办公取数':'Office-MCP','试用':'Offline','AI助手':'AI-Assistant','品牌交图':'Photo-Templates','源码':'Source-Offline'}
 dest=args.output.resolve()
 local=base/'工作台'/'本地案例'
 if args.local_case:
@@ -33,6 +33,9 @@ dest.mkdir(exist_ok=False)
 work=staging_dir('galaxy-release-')
 sel=['build.mjs','navigation.mjs','共用导航.css','core.js','feishu.mjs','run.mjs','test.mjs','入口模板.html','使用说明.md','服装企业取数清单.xlsx','标准.json','清单生成.py','飞书批次示例.json','示例/商品色码.csv','示例/飞书评审.csv','示例/批次.json']
 sel.extend(["choose.mjs","collect.mjs","commerce.mjs","connectors.test.mjs","office.mjs","ReadData.cmd","transport.mjs","xlsx_reader.py","连接器说明.md","示例/从本地读评审.json","示例/抖店商品日表.csv","示例/抖店商品日表.json","示例/淘系商品日表.csv","示例/淘系商品日表.json","部门清单/01_设计开发导出清单.xlsx","部门清单/02_生产采购导出清单.xlsx","部门清单/03_商品运营导出清单.xlsx","部门清单/04_客服售后导出清单.xlsx","部门清单/05_直播投放导出清单.xlsx","部门清单/06_仓储物流导出清单.xlsx","部门清单/07_财务导出清单.xlsx","部门清单/08_人事行政导出清单.xlsx"])
+office_runtime=['office-cli.mjs','office-records.mjs','office-batch.mjs','office-service.mjs','office-ui.js','office.css','office.html','办公取数.md']
+office_files=office_runtime+['office.test.mjs','办公取数压力.mjs','办公取数验收.py']
+sel.extend(office_files)
 sel.extend(["reports.js","reports.test.mjs","metrics.mjs","watch.mjs","经营报表.md","示例/sycm-M02.csv","示例/sycm-M02.json","示例/compass-M02.csv","示例/compass-M02.json","示例/compass-L01.csv","示例/compass-L01.json","示例/qianchuan-L03.csv","示例/qianchuan-L03.json"])
 
 studio=['app.js','build.mjs','catalog.js','clean.js','intake.js','node.mjs','output.js','rules.js','theme.css','worker.js','批量.mjs','方案.md','使用说明.md','独立复核.py','第三方说明.md','验收记录.md','页面.html','本机打包.py',
@@ -73,7 +76,7 @@ for group,items in [('数据准备',sel),('工作台',studio)]:
         shutil.copyfile(base/group/k,out)
 tmpl=work/'数据准备'/'入口模板.html'
 tmpl.write_text(tmpl.read_text(encoding='utf8').replace('<a href="./galaxy_rfc_v3_6.html">按岗位分工</a>',''),encoding='utf-8',newline='\n')
-for name in ['quick-start.md','images/start.png','images/result.png','images/assistant.png','images/tags.png','images/columns.png','images/folder.png','images/download.svg']:
+for name in ['quick-start.md','images/office.png','images/start.png','images/result.png','images/assistant.png','images/tags.png','images/columns.png','images/folder.png','images/download.svg']:
     path=work/'docs'/name
     path.parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(base/'docs'/name,path)
@@ -82,9 +85,11 @@ intro=(base/'README.md').read_text(encoding='utf-8').split('<!-- 本地附录 --
 shutil.copyfile(base/'.gitignore',work/'.gitignore')
 shutil.copyfile(base/'.gitattributes',work/'.gitattributes')
 shutil.copyfile(base/'GitHub发布设置.json',work/'GitHub发布设置.json')
-assistant_files=['AGENTS.md','自动整理.mjs','交给AI整理.txt','LICENSE']
+assistant_files=['AGENTS.md','自动整理.mjs','办公取数.mjs','打开办公取数.cmd','交给AI整理.txt','LICENSE']
 for name in assistant_files:
     shutil.copyfile(base/name,work/name)
+launcher=(work/'打开办公取数.cmd').read_bytes()
+assert launcher.count(b'\r\n')==launcher.count(b'\n')>0,'Windows 中文启动器必须保留 CRLF'
 for task in ['数据准备/build.mjs','工作台/build.mjs']:
     flags=['--standalone'] if args.github and task=='工作台/build.mjs' else []
     subprocess.run(['node',task,*flags],cwd=work,check=True)
@@ -141,7 +146,7 @@ package(work,'源码')
 agent=staging_dir('galaxy-assistant-')
 for name in assistant_files:
     shutil.copyfile(work/name,agent/name)
-for name in ['标准.json','core.js']:
+for name in office_runtime+['标准.json','core.js','reports.js','feishu.mjs','collect.mjs','commerce.mjs','office.mjs','metrics.mjs','transport.mjs']:
     (agent/'数据准备').mkdir(exist_ok=True)
     shutil.copyfile(work/'数据准备'/name,agent/'数据准备'/name)
 allowed={'agent.mjs','agent-columns.mjs','agent-inference.mjs','agent-review.mjs','agent-pixels.mjs','助手预览.py','助手操作说明.md','批量.mjs',
@@ -155,6 +160,43 @@ for name in studio:
         shutil.copyfile(work/'工作台'/name,target)
 smoke=subprocess.run(['node','自动整理.mjs','--demo'],cwd=agent,capture_output=True)
 assert smoke.returncode==2 and json.loads(smoke.stdout)['stats']['read']==13,smoke.stderr[:300]
+# 只读办公表的轻量包复用同一套清洗器，无需安装图片模型。
+office=staging_dir('ofz-office-')
+for file in sorted(agent.rglob('*')):
+    if not file.is_file():continue
+    rel=file.relative_to(agent)
+    if rel.parts[0]=='工作台':
+        if rel.parts[1] in ('模型','示例') or file.name in {'助手操作说明.md','助手预览.py'}:continue
+    elif rel.parts[0]!='数据准备' and file.name not in {'办公取数.mjs','打开办公取数.cmd','LICENSE'}:continue
+    (office/rel).parent.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(file,office/rel)
+guide=(work/'AGENTS.md').read_text('utf8').split('## 先确定资料范围')[0].split('## 明确要求')[1]
+guide=guide.replace('已有本机原表就直接按下文整理。','原表和款图的离线导入请使用完整 AI 助手包或离线网页。')
+(office/'AGENTS.md').write_text('# 明确要求'+guide.strip()+'\n',encoding='utf8',newline='\n')
+(office/'先读我.txt').write_text(
+    'OpenFuZhuang · 办公取数\n\n'
+    '1. 整包解压到本机，使用前读 LICENSE。需要 Node.js 22。\n'
+    '2. Windows 双击「打开办公取数.cmd」。先用三张模拟表试一遍，无需账号。\n'
+    '3. 真实表需要对应的官方工具和企业授权。由本人登录、选择表格、核对范围和列。\n'
+    '接入助手请看「数据准备」目录里的「办公取数.md」。登录链接、密钥和原表请勿发给助手。\n',
+    encoding='utf-8-sig',newline='\r\n')
+def check_office(folder):
+    for opt in ['--config','--check']:
+        probe=subprocess.run(['node','办公取数.mjs',opt],cwd=folder,stdout=subprocess.PIPE,check=True)
+        payload=json.loads(probe.stdout)
+        if opt=='--check':
+            assert payload['version']==version and payload['loginChecked'] is False
+        else:
+            assert payload['mcpServers']['openfuzhuang']['args']==[str(folder/'办公取数.mjs'),'--mcp']
+    temp_batch=staging_dir('ofz-office-demo-')
+    probe=subprocess.run(['node','--input-type=module','-e',
+        "import {demoBatch} from './数据准备/office-batch.mjs';console.log(JSON.stringify((await demoBatch({root:process.argv[1]})).summary));",
+        str(temp_batch)],cwd=folder,capture_output=True,check=True)
+    demo=json.loads(probe.stdout)
+    assert demo['demo'] and (demo['read'],demo['kept'],demo['held'],demo['bound'])==(6,5,1,3)
+check_office(office)
+check_office(agent)
+package(office,'办公取数')
 package(agent,'AI助手')
 slim=staging_dir('galaxy-offline-')
 shutil.copyfile(work/'LICENSE',slim/'LICENSE')
@@ -195,6 +237,7 @@ shutil.copyfile(case/'合图与多视角案例.xlsx',slim/'合图与多视角案
 for item in ['原图.zip','款号清单.csv']:
     shutil.copyfile(case/'多视角'/item,slim/'多视角'/item)
 for k in sel:
+    if k in office_files:continue
     if k in ['build.mjs','navigation.mjs','共用导航.css','清单生成.py','入口模板.html','test.mjs','connectors.test.mjs','reports.test.mjs']:continue
     out=slim/'数据准备'/k
     out.parent.mkdir(parents=True,exist_ok=True)
@@ -208,5 +251,5 @@ for name in ['品牌交图说明.pdf','品牌款图模板.xlsx','分图模板.xl
 include_optional(handoff)
 package(handoff,'品牌交图')
 attachments=sorted(p for p in dest.iterdir() if p.suffix in ('.zip','.html'))
-assert len(attachments)==(5 if args.github else 4)
+assert len(attachments)==(6 if args.github else 5)
 (dest/('SHA256SUMS.txt' if args.github else 'SHA256.txt')).write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in attachments),encoding='utf-8',newline='\n')

@@ -1,0 +1,384 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile,mkdtemp,readdir,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {execFileSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import {connect} from 'node:net';
+import {once} from 'node:events';
+import {setTimeout as delay} from 'node:timers/promises';
+import {protocol} from '../办公取数.mjs';
+import {authLink,platforms,executable,runProcess} from './office-cli.mjs';
+import {locate,suggest,headers,fetchApproved,reports} from './office-records.mjs';
+import {deliver,prepare,collectBatch,checkPlan,exercise,demoBatch,previous,receive,remember} from './office-batch.mjs';
+import {createOffice} from './office-service.mjs';
+
+async function area(t){
+  const dir=await mkdtemp(join(tmpdir(),'ofz-mcp-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  return dir;
+}
+const answer=plan=>({confirm:true,id:plan.id,remember:false,maps:plan.tables.map(t=>t.proposed)});
+const recCall=args=>args[0]==='api'?args[1]==='POST':args[0]==='aitable'?args[1]==='record':args[1]==='records';
+const fixture=(transform=()=>{})=>{
+  const {driver,input}=exercise(),calls=[];
+  return {input,calls,driver:{read:async(source,args,signal)=>{
+    calls.push({source,args,record:recCall(args)});
+    const obj=await driver.read(source,args,signal);
+    return transform(obj,source,recCall(args),args)??obj;
+  },providers:()=>({}),login:async()=>true}};
+};
+test('选定三家同品牌，先看列名，再按白名单分页并保留前导零和评审原话',async()=>{
+  const {input,calls,driver}=fixture();
+  const plan=await prepare(input,driver);
+  assert.equal(calls.length,3);
+  assert.ok(calls.every(c=>!c.record));
+  assert.equal(plan.tables[1].proposed.原因,'评审理由');
+  const data=await collectBatch(plan,answer(plan),driver);
+  assert.deepEqual(data.map(x=>[x.run.read,x.run.kept,x.run.held]),[[2,2,0],[2,2,0],[2,1,1]]);
+  assert.equal(data[0].rows[0].款号,'00127');
+  assert.equal(data[1].rows[0].原因,'袖口太宽');
+  assert.ok(data[2].held[0].原因.includes('实检'));
+  const [post,more,ding,wx]=calls.filter(c=>c.record).map(c=>c.args);
+  assert.equal(post[2],'/open-apis/bitable/v1/apps/example/tables/tblA/records/search');
+  assert.equal(post[post.indexOf('--as')+1],'user');
+  assert.deepEqual(JSON.parse(post.at(-1)),{view_id:'vewA',field_names:['款号','SKU编码','颜色','尺码'],automatic_fields:false});
+  assert.deepEqual(JSON.parse(more[more.indexOf('--params')+1]),{page_size:100,page_token:'page2'});
+  assert.deepEqual(ding.slice(0,3),['aitable','record','query']);
+  assert.equal(ding[ding.indexOf('--field-ids')+1],'f1,f2,f3,f0,f4');
+  assert.deepEqual(wx.slice(0,3),['smartsheet','records','list']);
+  assert.deepEqual(JSON.parse(wx.at(-1)).field_titles,['仓代号','检验批','SKU编码','实退量','实检量','可复架量']);
+});
+test('演练直接交给原清洗器，三表核对和独立结果目录',async t=>{
+  const root=await area(t);
+  const first=await demoBatch({root}),second=await demoBatch({root});
+  assert.notEqual(first.folder,second.folder);
+  const {summary:s}=first;
+  assert.deepEqual([s.demo,s.read,s.kept,s.held,s.folded,s.skipped,s.bound,s.unbound,s.roles],[true,6,5,1,0,0,3,0,1]);
+  assert.deepEqual(JSON.parse(await readFile(join(first.folder,'本批完成.json'))),s);
+  assert.ok((await readdir(join(first.folder,'整理结果'))).includes('common.zip'));
+  assert.equal(await previous(root),null);
+  assert.ok(!(await readdir(root)).some(f=>f.startsWith('.')));
+});
+test('不能注入命令、附加令牌、重复子表或加入受限分区',()=>{
+  const {input}=exercise(),f=input.tables[0],d=input.tables[1],w=input.tables[2];
+  for(const bad of [{...input,token:'no'},{...input,scope:'../'},{...input,tables:[]},
+    {...input,tables:[f,{...f,address:f.address.replace('vewA','vewB')}]},
+    {...input,tables:Array(9).fill(f)}])assert.throws(()=>checkPlan(bad));
+  for(const item of [{...w,args:['send']},{...f,token:'no'},{...w,source:'__proto__'},{...w,source:['wecom']},
+    {...f,address:'https://notfeishu.cn/base/D?view=vewA&table=tblA'},{...f,address:f.address+'&token=x'},
+    {...w,address:'https://doc.weixin.qq.com.invalid/smartsheet/s3_a'},{...w,address:'https://doc.weixin.qq.com/doc/x'},
+    {...d,address:'--version'},{...d,sheet:'sheet;send'},{...d,address:'https://alidocs.dingtalk.com/i/nodes/B?tableId=different'},
+    ...['X01','L03','M03','chat','files','C05','F01','A03'].map(report=>({...w,report}))])assert.throws(()=>locate(item));
+  assert.equal(reports.length,23);
+  assert.equal(locate({...w,address:'https://doc.weixin.qq.com/smartsheet/s3_demo?tab=a'}).where.docid,'s3_demo');
+  assert.equal(locate({...d,address:'https://alidocs.dingtalk.com/i/nodes/DemoBase?tableId=DemoSheet'}).where.base,'DemoBase');
+});
+test('不猜货号，歧义或重名列不代选，敏感字段和记录元信息不出现在数据内',async()=>{
+  const {driver,input}=fixture((r,s,record)=>{
+    if(s==='feishu'&&!record)r.data.items.push({field_name:'手机',field_id:'secret'},{field_name:'附件',field_id:'att'},{field_name:'员工',field_id:'emp'},{field_name:'自定义',field_id:'u',type:11});
+    if(s==='wecom'&&record)r.records[0].creator_name='DONT-KEEP';
+  });
+  const plan=await prepare(input,driver);
+  assert.equal(plan.tables[0].fields.length,4);
+  const data=await collectBatch(plan,answer(plan),driver);
+  assert.doesNotMatch(JSON.stringify(data),/DONT-KEEP|creator_name/);
+  for(const group of [['货号'],['款号','ERP款号']])assert.equal(suggest('B02',group.map(name=>({name}))).款号,undefined);
+  const m=fixture((r,s,record)=>{if(s==='feishu'&&!record)r.data.items.push({field_name:'款号',field_id:'dup'})});
+  await assert.rejects(prepare(m.input,m.driver),/重名/);
+});
+test('授权必须对应本次全部表和选中列，过期、额外列、缺列不读取任何记录',async()=>{
+  const {input,driver,calls}=fixture();
+  const p=await prepare(input,driver,{clock:()=>0});
+  for(const mutate of [a=>{a.confirm=false},a=>{a.id='XX'},a=>{a.maps.pop()},a=>{a.maps[1]={}},a=>{a.extra='bad'},
+    a=>{a.maps[2].仓代号='虚构'},a=>{a.maps[2].仓代号='手机号'},a=>{a.maps[2].仓代号='SKU编码'}]){
+    const a=structuredClone(answer(p));mutate(a);
+    await assert.rejects(collectBatch(p,a,driver,{clock:()=>5}));
+  }
+  await assert.rejects(collectBatch(p,answer(p),driver,{clock:()=>p.expiry}),/过期/);
+  assert.ok(calls.every(c=>!c.record));
+});
+test('确认后字段被替换、平台给了额外列、危险单元格或认证异常，全批不交付',async t=>{
+  const root=await area(t);
+  for(const apply of [
+    (r,s,rec)=>{if(s==='dingtalk'&&!rec)r.data.fields[0].fieldId='changed'},
+    (r,s,rec)=>{if(s==='dingtalk'&&rec)r.data.records[0].cells.未批准='X'},
+    (r,s,rec)=>{if(s==='wecom'&&rec)r.records[0].values.SKU编码=127001},
+    (r,s,rec)=>{if(s==='dingtalk'&&rec)r.data.records[0].cells.f4='=2+2'},
+    (r,s,rec)=>{if(s==='wecom'&&rec)r.errcode=40003},
+    (r,s,rec)=>{if(s==='dingtalk'&&rec)r.outcome='partial_success'},
+    (r,s,rec)=>{if(s==='feishu'&&rec)r.identity='bot'},
+    (r,s,rec)=>{if(s==='wecom'&&rec)r.records[0].values.SKU编码=[{text:'AA',link:'https://example.invalid'}]}
+  ]){
+    const {input,driver}=fixture();
+    const plan=await prepare(input,driver);
+    await assert.rejects(receive(plan,answer(plan),fixture(apply).driver,{root}));
+  }
+  assert.deepEqual(await readdir(root),[]);
+});
+test('三方分页断点异常、游标重复、行号撞号、缺记录与总数变化均停止',async()=>{
+  for(const apply of [
+    (r,s)=>{if(s==='feishu'){r.data.has_more=true;r.data.page_token='page2'}},
+    (r,s)=>{if(s==='feishu')r.data.items[0].record_id='same'},
+    (r,s)=>{if(s==='feishu')delete r.data.has_more},
+    (r,s)=>{if(s==='feishu')r.data.total=3},
+    (r,s)=>{if(s==='dingtalk')r.data.hasMore=true},
+    (r,s)=>{if(s==='dingtalk')r.data.records=[]},
+    (r,s)=>{if(s==='wecom'){r.has_more=true;r.next_cursor=''}},
+    (r,s)=>{if(s==='wecom')r.records[1].record_id=r.records[0].record_id},
+    (r,s)=>{if(s==='wecom')r.total=7},
+    (r,s)=>{if(s==='wecom')delete r.records}
+  ]){
+    const {input,driver}=fixture((r,s,record)=>{if(record)apply(r,s)});
+    const plan=await prepare(input,driver);
+    await assert.rejects(collectBatch(plan,answer(plan),driver));
+  }
+});
+test('钉钉空末页和企微多页读取，固定字段投影与游标',async()=>{
+  const {input,driver,calls}=fixture((r,s,record,a)=>{
+    if(!record)return;
+    if(s==='dingtalk'){
+      if(a.includes('--cursor'))r.data.records=[];
+      else r.data.nextCursor='page2';
+    }
+    if(s==='wecom'){
+      if(JSON.parse(a.at(-1)).cursor)r.records.shift();
+      else{r.records.pop();r.has_more=true;r.next_cursor='another'}
+    }
+  });
+  const p=await prepare(input,driver),approved=answer(p);
+  delete approved.maps[1].原因;
+  const data=await collectBatch(p,approved,driver);
+  assert.equal(data[1].run.read,2);
+  assert.equal(data[2].run.read,2);
+  assert.equal(data[1].rows[0].原因,undefined);
+  assert.deepEqual(calls.filter(c=>c.source==='dingtalk'&&c.record).map(c=>c.args[c.args.indexOf('--field-ids')+1]),['f1,f2,f3,f0','f1,f2,f3,f0']);
+  assert.ok(calls.some(c=>c.args.at(-1).includes('another')));
+});
+
+test('钉钉按已验证的单选类型取名称，不能把人员对象当成单选',async()=>{
+  for(const type of ['singleSelect','text']){
+    const {input,driver}=fixture((r,s,rec)=>{
+      if(s!=='dingtalk')return;
+      if(rec)r.data.records[0].cells.f3={id:'opt',name:'通过'};
+      else r.data.fields[3].type=type;
+    });
+    const plan=await prepare(input,driver);
+    const done=collectBatch(plan,answer(plan),driver);
+    if(type==='singleSelect')assert.equal((await done)[1].rows[0].结果,'通过');
+    else await assert.rejects(done,/复合单元格/);
+  }
+});
+test('按批选择记住范围，只存规范化定位和列对应，没有数据、授权码或历史决定',async t=>{
+  const root=await area(t);
+  const {driver,input}=fixture();
+  input.tables[0].address+='&from=ignored';
+  const plan=await prepare(input,driver);
+  assert.equal(await previous(root),null);
+  const result=await receive(plan,{...answer(plan),remember:true},driver,{root});
+  assert.equal(result.remembered,true);
+  const prev=await previous(root);
+  assert.equal(prev.maps[1].原因,'评审理由');
+  assert.equal(prev.tables.length,3);
+  assert.doesNotMatch(JSON.stringify(prev),/ignored|00127|confirm|袖口|token|授权码/);
+  await remember(root,null);
+  assert.equal(await previous(root),null);
+});
+test('固定官方登录和本机原生程序，拒绝混用无关的链接、脚本或平台参数',async()=>{
+  assert.ok(authLink('feishu','click https://accounts.feishu.cn/oauth/device?user_code=DEMO'));
+  assert.ok(authLink('wecom','扫码 https://work.weixin.qq.com/ai/qc/gen?scode=DEMO'));
+  for(const str of ['http://work.weixin.qq.com/ai/qc/gen?scode=no','https://evil.invalid/login?code=n',
+    'https://work.weixin.qq.com.evil.invalid/ai/qc/gen?scode=no','https://work.weixin.qq.com/other?scode=no'])assert.equal(authLink('wecom',str),'');
+  assert.equal(await executable('wecom',{PATH:'',OFZ_WECOM_CLI:process.execPath}),null);
+  assert.equal(await executable('dingtalk',{PATH:'',OFZ_DWS_CLI:'./dws.cmd'}),null);
+  await assert.rejects(executable('__proto__'));
+  assert.deepEqual(platforms.feishu.login,['auth','login','--scope','base:field:read base:record:retrieve']);
+  assert.deepEqual(platforms.dingtalk.login,['auth','login']);
+  assert.deepEqual(platforms.wecom.login,['auth','init','--noninteractive']);
+});
+async function web(t,driver=fixture().driver){
+  const root=await area(t),session=await createOffice({root,driver,autoLaunch:false});
+  t.after(()=>session.close());
+  const u=new URL(session.address);
+  const call=(body,headers={})=>fetch(u.origin+'/local',{method:'POST',body:JSON.stringify(body),
+    headers:{'content-type':'application/json',origin:u.origin,'x-office-session':u.hash.slice(1),...headers}});
+  const action=async(action,rest={})=>await (await call({action,...rest})).json();
+  async function wait(state){
+    for(let i=0;i<120;i++){
+      const r=await action('state');
+      if(r.state===state)return r;
+      if(r.state==='error')throw Error(r.hint);
+      await delay(20);
+    }
+    assert.fail(state+' 超时');
+  }
+  return {session,call,action,wait,u,root};
+}
+test('会话片段不进入 HTML、地址参数或 MCP 回执，拒绝跨站提交与任意调用',async t=>{
+  const {u,call,session}=await web(t);
+  const res=await fetch(u.origin);
+  assert.equal(res.status,200);
+  assert.match(res.headers.get('content-security-policy'),/frame-ancestors 'none'/);
+  assert.equal((await res.text()).includes(u.hash.slice(1)),false);
+  assert.ok(!JSON.stringify(session.status()).includes(u.hash.slice(1)));
+  for(const extra of [{'x-office-session':'bogus'},{origin:'https://example.invalid'},{'sec-fetch-site':'cross-site'},{'content-type':'text/plain'}]){
+    assert.equal((await call({action:'demo'},extra)).status,403);
+  }
+  assert.equal((await call({action:'read',approval:{confirm:true}})).status,400);
+  assert.equal((await call({action:'state',cmd:'arbitrary'})).status,400);
+  assert.equal((await call({action:'arbitrary'})).status,400);
+  assert.equal((await call({action:'login',source:'constructor'})).status,400);
+  assert.equal((await call({a:'x'.repeat(65537)})).status,413);
+  assert.equal(session.status().state,'idle');
+});
+test('本机页面确认与整批交付，旧确认不能重复读取，助手只见汇总',async t=>{
+  const {driver,calls,input}=fixture(),{session,action,wait,call,root}=await web(t,driver);
+  await action('headers',{input});
+  const a=await wait('ready');
+  assert.ok(calls.every(c=>!c.record));
+  const approval={id:a.preview.id,maps:a.preview.tables.map(t=>t.proposed),confirm:true,remember:false};
+  await action('read',{approval});
+  const final=await wait('done');
+  assert.equal(final.summary.bound,3);
+  assert.equal(final.summary.held,1);
+  assert.ok(final.folder.startsWith(root));
+  assert.equal((await call({action:'read',approval})).status,400);
+  const outside=JSON.stringify(session.status());
+  assert.doesNotMatch(outside,/https|127\.0\.0|DEMO|DemoBase|s3_demo|袖口|00127|vewA|评审理由|appSecret|folder|user_code/);
+  assert.equal((await readdir(root)).length,1);
+});
+test('取消会中断后续分页，不输出部分批次，也不能由 MCP 直接传入授权',async t=>{
+  const {input,driver,calls}=fixture();
+  const read=driver.read;
+  driver.read=async(s,a,signal)=>{
+    if(recCall(a))await delay(20000,null,{signal});
+    return read(s,a,signal);
+  };
+  const {session,action,wait,root}=await web(t,driver);
+  await action('headers',{input});
+  const {preview:p}=await wait('ready');
+  await action('read',{approval:{id:p.id,maps:p.tables.map(t=>t.proposed),confirm:true,remember:false}});
+  await wait('reading');
+  session.close();
+  await delay(40);
+  assert.equal(session.status().state,'cancelled');
+  assert.ok(calls.every(x=>!x.record));
+  assert.deepEqual(await readdir(root),[]);
+});
+test('MCP 两类握手和工具白名单，不能传原始地址、令牌或本机确认',async()=>{
+  let opened=0,closed=false;
+  const id='a'.repeat(32);
+  const server=protocol(async()=>{opened++;return {status:()=>({session:id,state:closed?'cancelled':'idle'}),close:()=>{closed=true}}});
+  const msg=(method,params)=>server.dispatch({jsonrpc:'2.0',id:1,method,params});
+  assert.equal((await msg('tools/list')).error.code,-32002);
+  const meta={'io.modelcontextprotocol/protocolVersion':'2026-07-28','io.modelcontextprotocol/clientInfo':{name:'test',version:'1'},'io.modelcontextprotocol/clientCapabilities':{}};
+  const recent=await msg('server/discover',{_meta:meta});
+  assert.equal(recent.result.resultType,'complete');
+  assert.ok(recent.result.supportedVersions.includes('2026-07-28'));
+  assert.equal((await msg('tools/list',{_meta:meta})).result.tools.length,3);
+  assert.equal((await msg('tools/list',{_meta:{'io.modelcontextprotocol/protocolVersion':'3000-01-01'}})).error.code,-32022);
+  assert.equal((await msg('initialize',{protocolVersion:'2025-06-18'})).result.protocolVersion,'2025-06-18');
+  await server.dispatch({jsonrpc:'2.0',method:'notifications/initialized'});
+  assert.deepEqual((await msg('tools/list')).result.tools.map(t=>t.name),['office_read','office_status','office_cancel']);
+  const call=(name,args)=>msg('tools/call',{name,arguments:args});
+  for(const args of [{token:'abc'},{path:'file'},{confirm:true},{tables:[{report:'B02',source:'feishu',address:'https://example.invalid'}]},{tables:[{report:'M03',source:'wecom'}]}]){
+    assert.equal((await call('office_read',args)).error.code,-32602);
+  }
+  assert.equal(opened,0);
+  const status=async(...args)=>JSON.parse((await call(...args)).result.content[0].text);
+  assert.equal((await status('office_read',{tables:[{source:'dingtalk',report:'D01'}]})).session,id);
+  await status('office_read',{});assert.equal(opened,1);
+  assert.equal((await status('office_status',{session:id})).state,'idle');
+  assert.equal((await call('office_cancel',{session:'b'.repeat(32)})).error.code,-32602);
+  assert.equal((await status('office_cancel',{session:id})).state,'cancelled');
+  server.exit();
+});
+
+test('工具探测与 MCP 配置只使用本机路径，不读取账号或令牌',()=>{
+  const entry=fileURLToPath(new URL('../办公取数.mjs',import.meta.url));
+  const run=opt=>JSON.parse(execFileSync(process.execPath,[entry,opt],{
+    env:{...process.env,OFZ_LARK_CLI:'./test',OFZ_DWS_CLI:'./test',OFZ_WECOM_CLI:'./test'},
+    encoding:'utf8',windowsHide:true
+  }));
+  const check=run('--check');
+  assert.equal(check.loginChecked,false);
+  assert.deepEqual(check.installed,{feishu:false,dingtalk:false,wecom:false});
+  assert.deepEqual(run('--config'),{mcpServers:{openfuzhuang:{command:process.execPath,args:[entry,'--mcp']}}});
+});
+test('原生子进程不带助手密钥，不把平台报错和长编号带回对话',async()=>{
+  const old=process.env.OFZ_FAKE_TOKEN;
+  process.env.OFZ_FAKE_TOKEN='test_key';
+  try{
+    const invoke=js=>runProcess(process.execPath,['-e',js],{source:'feishu'});
+    assert.deepEqual(await invoke("console.log(JSON.stringify({filtered:!process.env.OFZ_FAKE_TOKEN}))"),{filtered:true});
+    for(const script of ["console.error('DONT-PASS');process.exit(7)","console.log('DONT-PASS')","console.log('{\"value\":9007199254740993}')"]){
+      await assert.rejects(invoke(script),e=>e.message.includes('平台未完成读取')&&!e.message.includes('DONT-PASS'));
+    }
+  }finally{if(old===undefined)delete process.env.OFZ_FAKE_TOKEN;else process.env.OFZ_FAKE_TOKEN=old}
+});
+test('按本机工作台词典认列，个人字段、公式、利润和嵌套失败状态均会拦下',async()=>{
+  const names=['主款号','商家 SKU 编码','原色名称','Size','货号'];
+  assert.deepEqual(suggest('B02',names.map(name=>({name}))),{款号:'主款号',SKU编码:'商家 SKU 编码',颜色:'原色名称',尺码:'Size'});
+  const {driver,input}=fixture((r,s,rec)=>{
+    if(s==='wecom'&&!rec)for(const [field_title,field_type] of [['取件人','FIELD_TYPE_USER'],['运算','formula'],['Email','text'],['底价','number'],['access_key','text']]){
+      r.fields.push({field_id:'field'+r.fields.length,field_type,field_title});
+    }
+  });
+  const plan=await prepare(input,driver);
+  assert.equal(plan.tables[2].fields.length,6);
+  for(const fail of [
+    (r,s,rec)=>{if(s==='dingtalk'&&rec)r.data.truncated=true},
+    (r,s,rec)=>{if(s==='feishu'&&rec)r.data.code=401},
+    (r,s,rec)=>{if(s==='wecom'&&rec)r.warning='数据未完整返回'},
+    (r,s,rec)=>{if(s==='dingtalk'&&rec)r.data.records[1].cells.f4='用户地址：无法外发'}
+  ])await assert.rejects(collectBatch(plan,answer(plan),fixture(fail).driver));
+});
+test('23 类办公表使用同一列字典，逐一覆盖必需列和可选列',async()=>{
+  assert.equal(reports.length,23);
+  const {input}=exercise();
+  for(const s of reports){
+    const t=locate({...input.tables[0],report:s.id});
+    const names=[...s.required,...s.optional];
+    const fields=await headers(t,{read:async()=>({code:0,data:{has_more:false,items:names.map((field_name,n)=>({field_name,field_id:'fld'+n,type:1}))}})});
+    assert.deepEqual(fields.map(f=>f.name),names,s.id);
+    const map=suggest(s.id,fields);
+    assert.deepEqual(Object.keys(map),names,s.id);
+  }
+});
+test('清洗中断时仅回收本次未完成目录，之前的结果不受影响',async t=>{
+  const root=await area(t);
+  const old=await demoBatch({root});
+  const {input,driver}=fixture(),plan=await prepare(input,driver);
+  const data=await collectBatch(plan,answer(plan),driver);
+  data[2].run.read++;
+  await assert.rejects(deliver(data,{root,demo:true}));
+  assert.deepEqual((await readdir(root)).map(x=>join(root,x)),[old.folder]);
+});
+
+test('钉钉嵌套分页回执完整读入，保护游标、矛盾页数和未完成标记均停止',async()=>{
+  const {driver,input}=fixture((r,s,rec,a)=>{
+    if(s!=='dingtalk')return;
+    if(!rec)return {ok:true,data:{result:r.data}};
+    const tail=a.includes('--cursor');
+    return {ok:true,data:{result:{records:[r.data.records[tail?1:0]]},pagination:{totalCount:2,has_more:!tail,next_cursor:tail?'':'second'}}};
+  });
+  const p=await prepare(input,driver);
+  assert.equal((await collectBatch(p,answer(p),driver))[1].rows.length,2);
+  for(const bad of [{nextCursor:'error-v1:test'},{pagination:{total_count:3}},{complete:false},{result:{success:false}}]){
+    const mock=fixture((r,s,rec)=>{if(s==='dingtalk'&&rec)Object.assign(r.data,bad)});
+    await assert.rejects(collectBatch(p,answer(p),mock.driver));
+    assert.equal(mock.calls.filter(c=>c.record&&c.source==='dingtalk').length,1);
+  }
+});
+
+test('浏览器空预连接不阻止会话按时关闭和退出',async t=>{
+  const {u,session}=await web(t);
+  const conn=connect(Number(u.port),u.hostname);
+  t.after(()=>conn.destroy());
+  await once(conn,'connect');
+  const closed=once(conn,'close',{signal:AbortSignal.timeout(2400)});
+  session.close();
+  await closed;
+  assert.equal(session.status().state,'cancelled');
+});

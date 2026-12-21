@@ -449,6 +449,9 @@ async function runTask(task,chosen){
     return say('没有执行这项要求','可以查表、看图、核对问题和准备下载。改数据或确认标签请使用对应的核对页面。');
   }
   if(task.kind==='help')return taskHelp();
+  if(task.kind==='officeGuide'){
+    return say('用「打开办公取数.cmd」连接办公表','这个离线网页不会登录账号。解压办公取数轻量包或 AI 助手包，双击打开办公取数，按提示安装所用平台的官方工具。也能让接好 MCP 的助手打开本机确认页。\n选飞书多维表格、钉钉 AI 表格或企微智能表格，确认列后再读。整理完成后，把本批核对 JSON 拖到这里，可以再补款图。链接和口令请留在本机。');
+  }
   if(task.kind==='photoGuide'){
     return say('一款最多 6 张，不用填满','正反平铺可合可分。上身照角度不限。细节默认 1 张，最多 2 张。只交商品表也能先整理。\n散图用原款号加类型，例如 JK001_正反面平铺合图.png、JK001_模特上身多视角01.png。',[taskIntent('看交图模板','templates')]);
   }

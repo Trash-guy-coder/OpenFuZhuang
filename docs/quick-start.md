@@ -2,7 +2,7 @@
 
 先用示例走一遍，再换自己的表。第一次只要一台电脑、一个文件。
 
-[下载工作台](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.10.0/OpenFuZhuang.html)　·　[回项目首页](../README.md)
+[下载工作台](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.11.0/OpenFuZhuang.html)　·　[回项目首页](../README.md)
 
 ## 1　打开文件，先试一件衬衫
 
@@ -57,6 +57,14 @@
 - **在 WPS、飞书或钉钉里**　连表头和明细一起复制，回到首页按 Ctrl + V。带图的表请导出 XLSX 再选文件。
 - **图片单独存放**　同时选商品表和图片 ZIP。图片晚到时，直接拖到本批结果页补图。先选图片时，点「补选报表」即可。
 
+### 资料在飞书、钉钉或企业微信
+
+从 [办公取数轻量包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.11.0/OpenFuZhuang-v0.11.0-Office-MCP.zip) 打开 **打开办公取数.cmd**。安装 Node.js 22 后可以先点「用三张模拟表试一遍」。商品表里有两个色码，设计过了两版，仓库有一行写着「实检 4 件、可复架 5 件」。整理后共读 6 行、可用 5 行，剩下 1 行等仓库核对。
+
+真实取数时，在本机登录相应平台，填表格链接或编号。核对读入的范围和列，点「确认读取」。需要款图时，把结果目录第一层的几份「核对.json」一起拖入工作台，再补款图。选表可以记住，读取每批都要确认。
+
+[看三家平台如何授权及接入助手](../数据准备/办公取数.md)
+
 ### 先说要求，再把表拖进来
 
 首页输入 **找出缺图的款**，按回车，再拖入商品表。若中间需要确认列名，选完会接着执行。也可以把含表头的 WPS 单元格直接粘贴到首页输入框。
@@ -109,7 +117,7 @@ JK001_模特上身多视角02.jpg
 JK001_设计细节图01.jpg
 ```
 
-同一个款号的色码共用一组图。换成自己的款号后再交。已有带图 XLSX 可以直接使用。[一页交图说明](../工作台/品牌交图说明.pdf) · [空表和示例](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.10.0/OpenFuZhuang-v0.10.0-Photo-Templates.zip)
+同一个款号的色码共用一组图。换成自己的款号后再交。已有带图 XLSX 可以直接使用。[一页交图说明](../工作台/品牌交图说明.pdf) · [空表和示例](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.11.0/OpenFuZhuang-v0.11.0-Photo-Templates.zip)
 
 ## 5　找回结果，下次少做一步
 

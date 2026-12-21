@@ -126,6 +126,13 @@ function inspect(s,entry,index,issues){
 export async function collect(c,{folder=process.cwd(),env=process.env,fetcher=globalThis.fetch,clock=Date.now}={}){
   const s=validate(c);
   const all=s.channel?(s.api?await metrics(c,s.vendor,env,fetcher,clock):await local(c,folder,s)):c.source==='file'?await local(c,folder,s):c.fields?await office(db,c,env,fetcher):await commerce(db,c,env,fetcher,clock);
+  return checkedRows(c,s,all,clock);
+}
+// 同一份字段、类型和行数校验也适用于经用户授权读取的办公表。
+export function reviewRows(c,all,clock=Date.now){
+  return checkedRows(c,validate(c),all,clock);
+}
+function checkedRows(c,s,all,clock){
   check(all.length>0&&all.length<=20000,'未取得有效数据范围，请核对筛选条件和权限。');
   const issues=new Map(),seen=new Map();
   all.forEach((entry,i)=>{

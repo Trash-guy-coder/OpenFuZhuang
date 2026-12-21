@@ -60,6 +60,8 @@ def audit_samples(temp):
     print('PASS',len(bundles),'份业务包，目录链接',links,'处，问题定位',n,'处',flush=True)
 
 def browser_tests(temp,stress):
+    check('办公取数确认页',sys.executable,'-B','-u',ROOT/'数据准备'/'办公取数验收.py')
+    if stress:check('办公取数 8 万行','node',ROOT/'数据准备'/'办公取数压力.mjs')
     for name in ['快速上手验收','本机助手验收','整批导入验收','界面验收','看图核对','多视角验收','助手验收','跨批验收']:
         python(name)
     python('跨批验收','--practice',ROOT/'工作台/示例/跨批练习')

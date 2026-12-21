@@ -14,6 +14,7 @@ test('短句覆盖查表、查图、按款追问、打标与下载，不把版�
   for(const [intent,phrases] of Object.entries({
     summary:['把这一批整理好','自动配款并汇总','这批有多少条'],
     cards:['JK001','查 SKU 00027','这款有没有上身图','下一款','看看这款是什么角色','所有款号'],
+    officeGuide:['怎么接入飞书','从企业微信批量读取智能表格','连接钉钉 AI 表格','MCP 怎么用','打开办公取数'],
     goodsGuide:['表里只有货号怎么办','货号是款号吗'],photoGuide:['图片怎么命名','一款最多可以放几张图','正反面可以合图吗'],
     evidence:['这款是怎么配上的','这行为什么没配款','JK001 关联了哪些表'],
     issues:['还有什么要我做','先核对这批','哪些需要解决'],
@@ -23,6 +24,9 @@ test('短句覆盖查表、查图、按款追问、打标与下载，不把版�
     columns:['原表列名怎么对应','帮我核对字段'], delivery:['帮我导出 Excel','打包成 ZIP'],
     tags:['打标','还有几款要选角色'],progress:['下次怎么接着做'],templates:['有交图模板吗']
   }))for(const s of phrases)assert.equal(ask(s).kind,intent,s);
+  assert.equal(ask('从企业微信读取聊天记录').kind,'unsupported');
+  assert.equal(ask('从微信读取表格').kind,'unsupported');
+  assert.equal(ask('连接飞书 https://demo.invalid').kind,'private');
   assert.equal(ask('查款号 春日-01').code,'春日-01');
   assert.equal(ask('查 SKU ００１２７').code,'00127');
   assert.equal(ask('找「松露-01」的模特图').code,'松露-01');

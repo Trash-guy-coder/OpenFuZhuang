@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>办公表取数 · OpenFuZhuang</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/office.css">
+<script defer src="/office-ui.js"></script>
+</head>
+<body>
+<header><div class="wrap nav">
+<span class="left">办公表取数</span><b class="brand">OpenFuZhuang</b>
+<button type="button" class="text exit" id="close">结束本批</button>
+</div></header>
+<main class="wrap">
+<div id="top">
+<nav aria-label="取数进度">
+<span id="s1"><b>01</b> 选择表格</span><span id="s2"><b>02</b> 确认列名</span><span id="s3"><b>03</b> 查看结果</span>
+</nav>
+<div class="title"><h1 id="heading" tabindex="-1">连接办公表格</h1><button class="text" id="demo" hidden>用三张模拟表试一遍 ↗</button></div>
+<p id="intro">正在打开本机确认页…</p>
+</div>
+<div id="notice" role="status" aria-live="polite" hidden></div>
+<section id="pick" hidden>
+<div class="row between prior" id="prior" hidden>
+<button id="useLast">沿用上次选表</button><button class="text" id="forget">清除本机记忆</button>
+</div>
+<div class="scope"><label for="brand">品牌代号</label><input id="brand" placeholder="例如 BrandA" autocomplete="off" maxlength="32" spellcheck="false">
+<span>同一批只选同一品牌、同一套款号。</span></div>
+<div id="tables"></div>
+<button type="button" id="add" class="add">＋ 添加一张表</button>
+<div id="access"></div>
+<div class="bar"><p>先读取所选子表的列名和字段类型。<br>看过列名并确认后，才会读取记录。</p><button class="primary" id="headers">识别列名 →</button></div>
+</section>
+<section id="confirm" hidden>
+<div id="columns"></div>
+<div class="consent">
+<label><input type="checkbox" id="accept">我已核对当前账号、品牌和表格范围，有权在本机保存所选列。</label>
+<label><input type="checkbox" id="remember">仅在这台电脑记住选表和对应列，下次仍需确认</label>
+</div>
+<div class="bar"><button type="button" id="back" class="text">← 返回选表</button><button type="button" id="read" class="primary" disabled>确认读取</button></div>
+</section>
+<section id="busy" hidden>
+<div class="loader"></div><p class="status" id="progress" role="status"></p>
+<a id="authLink" target="_blank" rel="noreferrer noopener" hidden>打开官方授权页 ↗</a>
+</section>
+<section id="done" hidden>
+<div class="totals" id="totals"></div>
+<div class="output"><h2>本批文件</h2><div id="sheets"></div>
+<p id="binding"></p><p class="quiet" id="todo"></p></div>
+<div class="bar"><p class="path" id="folder"></p><button class="primary" id="openDir">打开结果文件夹 ↗</button></div>
+</section>
+<footer><div><strong>仅取选定表格</strong><p>只读，不改原表。聊天记录、附件、财务、人事和投放明细不在本次范围内。助手只收到进度与统计。</p></div>
+<div><strong>保存在这台电脑</strong><p class="path" id="root"></p><p>15 分钟无操作会关闭本次确认。结束本批不会退出平台账号。</p></div></footer>
+</main>
+</body></html>

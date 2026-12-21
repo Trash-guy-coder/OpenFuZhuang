@@ -1,7 +1,7 @@
 // 仅在 Node 端运行。链接只用于提取标识，不访问用户提供的网址。
 const permission='base:record:retrieve';
 const check=(ok,msg)=>{if(!ok) throw new Error(msg)};
-function target(link) {
+export function target(link) {
   let url;
   try {url=new URL(link)} catch {throw new Error('请在本机设置 FEISHU_BASE_URL，需含 table 和 view。')}
   const [_,app]=/^\/base\/([A-Za-z0-9]+)\/?$/.exec(url.pathname)||[];

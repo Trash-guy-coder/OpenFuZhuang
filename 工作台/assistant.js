@@ -4,7 +4,7 @@ function makeDeskAssistant(){
   const capabilities={
     summary:'整理这批资料',issues:'查需要核对的记录',unbound:'查未配款',missing:'找缺图的款',duplicates:'查重复记录',
     tags:'看款式打标',reviews:'看过稿记录',cards:'按款看图',evidence:'核对配款依据',delivery:'查看导出结果',columns:'核对字段',
-    progress:'保存或恢复进度',photoGuide:'了解交图方式',goodsGuide:'分清款号和货号',templates:'找交图模板',departments:'看部门导出清单',sample:'试用示例',help:'看看能做什么'
+    progress:'保存或恢复进度',officeGuide:'了解办公表授权取数',photoGuide:'了解交图方式',goodsGuide:'分清款号和货号',templates:'找交图模板',departments:'看部门导出清单',sample:'试用示例',help:'看看能做什么'
   };
   // 完整短句用于中文语义近邻，只有用户再次选中建议才会继续。
   const anchors={
@@ -44,8 +44,10 @@ function makeDeskAssistant(){
     if(raw.length>200||/[\t\n\r]/.test(raw))return {kind:'table'};
     const s=raw.toLowerCase().replace(/\s+/g,'');
     if(/(?:https?:|www\.|[<>@]|密码|口令|密钥|手机号|电话|身份证|收货地址|买家|薪资|工资|验证码|cookie|token|secret|password|[\x00-\x1f]|(?:^|\D)1[3-9]\d{9}(?:\D|$))/.test(s))return {kind:'private'};
-    if(/(?:删除|清空|发到|发给|发往|发送|上传|外发|联网|微信|邮件|改写|覆盖|执行命令|把.+(?:改成|设为|改为|标成|标为|认定为)|(?:选为|定为|设置成|设为|标为|改成|改为)(?:利润|引流|动销|基础|质感|图案|结构)款|批量修改|自动(?:确认|通过|批准|决定)|全部(?:确认|批准)|都(?:设为|改为|标为)|[;]|^=|^(?:cmd|powershell|node|python)\b)/.test(s))return {kind:'unsupported'};
+    if(/(?:删除|清空|发到|发给|发往|发送|上传|外发|联网|(?<!企业)微信|邮件|改写|覆盖|执行命令|把.+(?:改成|设为|改为|标成|标为|认定为)|(?:选为|定为|设置成|设为|标为|改成|改为)(?:利润|引流|动销|基础|质感|图案|结构)款|批量修改|自动(?:确认|通过|批准|决定)|全部(?:确认|批准)|都(?:设为|改为|标为)|[;]|^=|^(?:cmd|powershell|node|python)\b)/.test(s))return {kind:'unsupported'};
     if(/^(?:取消|停下|不用了|算了|不了|停)[!。?]*$|(?:不要|不用|别|取消|禁止|先不|不想|暂不)(?:再|帮我|自动|给我|把|直接|去|做|生成|清洗|下载|导出|查|看|找|打|保存|处理|整理|确认|补|改|选|用|跑|试)/.test(s))return {kind:'stop'};
+    if(/飞书|钉钉|企业微信|企微|办公表|办公取数|mcp/.test(s)&&/连接|接入|登录|读取|拉取|获取|授权|直接导入|批量取|对接|同步|办公取数|mcp/.test(s)&&!/聊天|消息|通讯录|抓取|全盘|口令|附件/.test(s))return {kind:'officeGuide'};
+    if(/企业微信|企微/.test(s)&&/聊天|消息|通讯录|抓取|附件/.test(s))return {kind:'unsupported'};
     const sample=/示例|演示|样例|例子|用案例|试一遍|试试看|先体验|练习一下/.test(s);
     const follow=/这[一件个]*款|该款|它的|这一件|刚才那款|这件|这一款|上面那款|这个款/.test(s);
     const broad=/整批|全批|这批|本批|汇总|所有|全部|哪些|哪几|哪一款/.test(s);

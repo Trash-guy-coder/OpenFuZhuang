@@ -97,6 +97,8 @@ def main(tab,tmp):
     tab.keyboard.press('Control+k')
     assert q('#taskPrompt').evaluate('e=>e===document.activeElement')
     assert '最多 6 张' in ask('一款最多几张图')
+    assert '打开办公取数.cmd' in ask('如何接入企业微信智能表格')
+    assert '没有执行' in ask('读取企业微信聊天记录')
     assert '每个色码' in ask('只有货号怎么办')
     assert '款号或开发号' in ask('我是设计，先导什么表')
     if q('[data-do=departmentSheets]').count():

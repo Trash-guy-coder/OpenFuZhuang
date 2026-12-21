@@ -2,6 +2,9 @@
 .env
 .env.*
 *.local.json
+OpenFuZhuang-Data/
+本批完成.json
+.未完成_*/
 *内部核对*.json
 !数据准备/示例/批次.json
 private/
