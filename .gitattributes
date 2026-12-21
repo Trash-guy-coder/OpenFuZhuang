@@ -1,0 +1,8 @@
+# 保留声明中逐字节校验的上游文件，避免本机自动转换行尾
+工作台/模型/* -text
+工作台/vendor/* -text
+*.onnx binary
+*.wasm binary
+*.xlsx binary
+*.pdf binary
+*.zip binary

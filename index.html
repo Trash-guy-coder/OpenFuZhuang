@@ -1,0 +1,986 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; object-src 'none'; form-action 'none'; connect-src 'none'">
+<title>灵策 Galaxy · 服装企业数据准备</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#111111;--sub:#515150;--green:#111111;--soft:#f1f1ef;--line:#e2e2e0;--paper:#fff;--sand:#f7f7f6;--amber:#ae2422}
+body{margin:0;color:var(--ink);background:var(--sand);font:15px/1.68 "Microsoft YaHei UI","PingFang SC",system-ui,sans-serif}
+a{color:var(--green);text-underline-offset:4px}a:hover{text-decoration-thickness:2px}
+.wrap{width:min(1060px,92vw);margin:auto}
+header{background:white;border-bottom:1px solid var(--line)}
+header .wrap,nav,.row,.brand,.actions,footer,.labels{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header .wrap,.row,footer{justify-content:space-between}
+header .wrap{min-height:70px;padding:12px 0}
+.brand{font-size:18px;letter-spacing:.2px;font-weight:700;gap:10px}
+.brand span{font-size:14px;color:var(--sub);font-weight:500;border-left:1px solid var(--line);padding-left:12px}
+nav{font-size:14px;gap:24px}nav a{text-decoration:none}
+h1,h2,h3,p{margin:0;overflow-wrap:anywhere}
+p{color:var(--sub)}h1{font-size:clamp(27px,3vw,36px);line-height:1.4;margin:0 0 7px;letter-spacing:-.8px}
+h2{font-size:21px;line-height:1.45}h3{font-size:17px}
+button,select,input,textarea,.btn{border:1px solid #cececb;background:white;color:var(--ink);border-radius:0;font:inherit;max-width:100%;padding:8px 12px}
+button,.btn,select,input[type=file],summary{cursor:pointer}
+button,.btn{display:inline-flex;gap:6px;justify-content:center;align-items:center;font-weight:600;text-decoration:none;color:var(--green);min-height:42px;line-height:1.45}
+button:hover,.btn:hover,select:hover{background:#f7f7f6;border-color:var(--green)}
+.primary{background:var(--green);color:#fff;border-color:var(--green);padding:10px 21px}
+.primary:hover{background:#111111}
+:focus-visible{outline:3px solid #ae2422;outline-offset:3px}
+.lead{padding:34px 0 19px;display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}
+.lead button{white-space:nowrap}#style{overflow-wrap:anywhere}.mini,.help{color:var(--sub);font-size:13px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.panel{border:1px solid var(--line);background:var(--paper);padding:23px 25px;border-radius:15px;box-shadow:0 2px 3px #18372d04;min-width:0}
+.pair .panel{display:flex;flex-direction:column;gap:11px}
+.title{display:flex;align-items:center;gap:10px}
+.num{font:bold 14px/32px ui-monospace,Consolas,monospace;width:32px;text-align:center;border-radius:8px;background:var(--soft);color:var(--green)}
+.second .num{background:#f1f1ef;color:#363635}
+.tag,.labels span{font-size:13px;color:var(--green);border:1px solid #e2e2e0;background:#f7f7f6;border-radius:0;padding:3px 9px;font-weight:600}
+.labels{gap:7px}.second .labels span{color:#363635;background:#f7f7f6;border-color:#e2e2e0}
+.choose{display:flex;align-items:center;gap:10px;font-size:14px}
+.choose select{flex:1;min-width:0;height:42px}.choose a{font-weight:600}
+.hint{min-height:48px;font-size:14px}
+.mini{line-height:1.6}
+.extra{padding:6px 0 0;margin-top:auto;border-top:1px dashed var(--line)}
+.extra summary{font-size:14px;padding:4px 0}
+summary{color:var(--green);font-weight:600}
+details p+ p{margin-top:7px}details[open]>summary{margin-bottom:10px}
+section{scroll-margin-top:14px}
+.more{margin-top:16px}
+.panel>summary{font-size:17px;color:var(--ink)}
+summary small{color:var(--sub);font-size:13px;font-weight:400;margin-left:12px}
+.actions{margin-top:14px}
+textarea{display:block;width:100%;height:106px;font:14px/1.6 Consolas,"Microsoft YaHei",monospace;resize:vertical;margin-top:8px;white-space:pre;overflow:auto}
+input[type=file]{display:block;font-size:13px;width:100%;padding:6px 8px}
+.loadbox{padding:15px 0 0;min-width:0}.loadbox label{font-weight:600;display:block;margin-bottom:6px}
+#batch{margin-top:14px;justify-content:flex-start}#batch input{font-size:14px}
+.note,.warn,.ok{padding:12px 15px;border-radius:0;font-size:14px;margin-top:14px;background:#f7f7f6;color:var(--sub)}
+.warn{background:#fff3f1;color:var(--amber)}.ok{background:var(--soft);color:var(--green)}
+#summary{margin:15px 0 4px}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:16px 0}
+.metric{padding:10px 14px;border:1px solid var(--line);background:#fcfcfc;border-radius:0;font-size:13px;color:var(--sub)}
+.metric b{font-size:25px;color:var(--green);margin-right:8px}
+table{font-size:14px;text-align:left;border-collapse:collapse;width:100%}
+th,td{padding:10px 12px;border-bottom:1px solid #e2e2e0;overflow-wrap:anywhere}
+th{color:var(--sub);background:#f7f7f6;font-weight:600}
+td:last-child{min-width:140px}
+.scroll{overflow:auto;margin-top:8px}
+table.results{min-width:580px}
+#issues{margin-top:10px}
+.catalogHead{margin:13px 0}
+.catalogHead select{flex:1;min-width:150px}
+dl{display:grid;grid-template-columns:110px minmax(0,1fr);font-size:14px;margin:12px 0}
+dd,dt{margin:0;padding:7px 0;border-bottom:1px solid #f1f1ef;overflow-wrap:anywhere}dt{color:var(--sub)}
+.refs{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:13px}
+footer{margin:20px 0 32px;color:var(--sub);font-size:13px}
+footer a{margin-left:10px}
+[hidden]{display:none!important}
+@media(max-width:800px){
+.pair{grid-template-columns:1fr;gap:12px}.lead{padding:22px 0 14px;gap:12px}
+.hint{min-height:0}.panel{padding:18px 17px}.metrics{grid-template-columns:1fr 1fr}
+header .wrap{gap:6px}nav{gap:13px}.row{gap:8px}
+}
+@media(max-width:500px){
+.wrap{width:93vw}.brand{font-size:17px}body{font-size:14px}
+summary small{display:block;margin:4px 0 0 18px}.choose{gap:6px}
+h2{font-size:19px}.metric{padding:7px 10px}.metric b{font-size:21px}
+dl{grid-template-columns:77px minmax(0,1fr)}
+#batch input{width:100%}.actions .mini{width:100%}
+footer a{margin-left:0;margin-right:14px}
+}
+
+.tabs{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:7px;margin:2px 0 12px}
+.tabs button{padding:9px 4px;border-color:var(--line);color:var(--sub);font-size:15px;background:#ffffffbc}
+.tabs button[aria-pressed=true]{background:var(--green);border-color:var(--green);color:white}
+.tabs button:hover{border-color:var(--green)}
+.guide{padding:22px 26px}.guide select{min-width:214px;font-size:14px}
+.cols{display:grid;grid-template-columns:1fr 1.1fr 1fr;border-top:1px solid var(--line);margin:19px 0;padding-top:17px;gap:22px}
+.cols>div+div{border-left:1px solid var(--line);padding-left:23px}
+.cols strong{font-size:13px;font-weight:600;color:#111111;display:block;margin-bottom:9px}
+.cols p,.extra p{font-size:14px;margin:6px 0}.cols h3{font-size:16px}
+#limit{margin-bottom:12px}.guide .extra{padding-top:8px}.guide .extra:not([open]){margin-bottom:-8px}
+#channelRows p{overflow-wrap:anywhere;padding:8px 0;border-bottom:1px solid var(--line)}#readFileBox input[type=file]{max-width:280px;width:100%}#analytics input{min-width:0}#config select{font-size:15px}#config h3{margin-top:18px}
+.cinputs,#map{display:grid;grid-template-columns:1fr 1fr;gap:9px 20px;margin:14px 0}
+.cinputs input{display:block;margin-top:4px;width:100%}
+#map label{display:grid;grid-template-columns:8em 1fr;gap:7px;align-items:center;font-size:14px}#map input{width:100%;min-width:0}
+#permission{display:block}#need{margin-top:12px;overflow-wrap:anywhere}
+#pilot .lead{padding:5px 0 18px}#pilot .lead h2{font-size:19px}
+@media(max-width:880px){
+.tabs{grid-template-columns:repeat(4,minmax(0,1fr))}.cols{gap:13px}.cols>div+div{padding-left:14px}
+}
+@media(max-width:700px){
+.tabs{gap:5px}.tabs button{font-size:14px;padding:8px 0;min-height:36px}
+.cols,.cinputs,#map{grid-template-columns:minmax(0,1fr)}.cols>div+div{border-left:0;padding:12px 0 0;border-top:1px dashed var(--line)}
+.guide{padding:17px}.guide select{width:100%}.cols{margin:12px 0;padding-top:12px;gap:8px}.cols strong{margin-bottom:5px}
+.lead .btn{font-size:14px;min-height:38px;padding:7px 13px}
+#pilot{padding:14px}#pilot .panel{padding:13px}
+}
+#stylePhotos[hidden]{display:none}#stylePhotos{margin:6px 0 12px;padding:10px 14px;background:#f7f7f6;border-radius:0;font-size:13px}#stylePhotos a{font-weight:600;color:#111111;text-decoration:none}#stylePhotos a:hover{text-decoration:underline}
+:root{--ink:#111;--sub:#555;--green:#111;--soft:#f5f5f3;--line:#dededc;--paper:white;--sand:white;--amber:#ae2421}
+body{font-family:Arial,'Microsoft YaHei UI','PingFang SC',sans-serif}
+.topline{text-align:center;color:white;background:#0d0d0d;font:12px/32px 'Microsoft YaHei',sans-serif;letter-spacing:1px}
+.wrap{width:min(1400px,95.5vw)}
+header{border-bottom:1px solid #111}
+.brand b{font:1000 28px/.95 "Arial Black",Arial,sans-serif;letter-spacing:-1.6px}
+header .brand span{margin-left:7px}
+.panel,button,.btn,.pair .panel,.actions,nav a,textarea,#stylePhotos{box-shadow:none;border-radius:0}
+button,select,input{border-color:#aaa}
+:focus-visible{outline-color:#111}
+#stylePhotos{border-block:1px solid #d8d8d8;background:white;padding:15px 0}
+@media(max-width:770px){.wrap{width:calc(100% - 30px)}header .wrap{padding:17px 0}nav{gap:10px 16px}}
+/* 与工作台保持一致的版心、标题、下划线导航和操作层级。 */
+.wrap{width:min(1440px,calc(100% - var(--gutter) * 2))}
+.deptTabs{display:flex;width:100%;gap:clamp(24px,3vw,60px);align-items:center;border-bottom:1px solid var(--line);padding:0 max(var(--gutter),calc((100% - 1920px)/2))}
+.deptTabs button,.tabs button{position:relative;background:none;border:none;font-size:14px;line-height:1.4;padding:0;min-height:46px;color:#565655;font-weight:500;cursor:pointer}
+.deptTabs button[aria-pressed=true],.tabs button[aria-pressed=true]{color:#111;background:none;font-weight:650}
+.deptTabs button[aria-pressed=true]:after,.tabs button[aria-pressed=true]:after{content:'';position:absolute;bottom:-1px;left:0;right:0;height:2px;background:#111}
+.tabs{gap:5px 22px;display:flex;flex-wrap:wrap;margin:0;min-height:66px;align-items:center}
+.tabs button{min-height:36px}
+.deptTabs button:hover,.tabs button:hover{text-decoration:underline;text-underline-offset:5px}
+.lead,#pilot .lead{padding:clamp(26px,2.35vw,46px) 0;border-bottom:1px solid #191919}
+.lead h1{font-size:clamp(26px,2.15vw,38px);line-height:1.28;font-weight:650;letter-spacing:-.6px;margin:0}
+.lead p{margin-top:9px;font-size:14px;line-height:1.6}
+.lead .primary,.lead button.primary{background:#111;padding:10px 24px;min-height:47px;font-size:15px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #111}
+.primary:hover,.btn.primary:hover{background:#343434;color:white}
+.guide .row{gap:12px}
+.guide .title{flex:1}
+.guide .title h2{font-size:19px}
+.guide .tag,.panel .num{background:#f5f5f3;color:#111;border:1px solid var(--line);border-radius:0;font-weight:500;white-space:nowrap}
+#config .catalogHead,#pilot .pair{margin-top:22px}
+.note{background:#f7f7f6;border-color:var(--line)}
+#groups+.panel{border-top:1px solid var(--line)}
+#stylePhotos{gap:8px 20px}
+footer{border-top:1px solid var(--line);padding-top:18px;margin:32px 0;gap:12px;font-size:12px}
+@media(max-width:800px){
+  .tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px 14px;padding:14px 0}
+  .tabs button{font-size:13px}
+  .guide .title{flex:1 1 100%;flex-wrap:wrap}
+  .lead,#pilot .lead{padding:22px 0}
+  .lead h1{font-size:24px}
+  .lead .primary,.lead button.primary{font-size:14px;min-height:43px;padding:8px 16px}
+  #pilot{padding:0}
+  .deptTabs{gap:26px}
+  .deptTabs button{min-height:42px;font-size:13px}
+  .guide .title h2{font-size:17px}
+}
+@media(max-width:420px){
+  .deptTabs{justify-content:space-between;gap:6px}
+  .tabs{gap:6px}
+  .tabs button{font-size:12px;white-space:normal}
+  .guide .title{gap:6px}
+  .guide select{min-width:0}
+}
+/* 在同一条基线上切换清洗工作台与部门清单。窄屏也保留所有功能文字。 */
+:root{--gutter:clamp(24px,2.25vw,64px);--paper-line:#dededb}
+.gxNotice,.gxMast{font-family:Arial,"Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC",sans-serif}
+.gxNotice{font-size:12px;letter-spacing:1px;font-weight:500;line-height:32px;text-align:center;background:#0d0d0d;color:#fff}
+.gxNotice span{margin:0 12px}
+.gxHeader{background:white;border-bottom:1px solid #161616}
+.gxMast{width:min(1920px,calc(100% - 2 * var(--gutter)));margin:auto;min-height:68px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px}
+.gxMark{text-align:center;font:1000 clamp(32px,2.5vw,44px)/1 "Arial Black",Arial,sans-serif;letter-spacing:-.056em;padding-right:.056em;color:#090909;transform:scaleX(1.07)}
+.gxPages,.gxActions{display:flex;align-items:center;gap:clamp(16px,1.85vw,32px);flex-wrap:nowrap;white-space:nowrap;margin:0;padding:0}
+.gxActions{justify-content:flex-end}
+.gxMast b,.gxMast a,.gxMast button{display:inline-flex;align-items:center;justify-content:center;gap:5px;color:#171717;font:500 14px/1.4 Arial,"Microsoft YaHei UI","PingFang SC",sans-serif;min-height:40px;min-width:0;padding:0;margin:0;background:none;border:0;text-decoration:none;letter-spacing:normal}
+.gxMast b{font-weight:700}
+.gxMast button[hidden]{display:none}
+.gxMast a:hover,.gxMast button:hover:not(:disabled){text-decoration:underline;text-underline-offset:5px;background:none;color:black}
+.gxMast [data-do=clear]{color:#a52220}
+.gxMast a:focus-visible,.gxMast button:focus-visible{outline:2px solid #111;outline-offset:3px}
+@media(max-width:900px){
+  :root{--gutter:20px}
+  .gxMast b,.gxMast a,.gxMast button{font-size:13px}
+  .gxActions,.gxPages{gap:14px}
+}
+@media(max-width:750px){
+  :root{--gutter:15px}
+  .gxNotice{font-size:11px;line-height:28px;letter-spacing:.5px}
+  .gxMast{grid-template-columns:auto minmax(0,1fr);gap:0 10px;grid-template-rows:54px 41px}
+  .gxMark{grid-area:1 / 1 / 2 / 2;font-size:26px;justify-self:start;transform-origin:left}
+  .gxPages{grid-area:1 / 2 / 2 / 3;justify-content:flex-end}
+  .gxActions{grid-area:2 / 1 / 3 / -1;border-top:1px solid var(--paper-line);justify-content:space-between}
+  .gxMast a span{display:none}
+}
+@media(max-width:355px){
+  :root{--gutter:11px}
+  .gxMark{font-size:22px}
+  .gxActions,.gxPages{gap:8px}
+  .gxMast b,.gxMast a,.gxMast button{font-size:12px}
+}
+</style>
+</head>
+<body>
+<div class="gxNotice">资料仅在本机处理<span aria-hidden="true">·</span>无需上传或登录</div>
+<header class="gxHeader"><div class="gxMast">
+  <nav class="gxPages" aria-label="工作区"><a href="./工作台.html" >清洗工作台</a><b aria-current="page">部门清单</b></nav>
+  <div class="gxMark" aria-label="灵策 Galaxy">GALAXY</div>
+  <div class="gxActions"><a href="./数据准备/服装企业取数清单.xlsx" download>下载总清单 ↓</a><a href="./数据准备/使用说明.md">使用说明</a></div>
+</div></header>
+<nav class="deptTabs" aria-label="数据准备">
+<button data-section="catalog" aria-controls="catalog" aria-pressed="true">导出清单</button>
+<button data-section="config" aria-controls="config" aria-pressed="false">连接器配置</button>
+<button data-section="pilot" aria-controls="pilot" aria-pressed="false">单款核对</button>
+</nav>
+<main class="wrap">
+<section id="catalog">
+<div class="lead">
+<div><h1>按部门导出资料</h1><p>先选一个部门，从现有报表取一份。已有的数据不用重填。</p></div>
+<a class="btn primary" id="card" download>下载本部门清单 ↓</a>
+</div>
+<div class="tabs" id="groups" role="group" aria-label="按部门查看"></div>
+<div class="panel guide">
+<div class="row">
+<div class="title"><span class="tag" id="rank"></span><h2 id="gtitle"></h2></div>
+<select id="dept" aria-label="选择部门" hidden></select>
+<select id="report" aria-label="选择报表"></select>
+</div>
+<div id="spec">
+<div class="cols">
+<div><strong>从哪里导出</strong><h3 id="where"></h3><p id="what"></p><p id="howMuch"></p></div>
+<div><strong>需要哪些列</strong><div class="labels" id="must"></div><p id="also"></p><p id="grain"></p></div>
+<div><strong>谁来核对</strong><h3 id="who"></h3><p id="accept"></p><p id="whenNext"></p></div>
+</div>
+<div class="note" id="limit"></div>
+<div class="actions" id="stylePhotos" hidden>
+  <strong>品牌款图</strong><span>每款最多 6 张，空位可留空。正反可合可分，上身角度不限。细节默认 1 张，最多 2 张。空表在「清洗工作台 → 模板与练习」。</span>
+  <a href="./工作台/品牌交图说明.pdf" target="_blank" rel="noopener">一页交图说明 ↗</a>
+  <a href="./工作台/款式库上手指南.pdf" target="_blank" rel="noopener">款式库上手指南 ↗</a>
+</div>
+<details class="extra"><summary>查看找表提示、编号规则和参考资料</summary>
+<div id="pathList"></div><p id="checkKey"></p><p id="question"></p><div id="refs" class="refs"></div>
+</details>
+</div>
+</div>
+</section>
+<section id="config" hidden>
+<div class="lead"><div><h1>配置只读连接器</h1><p>选择办公表格、ERP、淘系、抖店或经营报表，生成本机读取配置。</p></div></div>
+<p class="mini" style="margin-top:20px">页面不联网，也不收密钥。保存配置后，在「数据准备」文件夹运行 ReadData.cmd 选择配置和结果目录。在线读取需先完成企业授权。</p>
+<div class="row catalogHead"><select id="vendor" aria-label="读取来源"></select><select id="target" aria-label="目标资料"></select></div>
+<p id="desc" class="note"></p>
+<div id="presets" class="actions" hidden><label>按虚构表头预填 <select id="examples" aria-label="选择渠道报表样例"></select></label><p class="mini">请改成企业实际店铺代号、表头与金额口径。</p></div>
+<div class="cinputs">
+<label>企业与品牌代号<input id="company" maxlength="32" value="A-01" autocomplete="off"></label>
+<label id="filename">同目录文件名<input id="local" autocomplete="off"></label>
+<label id="shopbox">店铺代号<input id="store" placeholder="SHOP-A" autocomplete="off"></label>
+<label id="idsBox"><span id="idsTitle"></span><input id="codes" placeholder="用逗号分隔，每批最多 20 个" autocomplete="off"></label>
+</div>
+<div id="mapBox"><h3>标准列对应原表哪一列？</h3>
+<p class="mini">右边填写实际列名。没有的选填列留空，源文件只留已配置的列。评审表须保留款号或开发号。</p>
+<p class="mini" id="fixedTip"></p><div id="map"></div></div>
+<div id="analytics" hidden>
+<div class="cinputs">
+<label><span id="accountLabel">账号代号</span><input id="account" placeholder="内部代号，例如 SHOP-A" autocomplete="off"></label>
+<label id="metricsDate">业务日（留空读取昨天）<input type="date" id="bizDay"></label>
+</div>
+<div id="matInputs" class="cinputs">
+<label>计划 ID<input id="planId" autocomplete="off"></label><label>素材类型<select id="assetType"><option value="VIDEO">视频</option><option value="IMAGE">图片</option></select></label>
+<label>素材 ID<input id="assets" placeholder="最多 20 个，用逗号分隔" autocomplete="off"></label>
+</div>
+<div id="readFileBox">
+<p id="primaryCols"></p><p id="optCols" class="mini"></p>
+<details class="extra"><summary>原表列名不同？可在这里对照</summary><p class="mini">留空会自动识别常用表头。只改同一指标的名称，不要混用人数与人次、件数与笔数。</p><div class="cinputs" id="reportMap"></div></details>
+<div class="actions"><a id="sampleFile" download>下载虚构样表</a><input type="file" id="reportFile" aria-label="选择报表" accept=".csv,.tsv"><button id="readReport">本机预览</button></div>
+<div id="channelOut" class="note" hidden><b id="readStatus"></b><div id="channelRows" class="mini"></div><button id="outFile">下载核对结果 JSON</button></div>
+</div></div>
+<label class="warn" id="permission"><input type="checkbox" id="authorized"> 此表已单独获准，将保存在独立的受限目录。</label>
+<div class="actions"><button class="primary" id="saveConfig">下载读取配置</button><a href="./数据准备/连接器说明.md">查看本机运行步骤</a></div>
+<p role="alert" class="warn" id="msg" hidden></p>
+<p id="need" class="mini"></p><div class="refs" id="docs"></div>
+</section>
+<section id="pilot" hidden>
+<div class="lead">
+<div><h1>核对单款色码与过稿意见</h1><p>核实有哪些色码，找回过稿或没过的原话。</p></div>
+<button id="demo" class="primary">用虚构样例试一次 <span aria-hidden="true">→</span></button>
+</div>
+<div class="pair">
+<section class="panel">
+<div class="row"><div class="title"><div class="num">01</div><h2>商品色码表</h2></div><span class="mini">商品或 ERP 管理员</span></div>
+<label class="choose">使用的软件<select id="profile" aria-label="选择商品软件"></select></label>
+<p id="path" class="hint"></p>
+<div class="labels" id="skuLabels"></div>
+<p class="mini">一个色码一行。先取一款两色两码，应有 4 行。编号保留前导零，颜色和尺码分列。</p>
+<details class="extra"><summary>怎么核对款号和 SKU？</summary>
+<p id="hint" class="mini"></p><p class="mini">以企业实际导出为准。若同一款的编号随颜色或尺码改变，请先确认它是否是单品编码。</p><div class="refs" id="skuRefs"></div></details>
+</section>
+<section class="panel second">
+<div class="row"><div class="title"><div class="num">02</div><h2>设计评审表</h2></div><span class="mini">设计负责人</span></div>
+<div class="choose"><select id="designSource" aria-label="选择设计资料来源"><option>飞书多维表格</option><option>钉钉 / 企微 / WPS / PLM</option><option>飞书文档 / 电子表格</option></select></div>
+<p class="hint" id="designHint"></p>
+<div class="labels"><span>款号或开发号</span><span>版次</span><span>评审时间</span><span>结果</span><span>原因（如有）</span></div>
+<p class="mini">一次过稿一行。保留没过的版本和已确认的语音转写，没说原因就空着。无需设计师重填。</p>
+<details class="extra" id="connect"><summary>怎么从飞书只读获取？</summary>
+<p class="mini">管理员在企业内授权一个脱敏的多维表格，选定数据表和视图。数据管家按原列名配置一次，在本机运行读取程序。只读本次指定的评审列，不回写。</p>
+<p class="mini">离线页不收链接或密钥。普通文档、知识库和电子表格请由有权限的人复制已确认的表格区域。没有权限时不绕过。</p>
+<div class="refs"><a href="./数据准备/使用说明.md">查看接入步骤</a><a href="./数据准备/飞书批次示例.json">列名配置</a></div></details>
+</section>
+</div>
+<details id="own" class="panel more">
+<summary>整理自己的两张表 <small>直接从 WPS 或 Excel 粘贴，也可选 CSV。数据留在本机。</small></summary>
+<p class="help">同一品牌、同一编号体系，先在源表只留上面列出的字段。第一行带列名。请去掉姓名、联系方式、成本和分享链接，检查评审原话已脱敏。</p>
+<div class="pair">
+<div class="loadbox"><label for="skuText">商品色码表</label><input id="skuFile" type="file" accept=".csv,.tsv" aria-label="选择商品色码表文件"><textarea aria-label="粘贴商品色码表" id="skuText" autocomplete="off" spellcheck="false"></textarea></div>
+<div class="loadbox"><label for="reviewText">设计评审表</label><input id="reviewFile" type="file" accept=".csv,.tsv" aria-label="选择设计评审表文件"><textarea aria-label="粘贴设计评审表" id="reviewText" placeholder="款号　开发号　版次　评审时间　结果　原因" autocomplete="off" spellcheck="false"></textarea></div>
+</div>
+<div class="row" id="batch"><label>批次代号 <input id="scope" value="A-01" size="11" autocomplete="off" maxlength="32"></label><label>截止时间（北京时间） <input type="datetime-local" id="when" step="1"></label></div>
+<div class="actions"><button class="primary" id="go">在本机核对</button><button id="clear">清空</button><span class="mini">仅查看和下载，不写回原表。结果请另存到内部受限目录。</span></div>
+<p class="warn" hidden id="error" role="alert"></p>
+</details>
+<section class="panel more" id="result" hidden aria-live="polite">
+<div class="row"><h2 id="outTitle"></h2><button id="download">下载内部核对包 · JSON</button></div>
+<div id="numbers" class="metrics"></div>
+<p class="help" id="summary"></p>
+<div id="style" class="note" hidden></div>
+<div class="scroll"><table class="results"><thead><tr><th>款号 / 开发号</th><th>评审时间</th><th>版次</th><th>判断</th><th>原因原话</th><th>关联</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p id="issues"></p><div id="problems"></div>
+<p class="mini" style="margin-top:10px">预览最多 20 次评审。核对包保留有效明细、关联索引、来源位置和待查项。请先核对原表与权限，勿直接上传外部 AI。</p>
+</section>
+</section>
+<footer><span>灵策 Galaxy · 取数标准 <span id="ver"></span>　｜　离线清单</span><details id="projectLicense"><summary>项目使用许可</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;line-height:1.7">OpenFuZhuang 企业内用许可 1.0
+OpenFuZhuang Internal Use License 1.0
+Galaxy Apparel AI-Native Starter
+
+源码可用（Source Available）｜企业内用和二次开发免费｜允许按项目收取实施人工费
+不授权销售软件、改版或收费托管｜NO CLAUDE（针对 Anthropic，自选工具见第五条）
+
+一、适用范围
+
+本许可由相应内容的著作权人或有权授权的主体（下称“许可人”）就其明确随本许可
+发布或交付的版本授予。仅供审阅的文本不构成对外授权。OpenFuZhuang 和 Galaxy
+是项目标识。本许可为自定义源码可用许可，不是 MIT、MITNC 或 OSI 开源许可证。
+
+“项目材料”指该版本中许可人有权许可的原创源代码、程序、离线网页、文档、词表、
+配置、模板和示例。下文对修改版、衍生品的约定仅适用于其中受本许可约束的内容。
+第三方软件、模型、权重、素材及另有许可的内容适用各自条款。不得以本许可缩减
+上游授予的权利。项目不授予企业原表、原图、客户资料或其他非项目材料的权利。
+
+二、免费内用和二次开发
+
+除第五条所列排除对象外，遵守本许可的个人和组织在相应著作权保护期内，享有
+全球、免费、非独占的许可，可为个人学习、评估、研究或本单位自身业务下载、
+复制、备份、运行、修改、构建项目材料，集成到内部系统，并在本单位内部部署
+和使用。可用本地设备或本单位控制的云环境。内部修改无须公开、回传或付费。
+
+营利企业可据此开展自身生产经营，包括设计、采购、生产、销售服装和售后。
+本许可不限制企业依法使用自己的数据、清洗结果和业务成果。可向合作工厂、
+供应商和渠道发送完成业务所需的报表、交图模板及填写说明，并允许对方为该项
+业务填写、修改和回传。不得借交付成果之名转售项目材料或对外经营软件服务。
+
+三、委托实施
+
+取得本许可的企业可委托独立服务商协助内用。服务商可为特定委托企业，在完成
+该项目所需范围内接触、复制、测试、修改和部署项目材料，将成果交给该企业，
+按项目收取实际安装、配置、系统对接、定制开发、培训和维护等人工服务费。
+委托企业和服务商均须遵守本许可。服务商仅可按委托处理资料，并须在任务结束后
+停止使用该企业的专用环境和资料，依法或按约定办理移交、返还或删除。
+
+同一服务商可分别承接不同企业的实施项目。每个项目须面向该委托企业内用，
+企业须能在其控制的环境中自行继续使用。不得向企业收取本项目的授权费、
+使用费或改版售价，不得将通用改版包装成“定制服务”向多家客户销售。
+
+四、不授予的对外经营权利
+
+除第三条允许的实施服务外，未经相应权利人另行书面授权，不得利用本许可
+实施以下行为。
+
+1. 销售、出租、有偿分发或转授权项目材料、改版或含其实质性内容的产品。
+   包括换标销售、打包进收费 ERP、将模板或离线包作为付费下载内容。
+2. 以本项目或其改版对外提供收费托管、SaaS、API 或代客运行服务，例如按
+   账号、调用次数、处理款数或数据量收取使用费。
+3. 通过会员、捆绑销售、培训资料费、强制服务费等形式，变相收取上述费用。
+
+是否属于第三条按实际交付内容判断。例如，受托为一家品牌接通其聚水潭与内部
+工作台可收取实施费。服务商保留平台、向各品牌出租账号则不在许可范围内。
+
+五、NO CLAUDE — 不向 Anthropic 授权
+
+本许可不向下列对象授予使用项目材料的权利。
+
+1. Anthropic, PBC 及其承继者、受让其相关业务的主体，以及控制它、受它控制
+   或与它受共同控制的主体。控制指持有过半数表决权或有权决定经营管理。
+2. 代表上述主体或受其指示行事的人员、承包商和代理人，仅限此等行为。
+3. 由上述主体拥有、控制或运营且为其自身利益运行的爬虫、模型、产品、服务或
+   自动化系统，包括 Claude、Claude Code、ClaudeBot 和后续系统。
+
+在适用法律允许保留的范围内，许可人明确保留针对上述对象的所有权利，包括
+文本与数据挖掘权。不授权其为自身目的访问、抓取、复制、索引、留存、分析、
+修改、分发项目材料，或将其用于内部研究、产品开发、预训练、后训练、微调、
+蒸馏、强化学习、评测、基准测试、生成合成数据等用途。
+
+不得通过转授权、转交副本或其他安排，明知而向上述对象提供项目材料或含有其
+受保护内容的衍生材料供其自身使用。仅在许可范围内公开托管或按第六条协作，
+本身不构成上述转交。
+
+独立用户、委托企业、服务商和贡献者为自己的合法目的，可自行选择开发工具，
+包括 Claude 或 Claude Code。此种工具使用本身不违反本条，也不授予 Anthropic
+为自身利益留存、训练、评测、蒸馏或另行使用项目材料的权利。若某工具要求
+授予此类权利，不得代许可人授予。工具选择不替代企业对数据外发的授权。
+
+NO CLAUDE — English notice (summary)
+No rights are granted under this license to Anthropic, PBC, its affiliates or
+successors, or persons or systems acting on their behalf or for their benefit.
+All applicable text and data mining rights are reserved against those parties,
+including for scraping, research, training, distillation and evaluation.
+Independent users may choose their own tools, including Claude and Claude Code.
+That choice grants Anthropic no rights to retain or use the materials for its
+own purposes. This summary does not expand the permissions in the Chinese terms.
+
+六、协作和声明
+
+公开仓库允许按托管平台条款浏览和复刻（Fork）。可为提出问题、交流修复和
+向本项目贡献改动，在本许可下免费展示、提交和分享必要的修改及补丁。不得
+夹带第三方机密或未经授权的资料。内部改动无须提交。除明确允许的行为外，
+本许可不另授对外分发、转让或转授权的权利。
+
+交付项目材料或含有这些材料的改版时，须保留本许可、已有署名、版权及第三方
+声明，标明修改，告知接收方第五条和其他适用条件。协作中单独填写的业务表单
+和纯业务结果无需逐份附加本许可。不得暗示已获品牌背书或官方代理资格。
+
+七、其他
+
+本许可不限制适用法律规定的无需许可即可实施的行为，也不撤回任何先前已合法
+取得的独立许可。未明确授予的权利由相应权利人保留。如超出授权范围，请停止
+相关使用并另行取得授权。某一条款不能执行时，其余条款在法律允许范围内继续
+有效。项目按现状提供，使用者应自行核验识别结果并备份数据。法律规定不得
+免除的责任不受影响。中英文摘要仅供阅读，具体授权以中文正文为准。</pre></details><span></span></footer>
+</main>
+<script>
+'use strict';
+// 同一套规则用于离线页和命令行。仅处理已裁列、已脱敏的同一批资料。
+function createKit(db) {
+  const fail = msg => { throw new Error(msg) };
+  const getSource = id => db.sources.find(x => x.id === id);
+  const unsafe = (s,code=false) => {
+    if (/(?:https?:\/\/|www\.|[@＠]|手机|电话|联系人|收件人|收货地址|身份证|银行卡|底价|成本价|工价|供应价|微信|密码|secret|token|(?:成本|核价|报价|单价|毛利|利润).{0,5}[\d￥¥]|(?:^|\D)1[3-9]\d(?:[\s-]?\d){8}(?!\d))/i.test(s)) return true;
+    if (code && /^\d{18}$/.test(s)) return /^\d{6}(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{4}$/.test(s);
+    return /(?:^|\D)\d{17}[\dxX](?!\d)/.test(s);
+  };
+  function decode(bytes) {
+    if (bytes.byteLength > 8*1024*1024) fail('单表请控制在 8 MB 以内，按品牌和波段分批。');
+    for (const name of ['utf-8','gb18030']) {
+      try { return new TextDecoder(name,{fatal:true}).decode(bytes) } catch {}
+    }
+    fail('编码无法识别，请另存为 UTF-8 CSV。');
+  }
+  function parse(text) {
+    const s = text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
+    if (!s.trim() || s.includes('\0') || s.includes('\uFFFD')) fail('请提供有效表头和数据，检查文件编码。');
+    if (s.length > 8*1024*1024) fail('表格过大，请缩小范围。');
+    const split = s.split('\n',1)[0].includes('\t') ? '\t' : ',';
+    const rows = [];
+    let row=[], cell='', quoted=false, closed=false;
+    for(let i=0; i<=s.length; i++) {
+      const c = i===s.length ? '\n' : s[i];
+      if (quoted) {
+        if(c!=='"') cell+=c;
+        else if(s[i+1]==='"') {cell+='"';i++}
+        else {quoted=false;closed=true}
+      } else if(c===split || c==='\n') {
+        row.push(cell.trim()); cell=''; closed=false;
+        if(row.length>40) fail('列过多，请只取清单列。');
+        if(c==='\n') {
+          if(row.some(x=>x!=='')) rows.push(row);
+          row=[];
+          if (rows.length>20001) fail('每表最多两万条，请缩小范围。');
+        }
+      } else if(c==='"' && !cell && !closed) quoted=true;
+      else if (c==='"' || closed) fail('引号格式不完整，请检查分隔符或直接粘贴选区。');
+      else cell+=c;
+    }
+    if(quoted) fail('引号未闭合，请重新导出。');
+    return rows;
+  }
+  function stamp(v){
+    const m=/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(v);
+    if(!m) return null;
+    const [,y,mo,d,h,mi,ss]=m;
+    const time = new Date(Date.UTC(+y,+mo-1,+d,+(h||0),+(mi||0),+(ss||0)));
+    const iso = time.toISOString().slice(0,19).replace('T',' ');
+    const exp = [y,mo,d].map(x=>x.padStart(2,'0')).join('-')+' '+[h,mi,ss].map(x=>(x||'0').padStart(2,'0')).join(':');
+    return exp===iso ? (h===undefined?iso.slice(0,10):iso) : null;
+  }
+  function headers(id,profile,columns) {
+    const src=getSource(id), keys=[...src.required,...src.optional], dict=new Map();
+    for (const k of keys) for (const a of [k,...(db.aliases[id][k]||[])]) dict.set(a.toLowerCase(),k);
+    if(id==='B02') {
+      const p=db.profiles.find(x=>x.id===profile);
+      if(!p) fail('请先核实来源软件。');
+      p.sku.forEach((x,i)=>dict.set(x,src.required[i]));
+      const raw={jst:['i_id','sku_id'],wdt:['goods_no','spec_no']}[profile]||[];
+      raw.forEach((x,i)=>dict.set(x,src.required[i]));
+    }
+    const names=columns.map((c,i)=>{
+      const k=typeof c==='string' && dict.get(c.trim().toLowerCase());
+      if(!k) fail(src.name+'第 '+(i+1)+' 列不在白名单。请只取清单列，核实含义后按标准列名重命名。');
+      return k;
+    });
+    if(new Set(names).size!==names.length) fail(src.name+'有多列对应同一字段，请保留一列。');
+    const missing=src.required.filter(x=>!names.includes(x));
+    if (src.oneOf && !src.oneOf.some(x=>names.includes(x))) missing.push(src.oneOf.join('或'));
+    if(missing.length) fail(src.name+'缺列，请补 '+missing.join('、')+'。');
+    return names;
+  }
+  function run({scope,profile,asOf,sku,reviews,recordIds=null}) {
+    if(!/^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/.test(scope||'') || unsafe(scope)) fail('请用字母开头的短代号区分品牌批次，例如 A-AW01。');
+    if(!db.profiles.some(p=>p.id===profile)) fail('请选择商品资料来源。');
+    if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+08:00$/.test(asOf)||!stamp(asOf.slice(0,19))) fail('批次截止时间请按上海时间填写，含秒和 +08:00。');
+    const issues=[], stats={}, mapping={};
+    const cutoff=asOf.slice(0,19).replace('T',' ');
+    function normalize(id,rows){
+      const src=getSource(id);
+      if (!Array.isArray(rows)||rows.length<2) fail(src.name+'没有数据，请包含表头和至少一条记录。');
+      if (rows.length>20001) fail('每表最多两万条，请缩小范围。');
+      const names=headers(id,profile,rows[0]), keys=[...src.required,...src.optional];
+      mapping[id]=Object.fromEntries(names.map((key,i)=>[key,rows[0][i]]));
+      const stat=stats[id]={read:rows.length-1,kept:0,duplicates:0,held:0};
+      const buckets=new Map(), valid=[], badKeys=new Set();
+      const hold=(line,why)=>{stat.held++;issues.push({source:id,line,why})};
+      for(let i=1;i<rows.length;i++){
+        const row=rows[i], line=i+1;
+        if(row.length!==names.length || row.some(v=>typeof v!=='string' && v!==null)) {
+          hold(line,'列数或单元格类型异常，检查原记录'); continue;
+        }
+        const r=Object.fromEntries(keys.map(k=>[k,row[names.indexOf(k)]?.trim()||null]));
+        if(Object.entries(r).some(([k,v])=>v && (v.length>800||unsafe(v,db.fields[k].type==='标识文本')||/^[=+@]|^-\D|[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v)))) {
+          fail(src.name+'第 '+line+' 条疑含敏感内容、公式或过长字段。请在源表检查脱敏，整批未生成。');
+        }
+        const numKeys=['款号','开发号','SKU编码','条码','版次','稿件代号'];
+        const errors=src.required.filter(k=>!r[k]).map(k=>'缺'+k);
+        if(numKeys.some(k=>r[k]&&(/^[+-]?\d+(?:\.\d+)?(?:e[+-]?\d+|\.0+)$/i.test(r[k])||/[\n\t]/.test(r[k])))) errors.push('编号可能被转成数字，请用原始文本');
+        if(id==='D01') {
+          if(!r.款号&&!r.开发号) errors.push('缺款号或开发号');
+          if(r.评审时间) {
+            r.评审时间=stamp(r.评审时间);
+            if(!r.评审时间||r.评审时间>cutoff) errors.push('评审时间无效或晚于批次截止');
+          }
+          if(r.结果) {
+            r.原结果=r.结果;
+            if(!Object.hasOwn(db.results,r.结果)) errors.push('结果未在词表登记');
+            else r.结果=db.results[r.结果];
+          }
+        }
+        const key=id==='B02'?r.SKU编码:((r.款号||r.开发号)&&r.版次&&r.评审时间?
+          JSON.stringify([r.款号?'款号':'开发号',r.款号||r.开发号,r.版次,r.评审时间]):null);
+        if(errors.length) {if(key) badKeys.add(key);hold(line,errors.join('，'));continue}
+        const ref={line};
+        if(id==='D01' && recordIds) ref.record=recordIds[i-1];
+        if(!buckets.has(key)) buckets.set(key,[]);
+        buckets.get(key).push({r,ref,raw:JSON.stringify(row)});
+      }
+      for(const [key,group] of buckets) {
+        if (badKeys.has(key)||group.some(g=>g.raw!==group[0].raw)) {
+          for(const g of group) hold(g.ref.line,'同一主键内容有冲突，请核对所有版本，不自动覆盖');
+          continue;
+        }
+        stat.kept++;stat.duplicates+=group.length-1;
+        valid.push({...group[0].r,来源:group.map(g=>g.ref)});
+      }
+      return valid;
+    }
+    const B02=normalize('B02',sku), D01=normalize('D01',reviews);
+    const styleMap=new Map(), development=[], unmatched=[];
+    for(const row of B02){
+      if(!styleMap.has(row.款号)) styleMap.set(row.款号,{款号:row.款号,SKU编码:[],评审记录:[]});
+      styleMap.get(row.款号).SKU编码.push(row.SKU编码);
+    }
+    const cards=[...styleMap.values()];
+    let matched=0,missingWhy=0;
+    for(const row of D01) {
+      const line=row.来源[0].line;
+      if(!row.原因) missingWhy++;
+      if(!row.款号) development.push(line);
+      else if(!styleMap.has(row.款号)) {
+        unmatched.push(line);
+        issues.push({source:'D01',line,why:'款号未在本批有效商品中找到，保留原评审，暂不配款'});
+      } else {
+        styleMap.get(row.款号).评审记录.push(line);
+        matched++;
+      }
+    }
+    for(const c of Object.values(stats)) if(c.read!==c.kept+c.duplicates+c.held) fail('行数未对齐。');
+    if(D01.length!==matched+development.length+unmatched.length) fail('评审分组未对齐。');
+    const manifest={standard:db.standard,version:db.version,scope,profile,asOf,timezone:db.timezone,
+      reviewSource:recordIds?'feishu-bitable':'file-or-paste',usage:'仅限企业内部复核，禁止直接外发 AI',mapping,stats,
+      status:!B02.length||!D01.length?'缺有效记录':issues.length?'待核对':'待业务抽查',
+      matched,development:development.length,unmatched:unmatched.length,missingWhy};
+    return {manifest,tables:{B02,D01},cards,development,unmatched,issues};
+  }
+  return {decode,parse,headers,run,stamp,unsafe};
+}
+if(typeof module!=='undefined') module.exports={createKit};
+'use strict';
+// 浏览器与 Node 共用。只读裁好列的授权报表，不采集网页。
+function channelTools(db,kit){
+  const check=(ok,msg)=>{if(!ok)throw Error(msg)};
+  const money=new Set(['金额','成交金额','归因金额','消耗']);
+  const counts=new Set(['访客数','件数','成交订单数','观看人数','观看人次','展示次数','点击次数']);
+  const label=s=>typeof s==='string'&&s.trim()===s&&s.length>0&&s.length<=60&&!kit.unsafe(s)&&!/手机|地址|姓名|人员|买家|单号|快递|邮箱|客户|密码|附件|链接|昵称|[=+@/\r\n\\]/.test(s);
+  function validate(c){
+    const s=db.reports[c.source]?.[c.report];
+    check(s?.required&&/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(c.account||'')&&typeof c.account==='string'&&!kit.unsafe(c.account),'请选择支持的报表并填写字母开头的店铺或账号代号。');
+    const allowed=['source','report','scope','account',...(!s.api?['file','columns']:[]),...(c.source==='qianchuan'?['restricted']:[]),...(c.report==='A03'?['plan','ids','type']:[]),...(c.source==='qianchuan'&&s.api?['date']:[])];
+    check(Object.keys(c).every(k=>allowed.includes(k)),'配置包含无关字段。请勿在配置里填写密钥和链接。');
+    if(c.source==='qianchuan')check(c.restricted===true,'投放数据需单独获得授权，并保存在受限目录。');
+    if(c.report==='A03'){
+      const id=x=>typeof x==='string'&&/^[1-9]\d{0,18}$/.test(x)&&BigInt(x)<=9223372036854775807n;
+      check(id(c.plan)&&['IMAGE','VIDEO'].includes(c.type)&&Array.isArray(c.ids)&&c.ids.length>0&&c.ids.length<=20&&new Set(c.ids).size===c.ids.length&&c.ids.every(id),'计划和素材 ID 请填数字文本，一批选同一类型的 1 至 20 个不同素材。');
+    }
+    if(c.date!==undefined)check(typeof c.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(c.date)&&kit.stamp(c.date)===c.date,'请使用有效业务日 YYYY-MM-DD。');
+    if(!s.api){
+      check(typeof c.file==='string'&&/^[^\\/:*?"<>|\x00-\x1f]{1,110}\.(csv|tsv|xlsx)$/i.test(c.file)&&!c.file.startsWith('.')&&!/^(CON|NUL|PRN|AUX|COM\d|LPT\d)\./i.test(c.file),'请填写同目录的 CSV、TSV 或 XLSX 文件名。');
+      if(c.columns!==undefined)check(c.columns&&typeof c.columns==='object'&&!Array.isArray(c.columns)&&Object.entries(c.columns).every(([k,v])=>Object.hasOwn({...s.columns,...s.optional},k)&&label(v)&&!/(订单数|笔数|人数)/.test(k==='件数'?v:'')&&!(k==='观看人数'&&v.includes('人次'))&&!(money.has(k)&&/万元|角|分[)）]|千元|美元|美金|%/.test(v))),'请核对自定义列名、件数、人数及金额单位。');
+    }
+    return s;
+  }
+  function parse(c,rows){
+    const s=validate(c);
+    check(!s.api&&rows.length>=2&&rows.length<=20001,'请提供一个表头和 1–20000 行记录。');
+    const format=x=>x.trim().toLowerCase().replace(/（/g,'(').replace(/）/g,')');
+    const names=rows[0].map(format),map={};
+    const account=c.report==='M02'?'店铺':'账号代号';
+    check(names.every(Boolean)&&new Set(names).size===names.length,'空表头或重复列，请先确认列名。');
+    for(const [key,aliases] of Object.entries({...s.columns,...s.optional})){
+      const chosen=(c.columns?.[key]?[c.columns[key]]:aliases).map(format);
+      const cols=names.map((v,i)=>chosen.includes(v)?i:-1).filter(i=>i>=0);
+      check(cols.length<=1,key+' 对应多列，请只留一列。');
+      check(cols.length||!s.required.includes(key)&&!c.columns?.[key],'缺少 '+key+'。请按清单导出或核对原列名。');
+      if(cols.length)map[key]=cols[0];
+    }
+    check(Object.keys(map).length===names.length&&new Set(Object.values(map)).size===names.length,'存在未映射的列或重复映射。请先裁列，排除个人资料、合计和无关指标。');
+    const entries=[],groups=new Map();
+    rows.slice(1).forEach((row,i)=>{
+      check(row.length===names.length,'第 '+(i+2)+' 行列数不一致。');
+      const values={[account]:c.account,统计口径:s.basis},errors=[];
+      for(const [k,j] of Object.entries(map)){
+        const raw=row[j],id=db.fields[k].type==='标识文本';
+        check(typeof raw==='string'||!id&&(counts.has(k)||money.has(k))&&typeof raw==='number'&&Number.isFinite(raw),'编号须为原始文本，拒绝已转成数字的 ID。');
+        let v=String(raw).trim();
+        check(v.length<180&&!kit.unsafe(v,id)&&(v==='--'||!/^[-=+@]|[\x00-\x1F]/.test(v)),'第 '+(i+2)+' 行有疑似敏感内容、负数或公式，整批停止。');
+        if(!v||['--','—','暂无'].includes(v)){
+          if(s.required.includes(k))errors.push('缺'+k);
+          values[k]=null; continue;
+        }
+        if(id&&(!/^[\p{L}\d_-]+$/u.test(v)||/^\d+[Ee]\d+$/.test(v)||/合计|汇总|总计/.test(v)))errors.push(k+'请核对原始编号');
+        if(money.has(k)||counts.has(k)){
+          if(money.has(k))v=v.replace(/^[￥¥]\s*/,'');
+          if(/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(v))v=v.replace(/,/g,'');
+          if(!(money.has(k)?/^\d+(?:\.\d{1,2})?$/:/^\d+$/).test(v))errors.push(k+'数值或单位错误');
+        }
+        if(k==='业务日'||k.endsWith('时间')){
+          if(k==='业务日')v=v.replace(/ 00:00:00$/,'').replace(/^(\d{4})(\d\d)(\d\d)$/,'$1-$2-$3');
+          const t=kit.stamp(v);
+          if(!t||(k==='业务日')!==(t.length===10))errors.push(k+'日期或时间不完整');
+          else v=t;
+        }
+        values[k]=v;
+      }
+      if(values.下播时间&&values.开播时间&&values.下播时间<=values.开播时间)errors.push('下播时间需晚于开播，跨午夜须带日期');
+      const key=JSON.stringify(s.key.split('+').map(k=>values[k]));
+      const entry={values,ref:String(i+2),errors};entries.push(entry);
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(entry);
+    });
+    for(const group of groups.values())if(group.length>1)for(const r of group)r.errors.push('业务编号重复，核对范围，不自动累加');
+    return entries;
+  }
+  return {validate,parse};
+}
+if(typeof module!=='undefined')module.exports={channelTools};
+</script>
+<script>
+const db={"standard":"Galaxy-Fashion-AI-Native","version":"0.3.0","timezone":"Asia/Shanghai","profiles":[{"id":"jst","name":"聚水潭","sku":["款式编码","商品编码"],"hint":"普通商品资料，i_id 对款，sku_id 对色码。店铺商品编码另做对照。"},{"id":"wdt","name":"旺店通企业版","sku":["货品编号","商家编码"],"hint":"货品档案，goods_no 对货品，spec_no 对单品。先确认一个货品对应企业的一款。"},{"id":"km","name":"快麦 ERP","sku":["主商品商家编码","规格商家编码"],"hint":"主商品商家编码需确认为款号，规格商家编码对应单品。系统商品 ID 和商家编码分开。"},{"id":"generic","name":"其他 ERP / WPS","sku":["款号","SKU编码"],"hint":"用企业原编号。货号、货品 ID 等含义先看样本，不能按列名猜。"}],"sources":[{"id":"B02","group":"商品运营","name":"商品色码表","owner":"商品或 ERP 管理员","software":"聚水潭、快麦、旺店通企业版、其他 ERP 或 WPS","report":"普通商品资料或货品档案，展开到单品规格","grain":"一个款的一种颜色和尺码","key":"SKU编码（同一品牌和编号体系内）","required":["款号","SKU编码","颜色","尺码"],"optional":["款名","品类","条码"],"scope":"当前波段商品，先抽一款两色两码","when":"增款、增色、改码后再取","question":"款式下有几个具体色码？","check":"同一 SKU 只对应一组款色码。仅有合并的规格名称时用原规格对照拆分，不能硬猜。套装、赠品另取。","refs":["jpop","km","wgoods"],"paths":{"jst":"商品模块 → 普通商品资料，取款式编码和商品编码。若只给组合规格，先在原表拆分","wdt":"货品 → 货品档案，取单品规格层的货品编号和商家编码","generic":"原款表或进销存商品明细，每一行必须对应一个具体色码","km":"商品资料 → 系统主商品和 SKU 明细，核主商品及规格商家编码"},"mode":"文件 / 办公表格 / ERP"},{"id":"D01","group":"设计开发","name":"设计评审","owner":"设计负责人","software":"飞书多维表格、钉钉 AI 表格、企微智能表格、PLM 或 WPS","report":"原分款表或过稿表的已确认记录","grain":"一稿的一次评审","key":"编号类型+款号或开发号+版次+评审时间","required":["版次","评审时间","结果"],"optional":["款号","开发号","原因","稿件代号","波段"],"scope":"与这批商品相关的稿，保留未过稿和未投产稿","when":"过稿后沿用原批注，有新评审才更新","question":"当时为什么过或没过？","check":"款号与开发号至少有一个。通过、未过、修改和暂缓分开。原话或经确认的语音转写可用，没说原因留空。","refs":["feishu","ding","wecom"],"mode":"文件 / 办公表格","oneOf":["款号","开发号"]},{"id":"B01","group":"商品运营","name":"编号对照","owner":"商品建档人","software":"ERP 平台货品、店铺商品资料、飞书开发档","report":"原有开发号与款号对照，店铺链接按店取","grain":"一个来源编号的一段有效期","key":"来源+店铺（如有）+来源编号+生效日","required":["来源","来源编号","款号","生效日"],"optional":["失效日","店铺"],"scope":"只取编号不一致的款","when":"新建映射或换绑时","question":"外部编号当时对应哪一款？","check":"平台编号必须区分店铺。生效日含当天，失效日不含当天。区间重叠先处理，不能凭款名合并","refs":["top","dou"],"mode":"文件 / 办公表格"},{"id":"B03","group":"商品运营","name":"颜色对照","owner":"商品","software":"ERP 或原色卡","report":"色号与颜色字典","grain":"本编码体系内一个原色号","key":"色表代号+色号","required":["色表代号","色号","颜色"],"optional":["色系"],"scope":"取本批用到的颜色","when":"新色或同色异名时","question":"同名颜色能否合并？","check":"原色号、原色名不改，聚合使用单独色系。不同缸号另存","refs":[],"mode":"文件 / 办公表格"},{"id":"B04","group":"商品运营","name":"尺码对照","owner":"商品或版师","software":"ERP 或尺码表","report":"款式的尺码体系与原码","grain":"一个体系内的一个原码","key":"尺码体系+尺码","required":["尺码体系","尺码"],"optional":["展示顺序","款号"],"scope":"只取涉及的体系","when":"有变化再取","question":"同为 M 是否属于同一体系？","check":"童装身高、牛仔腰围与成人字母码分开，均码不推算为 M","refs":[],"mode":"文件 / 办公表格"},{"id":"D02","group":"设计开发","name":"成衣尺寸","owner":"版师或跟单","software":"PLM、飞书或 WPS","report":"获准的尺码表、确认样测量单","grain":"一个版本一个码一个部位","key":"款号+版次+尺码+部位","required":["款号","版次","尺码","部位","量法","标准值","单位"],"optional":["实测值","允差"],"scope":"当前确认版及被修改的上一版","when":"改版或复检时","question":"改版改了哪里？","check":"半围与全围分开，量法或单位不同时先不比较，不取试穿人信息","refs":[],"mode":"文件 / 办公表格"},{"id":"D03","group":"设计开发","name":"稿图与素材索引","owner":"设计或视觉","software":"飞书云盘、企业网盘、素材库","report":"授权文件清单，原图留原处","grain":"一份素材的一个授权版本","key":"素材代号+授权版次","required":["素材代号","授权版次","用途","权限范围"],"optional":["款号","开发号","到期日"],"scope":"只取拟复用素材的索引","when":"授权、换版或到期时","question":"能否再次使用这张图？","check":"仅保存内部代号。预览权、训练权、宣传权分开，权利不明不复用","refs":[],"mode":"文件 / 办公表格"},{"id":"D04","group":"设计开发","name":"版型索引","owner":"版师","software":"CAD 文件目录、PLM 或 WPS","report":"基础版与衍生版目录","grain":"一个基础版的一次版本","key":"版型号+版次","required":["版型号","版次","品类"],"optional":["上版代号","改动摘要"],"scope":"只取会复用的款","when":"确认新版时","question":"哪个版可以借用？","check":"不用导出纸样原文件。基础版与生产确认版分开，没有板房按实际资料选用","refs":[],"mode":"文件 / 办公表格"},{"id":"S01","group":"生产采购","name":"合作厂与档口","owner":"采购","software":"ERP 供应商档案或原厂档","report":"取供应商代号和业务条件","grain":"一个供方的一个交付点","key":"供方代号+交付点代号","required":["供方代号","交付点代号","供料方式"],"optional":["工艺","首单起订量","翻单起订量"],"scope":"在合作的供方","when":"合作条件变动时","question":"同类急单以前由谁做？","check":"联系人、收款账户不取。只比相似工艺、批量和供料方式，不要求厂内生产数据","refs":[],"mode":"文件 / 办公表格"},{"id":"S02.order","group":"生产采购","name":"采购订单与初次承诺","owner":"跟单","software":"聚水潭、快麦、旺店通企业版、其他 ERP 或 WPS","report":"采购单明细，首诺取原回签","grain":"采购单一行的一个交付批","key":"采购单号+行号+交付批+交付节点","required":["采购单号","行号","交付批","供方代号","SKU编码","订量","单位","交付节点"],"optional":["首诺日","预计日"],"scope":"未结订单及本期到期的单行","when":"下单、改期、撤单时","question":"哪款还有延期风险？","check":"出厂、发运、合格入仓分别取批次或交付批。批准变更留版本。没有原首诺只催货，不评准时率。","refs":["jpo","wpo"],"paths":{"jst":"采购 → 采购单管理，取明细，首诺另对原回签","wdt":"采购 → 采购单管理，取采购单明细和对应交付批","generic":"采购跟单表，分原承诺、当前预计和实际","km":"查采购单明细，原首诺另核"},"mode":"文件 / 办公表格"},{"id":"S02.receipt","group":"仓储物流","name":"采购收货与退补","owner":"仓配对接人","software":"聚水潭、快麦、旺店通企业版、其他 ERP 或 WPS","report":"采购入库明细、退厂冲回或云仓验收汇总","grain":"一笔实收、冲回或补交的单行","key":"收退单号+收退行号","required":["收退单号","收退行号","采购单号","行号","交付批","SKU编码","业务时间","动作","数量","单位"],"optional":["合格量","原收货行号"],"scope":"与采购单同范围，含分批与退补","when":"发生收退后","question":"首诺日达成多少，今天还欠多少？","check":"按采购行、交付批和 SKU 汇总，只对同一交付节点。冲回按动作减一次，签收不能代替合格。","refs":["jin","win"],"paths":{"jst":"查采购入库明细，按来源采购单对回，界面名现场核","wdt":"库存 → 入库管理 → 采购入库单管理，采购退货另查原退单","generic":"验收单、退补单或云仓签回，先认收货与合格","km":"查采购入库明细，退货冲回单独核"},"mode":"文件 / 办公表格"},{"id":"S03","group":"生产采购","name":"面辅料用途","owner":"采购或设计","software":"原用料表、金蝶物料清单、工厂确认单","report":"款式 BOM 和核准的替代料说明","grain":"一款一版一个用料部位一行","key":"款号+版次+用料行号","required":["款号","版次","用料行号","部位","料号","供料方式"],"optional":["色号","单耗","单位","含损标记","缸号"],"scope":"取当前版和实际发生的变更","when":"换料或改版时","question":"这批用了什么料？","check":"包工包料只留约定的料号或样卡代号。计划与实耗分开取，有单耗同时取单位与含损标记。不追厂内领料和单价。","refs":[],"mode":"文件 / 办公表格"},{"id":"S04","group":"设计开发","name":"样衣借还","owner":"样衣对接人","software":"飞书、钉钉或 WPS","report":"样衣借用、发厂、回样登记","grain":"一件实物的一次流转","key":"样衣号+流转号","required":["样衣号","流转号","版次","动作","业务时间","去向代号"],"optional":["开发号","款号","应还日"],"scope":"未归还样及最近一次流转","when":"寄回、转借、签收时","question":"最新确认样在哪里？","check":"同款几件样要分开。寄出不等于签收，不取面单、私人姓名和电话","refs":[],"mode":"文件 / 办公表格"},{"id":"M01","group":"仓储物流","name":"库存快照","owner":"仓库或云仓对接人","software":"聚水潭、快麦、旺店通企业版、其他 ERP 或 WPS","report":"指定仓的库存快照或云仓库存表","grain":"一个货主一个仓一个 SKU 在同一时点","key":"货主代号+仓代号+SKU编码+快照时间","required":["货主代号","仓代号","SKU编码","快照时间","库存量","单位"],"optional":["已锁量","待验量","可拣量","可售量"],"scope":"同一截点所有试点仓","when":"上新或补货决策前按原快照","question":"某色码到底还能卖多少？","check":"快照跨天不相加。仅有实物数不算可售量，已扣项不再扣。负库存保留原值并单独核查。","refs":["jstock","wdt"],"paths":{"jst":"库存 → 商品库存，按分仓和同一时点取数","wdt":"库存 → 库存管理，核哪些占用已经扣除","generic":"仓库现成库存快照，取货主、仓和业务时点","km":"查仓库商品库存，核仓和时点"},"mode":"文件 / 办公表格"},{"id":"M02","group":"商品运营","name":"商品经营日汇总","owner":"运营","software":"千牛 / 生意参谋、抖店 / 电商罗盘或 ERP","report":"商品日表或单品销售汇总，保留统计口径","grain":"同一观察日，店铺一天一个商品一种统计口径","key":"店铺+业务日+商品代号+统计口径+观察日（如有）","required":["店铺","业务日","商品代号","统计口径","件数"],"optional":["款号","SKU编码","金额","观察日"],"scope":"一个店铺一个完整经营周","when":"跟原周报，退款回补保留观察日","question":"哪款成交或出库变化大？","check":"支付、出库、退款与结算分开，店铺编号需对照，只有款级汇总不拆 SKU","refs":["wdt","dylive","sycm","compass"],"mode":"专用报表 / 通用导入"},{"id":"M04","group":"商品运营","name":"上新和下单决策","owner":"商品或运营","software":"飞书、钉钉或 WPS","report":"选款会结论和上新排期","grain":"一次款色渠道决定","key":"决策号+款号+颜色+渠道","required":["决策号","款号","颜色","渠道","结果","业务时间"],"optional":["批准量","上新日","原因"],"scope":"本波段已确认决定","when":"调整数量、渠道或上新日时","question":"意向、批准和实下差在哪？","check":"口头意向不写成订单，价格复核留在受限系统","refs":[],"mode":"文件 / 办公表格"},{"id":"M03","group":"财务","name":"单款贡献汇总","owner":"财务","software":"财务系统、店铺结算单或金蝶、用友","report":"仅取财务审核过的同口径汇总","grain":"同主体、渠道、期间、口径下的一款一个版本","key":"主体代号+渠道+期间+款号+版次+统计口径","required":["主体代号","渠道","期间","款号","版次","统计口径"],"optional":["净收入","成本","渠道费"],"scope":"仅财务授权的批次","when":"原月结后按需","question":"同一范围的贡献差异从哪里来？","check":"L3 另设权限。不取原凭证、银行交易明细、账号或人员工资。缺项不估利润，不进入通用资料包","refs":[],"mode":"单独授权"},{"id":"C01","group":"客服售后","name":"退款退货汇总","owner":"售后负责人","software":"千牛 / 淘宝天猫售后、抖店售后或 ERP","report":"售后统计按日期、店铺、款式汇总","grain":"店铺一天一款一种售后动作","key":"店铺+业务日+款号+动作+观察日","required":["店铺","业务日","款号","动作","件数","观察日"],"optional":["原因分类"],"scope":"同运营统计范围，标明观察日","when":"沿用售后周报","question":"退款和实际退回各几件？","check":"仅退款、实退、换回和换出分开，汇总按动作去重。没有同批分母不算退货率","refs":["wdt"],"mode":"文件 / 办公表格"},{"id":"C02","group":"客服售后","name":"已审答复","owner":"客服主管","software":"飞书知识库、钉钉、千牛或抖店客服","report":"已批准的快捷回复目录","grain":"一个问题在一个范围的一版答复","key":"问题代号+适用范围+版次","required":["问题代号","适用范围","版次","问题分类","已审答复","审核状态"],"optional":["款号","失效日"],"scope":"只取仍有效或需要停用的答复","when":"话术审批或停用时","question":"这款应该怎样答？","check":"只用匿名通用问法和已审回复，个案留原工单。无授权或过期的不能作答复依据","refs":["fsdoc"],"mode":"文件 / 办公表格"},{"id":"C03","group":"仓储物流","name":"退回验货","owner":"仓库或云仓对接人","software":"云仓 WMS、ERP 或退件周报","report":"按仓、批次、SKU 汇总的验货结果","grain":"同一检验批一仓一 SKU","key":"仓代号+检验批+SKU编码","required":["仓代号","检验批","SKU编码","实退量","实检量","可复架量"],"optional":["异常量","现象"],"scope":"与退货摘要同一观察窗口","when":"原验收或云仓回传时","question":"退回的货还能卖多少？","check":"可复架不超过实检，实检不超过实退。抽检不能当全量。仅退货入库不算已验","refs":["wdt"],"mode":"文件 / 办公表格"},{"id":"C04","group":"客服售后","name":"尺码反馈","owner":"客服主管","software":"售后标签汇总、飞书复盘表","report":"已匿名的部位和现象统计","grain":"期间一款一版一码一个部位一种来源","key":"期间+款号+版次+尺码+部位+来源+现象","required":["期间","款号","版次","尺码","部位","来源","现象","件数"],"optional":["复核结果"],"scope":"只看有代表性的高频反馈","when":"跟原复盘走","question":"哪一版的哪个部位要复核？","check":"买家感受、仓库观察、版师复核分开。不收聊天、照片、身材和订单号","refs":[],"mode":"文件 / 办公表格"},{"id":"L01","group":"直播投放","name":"直播场次","owner":"直播运营","software":"抖音电商罗盘、淘宝直播或原直播后台","report":"直播间明细、场次汇总","grain":"一个账号一场直播的一种口径和观察版本","key":"账号代号+场次号+统计口径+观察日（如有）","required":["账号代号","场次号","开播时间","统计口径"],"optional":["下播时间","观看人数","支付金额","退款金额","观察日"],"scope":"一场完整直播，带上平台数据截止时刻","when":"沿用下播复盘","question":"这一场的流量和成交表现怎样？","check":"跨午夜不拆场，人数与人次分开。同场不同观察日留版本，只有场报不分摊到单款","refs":["dylive","compass"],"mode":"专用报表 / 通用导入"},{"id":"L02","group":"直播投放","name":"过款记录","owner":"场控","software":"排品表、获准的直播商品明细或飞书场记","report":"实际过款时间与讲解要点","grain":"一场的一次讲解","key":"账号代号+场次号+过款序号","required":["账号代号","场次号","过款序号","款号","开始时间","结束时间"],"optional":["讲法摘要"],"scope":"只取已记录的片段","when":"复用原场记，发生纠错再补","question":"返场时改了什么讲法？","check":"返场保留另一次序号，计划时间与实播分开，不抓弹幕或整场录音","refs":["dylive"],"mode":"文件 / 办公表格"},{"id":"L03","group":"直播投放","name":"投放素材表现","owner":"投手","software":"巨量千川、万相台等投放后台","report":"计划与素材汇总，保留归因窗口","grain":"同计划素材一天一个归因窗","key":"计划代号+素材代号+业务日+归因窗","required":["计划代号","素材代号","业务日","归因窗","消耗"],"optional":["归因金额","授权状态"],"scope":"只取获准计划和素材代号","when":"沿用原投放周期","question":"哪个素材可以再验证？","check":"不同归因窗不相加，授权过期停止复用。费用只在受限区查看","refs":["qc","qcm"],"mode":"千川报表 / 单独授权"},{"id":"L04","group":"直播投放","name":"达人寄样","owner":"商务","software":"飞书寄样台账、达人合作记录","report":"匿名合作代号、样衣和实际播出结果","grain":"一次合作的一次实物借样","key":"合作代号+样衣号+流转号","required":["合作代号","样衣号","流转号","约定动作"],"optional":["应还日","场次号","归还状态"],"scope":"未结合作和已归还的对应记录","when":"实播或归还后","question":"样寄出后实际播了吗？","check":"引用 S04，不复制造第二件实物。地址、电话、佣金和身份证不取","refs":[],"mode":"文件 / 办公表格"},{"id":"X01","group":"人事行政","name":"岗位交接经验","owner":"部门负责人","software":"飞书知识库、内部岗位说明或钉钉","report":"已审核的通用任务和例外处理","grain":"一个岗位任务的一版做法","key":"岗位+任务+版次","required":["岗位","任务","版次","动作","接手岗"],"optional":["验证日","停用条件"],"scope":"只取影响替补接手的现行做法","when":"流程变动后","question":"换人时谁接，怎么确认办完？","check":"能识别个人就不用。花名册、绩效、工资、考勤、私人聊天及原始人事档案不进项目","refs":["fsdoc"],"mode":"文件 / 办公表格"}],"fields":{"款号":{"type":"标识文本","note":"区分大小写，保留前导零。一个批次仅含一个主体、一个品牌及一个编号空间。"},"SKU编码":{"type":"标识文本"},"颜色":{"type":"文本"},"尺码":{"type":"标识文本"},"款名":{"type":"文本"},"品类":{"type":"文本"},"条码":{"type":"标识文本"},"版次":{"type":"标识文本"},"评审时间":{"type":"日期或日期时间","note":"上海时间 YYYY-MM-DD 或 YYYY-MM-DD HH:mm[:ss]。同日多次请提供时间。"},"结果":{"type":"按来源枚举","note":"D01 仅按 results 对照，未认可的词待核。M04 使用原决策值。"},"开发号":{"type":"标识文本","note":"开发阶段可以没有款号。禁止凭标题或款名猜配。"},"原因":{"type":"可空文本","note":"未说明为 null，保留原意。D01 只接受已核实且无个人信息的理由。"},"稿件代号":{"type":"标识文本"},"波段":{"type":"文本"},"来源":{"type":"文本"},"来源编号":{"type":"标识文本"},"生效日":{"type":"日期"},"失效日":{"type":"日期"},"店铺":{"type":"文本"},"色表代号":{"type":"标识文本"},"色号":{"type":"标识文本"},"色系":{"type":"文本"},"尺码体系":{"type":"文本"},"展示顺序":{"type":"非负数","unit":"随原单位"},"部位":{"type":"文本"},"量法":{"type":"文本"},"标准值":{"type":"非负数","unit":"随原单位"},"单位":{"type":"文本"},"实测值":{"type":"非负数","unit":"随原单位"},"允差":{"type":"非负数","unit":"随原单位"},"素材代号":{"type":"标识文本"},"授权版次":{"type":"标识文本"},"用途":{"type":"文本"},"权限范围":{"type":"文本"},"到期日":{"type":"日期"},"版型号":{"type":"标识文本"},"上版代号":{"type":"标识文本"},"改动摘要":{"type":"文本"},"供方代号":{"type":"标识文本"},"交付点代号":{"type":"标识文本"},"供料方式":{"type":"文本"},"工艺":{"type":"文本"},"首单起订量":{"type":"非负数","unit":"随原单位"},"翻单起订量":{"type":"非负数","unit":"随原单位"},"采购单号":{"type":"标识文本"},"行号":{"type":"标识文本"},"交付批":{"type":"标识文本"},"订量":{"type":"非负数","unit":"随原单位"},"交付节点":{"type":"文本"},"首诺日":{"type":"日期"},"预计日":{"type":"日期"},"收退单号":{"type":"标识文本"},"收退行号":{"type":"标识文本"},"业务时间":{"type":"日期时间","unit":"Asia/Shanghai"},"动作":{"type":"文本"},"数量":{"type":"非负数","unit":"随原单位"},"合格量":{"type":"非负数","unit":"随原单位"},"原收货行号":{"type":"标识文本"},"用料行号":{"type":"标识文本"},"料号":{"type":"标识文本"},"单耗":{"type":"非负数","unit":"随原单位"},"含损标记":{"type":"文本"},"缸号":{"type":"标识文本"},"样衣号":{"type":"标识文本"},"流转号":{"type":"标识文本"},"去向代号":{"type":"标识文本"},"应还日":{"type":"日期"},"货主代号":{"type":"标识文本"},"仓代号":{"type":"标识文本"},"快照时间":{"type":"日期时间","unit":"Asia/Shanghai"},"库存量":{"type":"数值","unit":"随原单位","note":"负库存保留并待查，禁止补零覆盖。"},"已锁量":{"type":"非负数","unit":"随原单位"},"待验量":{"type":"非负数","unit":"随原单位"},"可拣量":{"type":"非负数","unit":"随原单位"},"可售量":{"type":"非负数","unit":"随原单位"},"业务日":{"type":"日期"},"商品代号":{"type":"标识文本"},"统计口径":{"type":"文本","note":"说明平台、统计对象、事件与时间基准，支付、出库、入仓不混用。"},"件数":{"type":"非负数","unit":"随原单位"},"金额":{"type":"十进制金额","unit":"原币，分币种取数并注明元或分"},"观察日":{"type":"日期"},"决策号":{"type":"标识文本"},"渠道":{"type":"文本"},"批准量":{"type":"非负数","unit":"随原单位"},"上新日":{"type":"日期"},"主体代号":{"type":"标识文本"},"期间":{"type":"文本"},"净收入":{"type":"十进制金额","unit":"原币，分币种取数并注明元或分"},"成本":{"type":"十进制金额","unit":"原币，分币种取数并注明元或分"},"渠道费":{"type":"十进制金额","unit":"原币，分币种取数并注明元或分"},"原因分类":{"type":"文本"},"问题代号":{"type":"标识文本"},"适用范围":{"type":"文本"},"问题分类":{"type":"文本"},"已审答复":{"type":"文本"},"审核状态":{"type":"文本"},"检验批":{"type":"标识文本"},"实退量":{"type":"非负数","unit":"随原单位"},"实检量":{"type":"非负数","unit":"随原单位"},"可复架量":{"type":"非负数","unit":"随原单位"},"异常量":{"type":"非负数","unit":"随原单位"},"现象":{"type":"文本"},"复核结果":{"type":"文本"},"账号代号":{"type":"标识文本"},"场次号":{"type":"标识文本"},"开播时间":{"type":"日期时间","unit":"Asia/Shanghai"},"下播时间":{"type":"日期时间","unit":"Asia/Shanghai"},"观看人数":{"type":"非负数","unit":"随原单位"},"支付金额":{"type":"十进制金额","unit":"原币，分币种取数并注明元或分"},"退款金额":{"type":"十进制金额","unit":"原币，分币种取数并注明元或分"},"过款序号":{"type":"标识文本"},"开始时间":{"type":"日期时间","unit":"Asia/Shanghai"},"结束时间":{"type":"日期时间","unit":"Asia/Shanghai"},"讲法摘要":{"type":"文本"},"计划代号":{"type":"标识文本"},"归因窗":{"type":"文本"},"消耗":{"type":"十进制金额","unit":"原币，分币种取数并注明元或分"},"归因金额":{"type":"十进制金额","unit":"原币，分币种取数并注明元或分"},"授权状态":{"type":"文本"},"合作代号":{"type":"标识文本"},"约定动作":{"type":"文本"},"归还状态":{"type":"文本"},"岗位":{"type":"文本"},"任务":{"type":"文本"},"接手岗":{"type":"文本"},"验证日":{"type":"日期"},"停用条件":{"type":"文本"},"商品ID":{"type":"标识文本"},"平台SKU":{"type":"标识文本"},"商家编码":{"type":"标识文本"},"平台":{"type":"文本"},"规格原文":{"type":"文本"},"访客数":{"type":"非负数"},"成交笔数":{"type":"非负数"},"展示次数":{"type":"非负数"},"点击次数":{"type":"非负数"},"整体成交订单数":{"type":"非负数"},"成交订单数":{"type":"非负数"},"观看人次":{"type":"非负数"},"消耗原值":{"type":"非负数"},"支付宝成交金额":{"type":"十进制金额","unit":"元"},"用户实付金额":{"type":"十进制金额","unit":"元"},"整体成交金额":{"type":"十进制金额","unit":"元"},"成交金额":{"type":"十进制金额","unit":"元"},"单位说明":{"type":"文本"},"素材类型":{"type":"文本"}},"references":{"jst":["聚水潭 · 通用字段","https://open.jushuitan.com/document/2186.html"],"jstock":["聚水潭 · 商品库存","https://open.jushuitan.com/document/1020.html"],"jpo":["聚水潭 · 采购单","https://open.jushuitan.com/document/2042.html"],"jin":["聚水潭 · 采购入库查询","https://open.jushuitan.com/document/2019.html"],"wdt":["旺店通企业版 · 业务界面与接口","https://open.wangdian.cn/qyb/open/apidoc"],"wgoods":["旺店通企业版 · 货品档案","https://open.wangdian.cn/qyb/open/apidoc/doc?path=goods_query.php"],"wpo":["旺店通企业版 · 采购单","https://open.wangdian.cn/qyb/open/apidoc/doc?path=purchase_order_query.php"],"win":["旺店通企业版 · 采购入库","https://open.wangdian.cn/qyb/open/apidoc/doc?path=stockin_order_query_purchase.php"],"dylive":["抖音电商罗盘 · 经营版手册","https://school.jinritemai.com/doudian/web/articlev0/aHrV1Z179ify"],"feishu":["飞书 · 多维表格查询记录","https://open.feishu.cn/document/docs/bitable-v1/app-table-record/search.md"],"auth":["飞书 · 自建应用访问凭证","https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/authentication-management/access-token/tenant_access_token.md"],"grant":["飞书 · 云文档访问授权","https://open.feishu.cn/document/server-docs/docs/docs-overview?lang=zh-CN"],"faq":["飞书 · 添加文档应用","https://open.feishu.cn/document/ukTMukTMukTM/uUDN04SN0QjL1QDN/docs-faq"],"fexport":["飞书 · 导出或导入多维表格","https://www.feishu.cn/hc/zh-CN/articles/360049067854-导出或导入多维表格"],"fsdoc":["飞书 · 文档对象与读取接口","https://open.feishu.cn/document/server-docs/docs/docs/docx-v1/docx-overview"],"ding":["钉钉 AI 表格 · 列出多行记录","https://open.dingtalk.com/document/development/api-notable-listrecords"],"dingauth":["钉钉 · 企业内部应用凭证","https://open.dingtalk.com/document/app/obtain-the-access_token-of-an-internal-app"],"wecom":["企业微信智能表格 · 查询记录","https://developer.work.weixin.qq.com/document/path/99915"],"weauth":["企业微信 · 获取凭证","https://developer.work.weixin.qq.com/document/path/91039"],"jpop":["聚水潭 · 普通商品资料","https://openweb.jushuitan.com/dev-doc?docId=14&docType=2"],"jsign":["聚水潭 · 业务接口","https://openweb.jushuitan.com/doc?docId=30"],"km":["快麦 · 查询商品 SKU 列表 V2","https://open.kuaimai.com/docs/api/API%E6%96%87%E6%A1%A3/%E5%95%86%E5%93%81/%E6%9F%A5%E8%AF%A2%E5%95%86%E5%93%81SKU%E5%88%97%E8%A1%A8V2/"],"kmsign":["快麦 · 调用方法","https://open.kuaimai.com/docs/api/API%E5%AF%B9%E6%8E%A5%E8%AF%B4%E6%98%8E/API%E8%B0%83%E7%94%A8%E6%96%B9%E6%B3%95%E8%AF%A6%E8%A7%A3/"],"wsign":["旺店通企业版 · 接口签名","https://open.wangdian.cn/qyb/open/guide?path=guide_signsf"],"top":["淘宝开放平台 · 根据商品 ID 获取 SKU","https://developer.alibaba.com/docs/api.htm?apiId=30"],"topsign":["淘宝开放平台 · 调用说明","https://developer.alibaba.com/docs/doc.htm?articleId=101617&docType=1&treeId=1"],"dou":["抖店 · 查询商品 SKU 详情","https://op.jinritemai.com/docs/api-docs/14/566"],"dousign":["抖店 · 接口调用","https://op.jinritemai.com/docs/guide-docs/10/23"],"sycm":["生意参谋 · 昨日离线数据","https://developer.alibaba.com/docs/api.htm?apiId=23560"],"compass":["电商罗盘 · 产品入口","https://compass.jinritemai.com/welcome/product"],"qc":["巨量千川 · 官方开放能力","https://open.oceanengine.com/mcp?app_id=1837698859935771"],"qcu":["巨量千川 · 全域推广字段","https://raw.githubusercontent.com/oceanengine/ad_open_sdk_go/master/models/model_qianchuan_report_uni_promotion_get_v1_0_response_data.go"],"qcm":["巨量千川 · 计划素材查询","https://raw.githubusercontent.com/oceanengine/ad_open_sdk_go/master/api/api_qianchuan_report_ad_material_get_v10.go"]},"aliases":{"B02":{"款号":["ERP款号","企业款号","主商品编码"],"SKU编码":["SKU","sku_code","SKU编号","skuOuterId"],"颜色":["原色","颜色名称"],"尺码":["原码","尺码名称"],"款名":["款式名称","货品名称","商品名称"],"条码":["商品条码"]},"D01":{"款号":["ERP款号","大货款号"],"开发号":["开发款号","设计款号"],"版次":["稿版","版本号","稿件版本"],"评审时间":["过稿时间","评审日期","过稿日期"],"结果":["评审结果","过稿结果"],"原因":["过稿原因","评审理由","评审原因","通过或未过原因"],"稿件代号":["稿件编号","稿号"]}},"results":{"通过":"通过","已通过":"通过","过":"通过","不通过":"不通过","未通过":"不通过","不过":"不通过","未过":"不通过","改后再看":"改后再看","修改后再审":"改后再看","暂缓":"暂缓"},"batches":{"scope":"一个批次只取同一品牌、主体和编号体系，保留独立批次代号。","asOf":"上海时间 YYYY-MM-DDTHH:mm:ss+08:00","profile":"jst / wdt / generic","missing":"未知留空，不推断为零。不同口径、观察日分开取。","privacy":"仅限内部核对。数据权限不随导出扩大，企业成本另设受限表，不向外部 AI 发送。"},"departments":[{"name":"设计开发","ids":["D01","D02","D03","D04","S04"],"start":"本波段已确认的过稿记录，保留未过和改稿。","boundary":"复用已有批注或核准的语音转写。缺原因留空，原图和录音留原处。","file":"01_设计开发导出清单.xlsx"},{"name":"生产采购","ids":["S02.order","S01","S03"],"start":"取在途或本期到期的采购单行，先核一批承诺。","boundary":"外协只查约定与交付。没有自有工厂也能用，不向合作厂追内部生产账。","file":"02_生产采购导出清单.xlsx"},{"name":"商品运营","ids":["B02","B01","B03","B04","M02","M04"],"start":"先从商品档案核一款两色两码。","boundary":"ERP 认款和色码，平台认商品 ID 和成交口径。同一笔销量只取一个来源。","file":"03_商品运营导出清单.xlsx"},{"name":"客服售后","ids":["C01","C02","C04"],"start":"先取同一观察日的售后汇总，区分退款、实退与换货。","boundary":"个案和聊天原文留在原系统。退回验货由仓储提供，客服无需再抄。","file":"04_客服售后导出清单.xlsx"},{"name":"直播投放","ids":["L01","L02","L03","L04"],"start":"先取一场已结束的场报，核账号、时间和统计口径。","boundary":"整场数据不能平摊到每款。无场记先不拆款，寄样用合作代号。","file":"05_直播投放导出清单.xlsx"},{"name":"仓储物流","ids":["M01","S02.receipt","C03"],"start":"取一个仓同一时点的库存，不合计不同日期的库存。","boundary":"云仓只用已获准的汇总。收货、合格和可复架分开，不传面单。","file":"06_仓储物流导出清单.xlsx"},{"name":"财务","ids":["M03"],"start":"只取财务核准的单款汇总，原账留在财务软件。","boundary":"成本在企业受限区域协作。单独授权和保存，不给通用资料库或外部 AI。","file":"07_财务导出清单.xlsx"},{"name":"人事行政","ids":["X01"],"start":"只取已批准的岗位交接步骤，保留一个岗位做法即可。","boundary":"只用岗位称呼。花名册、薪酬、考勤、绩效和个人资料全部留在原系统。","file":"08_人事行政导出清单.xlsx"}],"sideTable":{"id":"P01","name":"店铺 SKU 对照","required":["平台","店铺","商品ID","平台SKU"],"optional":["商家编码","规格原文"],"key":"平台+店铺+商品ID+平台SKU","check":"按店铺隔离，与 ERP 的单品编码核实。缺商家编码或一对多时不自动配款。"},"connectors":[{"id":"file","name":"本地报表 / 其他 ERP","kind":"表格","note":"按配置读取指定的 CSV、TSV 或 XLSX。店助手等未确认版本的系统先用这个入口，按实际表头对应。","env":[],"refs":[]},{"id":"feishu","name":"飞书多维表格","kind":"办公","note":"取指定数据表与视图。只读取配置中的字段。","env":["FEISHU_APP_ID","FEISHU_APP_SECRET","FEISHU_BASE_URL"],"refs":["feishu","auth"]},{"id":"dingtalk","name":"钉钉 AI 表格","kind":"办公","note":"读取指定子表。操作人使用本企业获授权的 unionId。请先隔离数据范围。","env":["DING_APP_KEY","DING_APP_SECRET","DING_OPERATOR_ID","DING_BASE_ID","DING_SHEET_ID"],"refs":["ding","dingauth"]},{"id":"wecom","name":"企业微信智能表格","kind":"办公","note":"按文档 ID 和子表 ID 读指定列。只使用企业微信文档接口。","env":["WECOM_CORP_ID","WECOM_SECRET","WECOM_DOC_ID","WECOM_SHEET_ID"],"refs":["wecom","weauth"]},{"id":"jst","name":"聚水潭","kind":"ERP","note":"按 ERP 商品编码（SKU）查询普通商品，不混入店铺链接编码。","env":["JST_APP_KEY","JST_APP_SECRET","JST_ACCESS_TOKEN"],"refs":["jpop","jsign"],"input":"SKU 编码"},{"id":"km","name":"快麦 ERP","kind":"ERP","note":"按主商品商家编码查规格商家编码。先确认企业用主商品编码代表款号。","env":["KM_APP_KEY","KM_APP_SECRET","KM_SESSION"],"refs":["km","kmsign"],"input":"主商品商家编码"},{"id":"wdt","name":"旺店通企业版","kind":"ERP","note":"按货品编号查单品明细。先确认一件货品对应一款。","env":["WDT_SID","WDT_APP_KEY","WDT_APP_SECRET"],"refs":["wgoods","wsign"],"input":"货品编号"},{"id":"taobao","name":"淘宝 / 天猫","kind":"平台","note":"按商品 ID 查店铺的 SKU 和商家编码。经营、售后数据取授权汇总报表。","env":["TOP_APP_KEY","TOP_APP_SECRET","TOP_SESSION"],"refs":["top","topsign"],"input":"商品 ID"},{"id":"douyin","name":"抖店","kind":"平台","note":"按抖店 SKU ID 查商品 ID 和商家编码。直播场次、投流与经营数据另取原报表。","env":["DOU_APP_KEY","DOU_APP_SECRET","DOU_ACCESS_TOKEN"],"refs":["dou","dousign"],"input":"抖店 SKU ID"},{"id":"sycm","name":"生意参谋","note":"店铺昨日汇总可用 TOP 授权读取。单品日表由生意参谋导出后读取。","kind":"渠道","env":["TOP_APP_KEY","TOP_APP_SECRET","TOP_SESSION"],"refs":["sycm","topsign"]},{"id":"compass","name":"电商罗盘","note":"在罗盘经营版导出商品日表或直播场报。只读企业已下载的文件，无需登录凭证。","kind":"渠道","env":[],"refs":["compass","dylive"]},{"id":"qianchuan","name":"巨量千川","note":"按授权读取全域账户或指定计划素材。原投放表也可单独导入。","kind":"渠道","env":["QC_ACCESS_TOKEN","QC_ADVERTISER_ID"],"refs":["qc","qcu","qcm"]}],"fixed":{"M02":["店铺","统计口径"],"C01":["店铺","动作"],"L01":["账号代号","统计口径"],"M01":["货主代号","仓代号","单位"],"L02":["账号代号"],"L03":["归因窗"],"P01":["平台","店铺"]},"channelExamples":[{"id":"淘系","label":"淘系 · 商品日表","file":"淘系商品日表.csv","fields":{"业务日":"统计日期","商品代号":"商品ID","件数":"支付件数","金额":"支付金额"},"fixed":{"店铺":"TAO-A","统计口径":"支付件数及支付金额元"}},{"id":"抖店","label":"抖店 · 商品日表","file":"抖店商品日表.csv","fields":{"业务日":"日期","商品代号":"商品ID","件数":"成交件数","金额":"成交金额"},"fixed":{"店铺":"DOU-A","统计口径":"成交件数及成交金额元"}}],"reports":{"sycm":{"A01":{"name":"昨日店铺汇总","required":["店铺","业务日","统计口径","访客数","成交笔数","支付宝成交金额"],"optional":[],"key":"店铺+业务日","hint":"只取最近一天的店铺访客数、支付宝成交笔数与金额。需有此接口权限。","api":true},"M02":{"name":"商品日表","key":"店铺+业务日+商品代号+统计口径","columns":{"业务日":["日期","统计日期","业务日","数据日期"],"商品代号":["商品ID","商品id","商品代号","商品编号"],"件数":["支付件数","商品支付件数"],"金额":["支付金额","支付金额(元)","支付金额（元）"]},"optional":{"访客数":["访客数","商品访客数","访客人数"]},"required":["业务日","商品代号","件数","金额"],"hint":"商品分析按天导出。支付件数与支付金额分列，不能用支付订单数代替。","basis":"生意参谋 · 商品支付件数与金额（元）"}},"compass":{"M02":{"name":"商品日表","key":"店铺+业务日+商品代号+统计口径","columns":{"业务日":["日期","统计日期","业务日","数据日期"],"商品代号":["商品ID","商品id","商品代号","商品编号"],"件数":["成交件数","成交商品件数","商品成交件数"],"金额":["成交金额","成交金额(元)","成交金额（元）"]},"optional":{"访客数":["访客数","商品访客数","访客人数"],"成交订单数":["成交订单数","成交单量"]},"required":["业务日","商品代号","件数","金额"],"hint":"商品分析按天导出，保留成交件数和成交金额。一个文件只放一个店铺。","basis":"电商罗盘 · 商品成交件数与金额（元）"},"L01":{"name":"直播场报","key":"账号代号+场次号+开播时间","columns":{"场次号":["场次号","场次ID","直播场次ID","直播场次号"],"开播时间":["开播时间","直播开始时间"],"观看人数":["观看人数","直播间观看人数"],"成交金额":["成交金额","成交金额(元)","成交金额（元）"]},"optional":{"下播时间":["下播时间","直播结束时间"],"观看人次":["观看人次","直播间观看人次"]},"required":["场次号","开播时间","观看人数","成交金额"],"hint":"直播分析按完整场次导出。保留跨午夜的结束日期，不用直播间名称或观看人次替代。","basis":"电商罗盘 · 整场成交金额（元）与观看人数"}},"qianchuan":{"A02":{"name":"全域推广账户日汇总","required":["账号代号","业务日","统计口径","消耗","整体成交订单数","用户实付金额","整体成交金额"],"optional":[],"key":"账号代号+业务日","hint":"按广告主读取全域推广消耗、成交订单数、用户实付及含券成交金额，单位元。","api":true},"A03":{"name":"指定计划的素材日报","required":["账号代号","业务日","计划代号","素材代号","素材类型","消耗原值","单位说明","展示次数","点击次数"],"optional":[],"key":"账号代号+业务日+计划代号+素材类型+素材代号","hint":"按计划及素材 ID 取展示、点击、消耗原值。消耗单位需与后台对账，暂不并入元口径。","api":true},"L03":{"name":"素材投放日表","key":"账号代号+业务日+计划代号+素材代号+归因窗","columns":{"业务日":["日期","统计日期","业务日","数据日期"],"计划代号":["计划ID","广告计划ID","计划代号","广告ID"],"素材代号":["素材ID","素材代号"],"消耗":["消耗","消耗(元)","消耗（元）","广告消耗","广告消耗(元)"],"归因窗":["归因窗","归因窗口","归因周期"]},"optional":{"展示次数":["展示次数","展示量"],"点击次数":["点击次数","点击量"],"归因金额":["归因金额","归因金额(元)","归因成交金额"]},"required":["业务日","计划代号","素材代号","消耗","归因窗"],"hint":"按天及计划、素材导出，金额用元，保留原归因窗口。全域账户消耗与这里的明细不能相加。","basis":"巨量千川 · 素材日表（元）"}}}};
+const sample={"config":{"scope":"DEMO-A","asOf":"2026-09-05T18:00:00+08:00","profile":"jst","sku":"商品色码.csv","reviews":"飞书评审.csv"},"sku":"款式编码,商品编码,颜色,尺码\n00127,00127001,黑色,M\n00127,00127002,黑色,L\n00127,00127003,杏色,M\n00127,00127004,杏色,L\n00127,00127004,杏色,L","reviews":"款号,开发号,稿版,过稿时间,过稿结果,评审理由\n00127,K17,V1,2026-09-01 14:00,改后再看,肩线太宽，套西装会堆\n00127,K17,V2,2026-09-03 10:30,通过,肩线收窄，搭西装更利落\n,K18,V1,2026-09-03 11:00,不通过,本波段已有同类款\n00999,K19,V1,2026-09-04 09:00,暂缓,"};
+const $=id=>document.getElementById(id), set=(id,s)=>$(id).textContent=s;
+const create=(name,s)=>{const e=document.createElement(name);e.textContent=s;return e};
+const kit=createKit(db);
+let current=null;
+function refs(id,keys){
+  $(id).replaceChildren();
+  for(const k of keys){
+    const [name,url]=db.references[k],link=create('a',name+' ↗');
+    link.href=url;link.rel='noreferrer noopener';link.target='_blank';$(id).append(link);
+  }
+}
+const now=()=>new Date(Date.now()+28800000).toISOString().slice(0,19);
+function reset(){current=null;$('result').hidden=true;$('error').hidden=true;$('rows').replaceChildren();$('problems').replaceChildren();$('style').replaceChildren();$('style').hidden=true}
+function localTime(){const t=$('when').value;return (t.length===16?t+':00':t)+'+08:00'}
+function error(e){reset();$('own').open=true;set('error',e.message||'文件无法读取，请检查输入。');$('error').hidden=false;$('error').scrollIntoView({block:'nearest'})}
+function refresh(){
+  const p=db.profiles.find(p=>p.id===$('profile').value);
+  const labels=[...p.sku,'颜色','尺码'];
+  set('path',db.sources.find(r=>r.id==='B02').paths[p.id]+'。');
+  $('skuLabels').replaceChildren(...labels.map(s=>create('span',s)));
+  $('skuText').placeholder=labels.join('　');
+  set('hint',p.hint);
+  refs('skuRefs',p.id==='jst'?['jst']:p.id==='wdt'?['wgoods']:p.id==='km'?['km']:[]);
+  drawReport();
+}
+function design(){
+  set('designHint',[
+    '打开已有过稿表，筛选当前波段。复制下方字段，或由管理员接入指定视图。',
+    '从原过稿表复制下方字段。钉钉 AI 表格和企微智能表格也可配置读取。',
+    '找原评审结论，复制已核实的表格范围。若只有文字，由整理人摘出本款的原句。'
+  ][$('designSource').selectedIndex]);
+}
+const findSource=id=>[...db.sources,db.sideTable].find(r=>r.id===id);
+const department=()=>db.departments.find(d=>d.name===$('dept').value);
+function drawReport(){
+  const r=findSource($('report').value);
+  if(!r)return;
+  const d=department();
+  $('card').href='./数据准备/部门清单/'+d.file;
+  set('card','下载'+d.name+'清单 ↓');
+  set('rank',r.id===d.ids[0]?'先取这一份':'按需选用');
+  set('gtitle',d.name+' · '+r.name);
+  set('where',r.software);set('what',r.report);set('howMuch','范围　'+r.scope);
+  $('must').replaceChildren(...[...(r.oneOf?[r.oneOf.join('或')]:[]),...r.required].map(k=>create('span',k)));
+  set('also','有就带上　'+r.optional.filter(k=>!r.oneOf?.includes(k)).join('、'));
+  set('grain','一行代表　'+r.grain);
+  set('who',r.owner);set('accept',r.check);set('whenNext','更新　'+r.when);
+  set('limit',d.boundary);
+  $('stylePhotos').hidden=!['B02','D01','D03'].includes(r.id);
+  $('pathList').replaceChildren(...(r.paths?db.profiles.map(p=>create('p',p.name+'　'+r.paths[p.id])):[]));
+  set('checkKey','用这些列核对重复　'+r.key);set('question','核对后能回答　'+r.question);
+  refs('refs',r.refs);
+}
+function reports(){
+  const d=department();
+  $('report').replaceChildren(...d.ids.map((id,i)=>new Option((i===0?'首选　':'可选　')+findSource(id).name,id)));
+  for(const b of $('groups').children)b.setAttribute('aria-pressed',String(b.textContent===d.name));
+  drawReport();
+}
+const connector=()=>db.connectors.find(c=>c.id===$('vendor').value);
+function targets(){
+  const c=connector(),id=$('report').value;
+  $('saveConfig').nextElementSibling.href=c.kind==='渠道'?'./数据准备/经营报表.md':'./数据准备/连接器说明.md';
+  const list=c.kind==='渠道'?Object.entries(db.reports[c.id]).map(([id,r])=>({id,name:(r.api?'接口 · ':'文件 · ')+r.name})):c.kind==='平台'?[db.sideTable]:c.kind==='ERP'?[findSource('B02')]:[...db.sources,db.sideTable];
+  $('target').replaceChildren(...list.map(r=>new Option(r.id+' · '+r.name,r.id)));
+  if(list.some(r=>r.id===id))$('target').value=id;
+  settings();
+}
+
+const analytics=channelTools(db,kit);
+let preview=null,readVersion=0;
+function clearPreview(){
+  readVersion++;
+  preview=null;$('channelOut').hidden=true;$('channelRows').replaceChildren();$('msg').hidden=true;
+}
+function displayChannel(c,r){
+  $('analytics').hidden=false;$('mapBox').hidden=true;
+  $('permission').hidden=c.id!=='qianchuan';
+  $('filename').hidden=!!r.api;
+  $('local').value=c.id+'-'+r.id+'.csv';
+  $('readFileBox').hidden=!!r.api;$('reportFile').value='';
+  $('metricsDate').hidden=!(c.id==='qianchuan'&&r.api);
+  $('matInputs').hidden=r.id!=='A03';$('planId').value='';$('assets').value='';
+  set('desc',(r.api?'授权接口　':'文件读取　')+r.hint);
+  set('need',r.api?'程序在本机读取环境变量　'+c.env.join('、')+'。网页不接收凭证。':'CSV / TSV 可直接在本机预览。XLSX 使用下载的配置和 ReadData.cmd 处理。');
+  set('accountLabel',r.id==='M02'||r.id==='A01'?'店铺代号':'账号代号');
+  refs('docs',c.refs);
+  $('reportMap').replaceChildren();
+  if(!r.api){
+    set('primaryCols','必取　'+Object.values(r.columns).map(a=>a[0]).join('、'));
+    set('optCols','选取　'+Object.values(r.optional).map(a=>a[0]).join('、')+'。只保留这些业务列，金额单位为元。');
+    for(const [k,a] of Object.entries({...r.columns,...r.optional})){
+      const label=create('label',k),e=create('input','');e.dataset.key=k;e.placeholder=a.join(' / ');e.autocomplete='off';label.append(e);$('reportMap').append(label);
+    }
+    $('sampleFile').href='./数据准备/示例/'+c.id+'-'+r.id+'.csv';
+  }
+}
+function buildChannel(){
+  const c=connector(),report=$('target').value,s=db.reports[c.id][report];
+  const p={scope:$('company').value.trim(),account:$('account').value.trim(),source:c.id,report};
+  if(!/^[A-Za-z][a-zA-Z0-9_-]{0,31}$/.test(p.scope)||kit.unsafe(p.scope))throw Error('请填写企业代号。');
+  if(!s.api){
+    p.file=$('local').value.trim();
+    const m=Object.fromEntries(Array.from($('reportMap').querySelectorAll('input')).filter(e=>e.value.trim()).map(e=>[e.dataset.key,e.value.trim()]));
+    if(Object.keys(m).length)p.columns=m;
+  }
+  if(c.id==='qianchuan'){
+    p.restricted=$('authorized').checked;
+    if(s.api&&$('bizDay').value)p.date=$('bizDay').value;
+    if(report==='A03'){
+      p.plan=$('planId').value.trim();p.type=$('assetType').value;
+      p.ids=$('assets').value.split(/[,，]/).map(x=>x.trim());
+    }
+  }
+  analytics.validate(p);return p;
+}
+function channelError(e){set('msg',e.message);$('msg').hidden=false}
+async function viewChannel(){
+  clearPreview();const version=readVersion;
+  try{
+    const c=buildChannel(),file=$('reportFile').files[0];
+    if(!file||!/\.(csv|tsv)$/i.test(file.name)||file.size>8*1024*1024||file.name!==c.file)throw Error('请选择与文件名一致、8 MB 以内的 CSV 或 TSV。');
+    const bytes=await file.arrayBuffer();if(version!==readVersion)return;
+    const entries=analytics.parse(c,kit.parse(kit.decode(bytes)));
+    const ok=entries.filter(r=>!r.errors.length),bad=entries.filter(r=>r.errors.length);
+    preview={version:db.version,source:c.source,report:c.report,scope:c.scope,account:c.account,readAt:new Date().toISOString(),usage:'内部复核，禁止外发',rows:ok.map(r=>r.values),origin:ok.map(r=>r.ref),held:bad.map(x=>({ref:x.ref,issues:x.errors}))};
+    set('readStatus','共 '+entries.length+' 条，保留 '+ok.length+' 条，待核 '+bad.length+' 条。下方预览前 5 条有效记录。');
+    for(const r of ok.slice(0,5))$('channelRows').append(create('p',Object.entries(r.values).map(([k,v])=>k+' '+(v===null?'未提供':v)).join('　')));
+    for(const b of bad.slice(0,5))$('channelRows').append(create('p','第 '+b.ref+' 行（含表头）　'+b.errors.join('，')));
+    $('channelOut').hidden=false;
+  }catch(e){if(version===readVersion)channelError(e)}
+}
+$('reportFile').onchange=()=>{clearPreview();if($('reportFile').files[0])$('local').value=$('reportFile').files[0].name};
+$('config').addEventListener('input',clearPreview);
+$('readReport').onclick=viewChannel;
+$('outFile').onclick=()=>{if(preview)jsonFile(preview.source+'-'+preview.report+'-核对.json',preview)};
+function settings(){
+  clearPreview();$('analytics').hidden=true;
+  const c=connector(),r=findSource($('target').value);
+  $('msg').hidden=true;$('codes').value='';$('authorized').checked=false;
+  if(c.kind==='渠道'){
+    $('mapBox').hidden=$('presets').hidden=$('idsBox').hidden=$('shopbox').hidden=true;
+    displayChannel(c,{...db.reports[c.id][$('target').value],id:$('target').value});return;
+  }
+  $('permission').hidden=!['M03','L03'].includes(r.id);
+  $('filename').hidden=c.id!=='file';$('local').value=r.id+'.csv';
+  $('shopbox').hidden=c.kind!=='平台';$('idsBox').hidden=!c.input;
+  $('mapBox').hidden=Boolean(c.input);set('idsTitle',c.input||'');
+  set('desc',c.note+(c.id==='file'?' 按原表调整文件名。':' 仅支持已授权范围，当前页面未连接企业。'));set('need',c.env.length?'在本机配置这些环境变量　'+c.env.join('、'):'支持指定单个 CSV、TSV 或单页 XLSX。多张表分开取。');
+  $('examples').value='';$('presets').hidden=c.id!=='file'||r.id!=='M02';
+  const fixed=db.fixed[r.id]||[];
+  set('fixedTip',!c.input&&fixed.length?'整表相同时，'+fixed.join('、')+' 可直接填“固定：值”。例如固定：SHOP-A。':'');
+  refs('docs',c.refs);$('map').replaceChildren();
+  for(const k of [...r.required,...r.optional]){
+    const label=create('label',k+(r.required.includes(k)?' *':r.oneOf?.includes(k)?' 二选一':'')),input=create('input','');
+    input.autocomplete='off';input.maxLength=60;input.dataset.key=k;
+    if(r.required.includes(k)||r.id==='D01'&&['款号','原因'].includes(k))input.value=k;
+    else input.placeholder='选填';
+    label.append(input);$('map').append(label);
+  }
+}
+function jsonFile(name,obj){
+  const u=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)+'\n'],{type:'application/json'}));
+  const a=create('a','');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),6000);
+}
+function saveConfig(){
+  const c=connector(),r=findSource($('target').value);
+  if(c.kind==='渠道'){
+    try{const conf=buildChannel();$('msg').hidden=true;jsonFile(conf.source+'-'+conf.report+'.json',conf)}catch(e){channelError(e)}return
+  }
+  const p={scope:$('company').value.trim(),source:c.id,report:r.id};
+  const id=x=>/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(x)&&!kit.unsafe(x);
+  const show=s=>{set('msg',s);$('msg').hidden=false};
+  if(!id(p.scope))return show('请给企业和品牌起一个字母开头的代号。');
+  if(c.input){
+    p.ids=$('codes').value.split(/[,，\n]/).map(x=>x.trim());
+    if(!p.ids.length||p.ids.length>20||p.ids.length!==new Set(p.ids).size||p.ids.some(x=>!x||x.length>64||kit.unsafe(x,true)||
+      !(c.kind==='平台'?/^[1-9]\d{0,23}$/:/^[\p{L}\d._+-]+$/u).test(x)))return show('请核实编号，每批 1 至 20 个，平台 ID 只填数字。');
+    if(c.kind==='平台'){p.shop=$('store').value.trim();if(!id(p.shop))return show('请填店铺代号。')}
+  }else{
+    p.fields=Object.fromEntries(Array.from($('map').querySelectorAll('input'),x=>[x.dataset.key,x.value.trim()]).filter(kv=>kv[1]));
+    if(!r.required.every(k=>p.fields[k])||r.oneOf&&!r.oneOf.some(k=>p.fields[k]))return show('请填写必取字段，评审需有款号或开发号。');
+    for(const [k,v] of Object.entries(p.fields)){
+      if(!/^固定[：:]/.test(v))continue;
+      const value=v.slice(3).trim();
+      if(!db.fixed[r.id]?.includes(k)||!value||kit.unsafe(value)||/^[=+@-]/.test(value))return show('请核实允许固定的字段和值。');
+      (p.fixed||(p.fixed={}))[k]=value;delete p.fields[k];
+    }
+    const vals=Object.values(p.fields);
+    if(vals.length!==new Set(vals).size||vals.some(x=>kit.unsafe(x)||/手机|地址|姓名|员工|工资|收件|人员|昵称|负责人|链接|附件|身份证|订单号|密码|买家|客户|[\\/:]/.test(x)))return show('请去掉重复列、敏感列或链接。');
+    if(c.id==='file'){
+      p.file=$('local').value.trim();
+      if(!/^[^\\/:*?"<>|]{1,110}\.(csv|tsv|xlsx)$/i.test(p.file))return show('请输入本地表格文件名，不要填路径。');
+    }
+  }
+  if(!$('permission').hidden){if(!$('authorized').checked)return show('请先核实业务授权和保存位置。');p.restricted=true}
+  $('msg').hidden=true;jsonFile(c.id+'-'+r.id+'.json',p);
+}
+function run(isDemo) {
+  reset();
+  try{
+    const conf=isDemo?sample.config:{scope:$('scope').value.trim(),asOf:localTime(),profile:$('profile').value};
+    const sku=kit.parse(isDemo?sample.sku:$('skuText').value),reviews=kit.parse(isDemo?sample.reviews:$('reviewText').value);
+    current=kit.run({...conf,sku,reviews});
+    const {manifest:m,tables:{B02,D01},issues,development,unmatched}=current;
+    m.reviewSource=isDemo?'fictional-demo':'file-or-paste';
+    m.inputMode=isDemo?'虚构样例':$('designSource').value;
+    const {B02:a,D01:b}=m.stats,devSet=new Set(development),waitSet=new Set(unmatched);
+    set('outTitle',(isDemo?'虚构样例':'本机核对')+' · '+m.scope+' · '+m.status);
+    $('numbers').replaceChildren(...[[a.kept,'有效色码'],[m.matched,'次评审已关联'],[m.development,'次只有开发号'],[m.unmatched,'次款号待核']].map(([v,s])=>{
+      const el=create('div','');el.className='metric';el.append(create('b',v),s);return el;
+    }));
+    set('summary','商品读入 '+a.read+' 行，保留 '+a.kept+' 行，重复 '+a.duplicates+' 行，暂不纳入 '+a.held+' 行。评审读入 '+b.read+' 行，保留 '+b.kept+' 行，重复 '+b.duplicates+' 行，暂不纳入 '+b.held+' 行。'+m.missingWhy+' 次未说明原因。');
+    const first=current.cards[0];
+    if(first){
+      const line=create('strong','抽看款号 '+first.款号+'　·　'+first.SKU编码.length+' 个色码，关联 '+first.评审记录.length+' 次评审');
+      const piece=B02.filter(x=>x.款号===first.款号).slice(0,8).map(x=>x.颜色+' '+x.尺码+'（'+x.SKU编码+'）').join('　');
+      $('style').append(line,create('p',piece+(first.SKU编码.length>8?'　…':'')));
+      $('style').hidden=false;
+    }
+    for(const r of D01.slice(0,20)){
+      const tr=document.createElement('tr'),line=r.来源[0].line;
+      const cells=[r.款号||r.开发号,r.评审时间,r.版次,r.结果,r.原因||'未说明',devSet.has(line)?'开发稿':waitSet.has(line)?'款号待核':'已关联'];
+      tr.append(...cells.map(v=>create('td',v)));$('rows').append(tr);
+    }
+    $('issues').className=issues.length?'warn':'ok';
+    set('issues',issues.length?'有 '+issues.length+' 条待核。请先回到原表确认，冲突记录不会互相覆盖。':'行数已核对。请抽查一款、一个色码和一次评审的原文。');
+    for(const f of issues.slice(0,8)) $('problems').append(create('p',(f.source==='B02'?'商品':'评审')+'第 '+f.line+' 条（含表头） · '+f.why));
+    $('result').hidden=false;$('result').scrollIntoView({block:'nearest'});
+  } catch(e){error(e)}
+}
+function wipe(){
+  reset();for(const s of ['sku','review']) {$(s+'File').value='';$(s+'Text').value=''}
+  $('scope').value='A-01';$('when').value=now();set('summary','');set('outTitle','');set('error','');set('issues','');$('numbers').replaceChildren();
+}
+$('profile').replaceChildren(...db.profiles.map(p=>new Option(p.name,p.id)));
+$('dept').replaceChildren(...db.departments.map(d=>new Option(d.name,d.name)));
+for(const d of db.departments){
+ const b=create('button',d.name);b.onclick=()=>{$('dept').value=d.name;reports();targets()};$('groups').append(b);
+}
+$('vendor').replaceChildren(...db.connectors.map(c=>new Option(c.name,c.id)));
+reports();refresh();design();wipe();targets();
+set('ver','v'+db.version);
+function displaySection(){
+  const section=['config','pilot'].includes(location.hash.slice(1))?location.hash.slice(1):'catalog';
+  for(const button of document.querySelectorAll('[data-section]')){
+    const selected=button.dataset.section===section;
+    button.setAttribute('aria-pressed',String(selected));
+    $(button.dataset.section).hidden=!selected;
+  }
+  window.scrollTo(0,0);
+}
+for(const button of document.querySelectorAll('[data-section]')){
+  button.onclick=()=>{if(location.hash!=='#'+button.dataset.section)location.hash=button.dataset.section};
+}
+window.addEventListener('hashchange',displaySection);
+displaySection();
+$('examples').replaceChildren(new Option('选择报表',''),...db.channelExamples.map(ex=>new Option(ex.label,ex.id)));
+$('examples').onchange=()=>{
+ const ex=db.channelExamples.find(x=>x.id===$('examples').value);
+ if(!ex){settings();return}
+ $('local').value=ex.file;
+ for(const input of $('map').querySelectorAll('input')){
+  const k=input.dataset.key;input.value=ex.fields[k]||(ex.fixed[k]?'固定：'+ex.fixed[k]:'');
+ }
+};
+$('vendor').onchange=targets;$('target').onchange=settings;$('saveConfig').onclick=saveConfig;
+$('profile').onchange=()=>{reset();refresh()};
+$('designSource').onchange=()=>{reset();design()};
+$('dept').onchange=reports;$('report').onchange=()=>{drawReport();targets()};
+$('go').onclick=()=>run(false);$('demo').onclick=()=>run(true);$('clear').onclick=wipe;
+for (const s of ['sku','review']){
+  const entry=$(s+'Text'),file=$(s+'File');
+  file.onchange=async()=>{
+    reset();const f=file.files[0];entry.value='';if(!f)return;
+    try{
+      if(f.size>8*1024*1024||!/\.(csv|tsv)$/i.test(f.name)) throw Error('请使用 8 MB 内的 CSV 或 TSV。Excel 或 WPS 可直接复制选区。');
+      const text=kit.decode(await f.arrayBuffer());
+      if(f===file.files[0]){reset();entry.value=text}
+    }catch(e){if(f===file.files[0])error(e)}
+  };
+  entry.oninput=()=>{file.value='';reset()};
+}
+for(const k of ['when','scope']) $(k).oninput=reset;
+$('download').onclick=()=>{
+  if(!current)return;
+  const file=new Blob([JSON.stringify(current,null,2)+'\n'],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);
+  a.download='Galaxy-'+current.manifest.scope+'-内部核对.json';a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),6000);
+};
+</script>
+</body>
+</html>

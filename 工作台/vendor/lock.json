@@ -1,0 +1,122 @@
+[
+  {
+    "name": "xlsx",
+    "version": "0.20.3",
+    "license": "Apache-2.0",
+    "origin": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "tarSHA256": "8dc73fc3b00203e72d176e85b50938627c7b086e607c682e8d3c22c02bb99fe8",
+    "files": {
+      "dist/xlsx.full.min.js": "xlsx.js",
+      "LICENSE": "xlsx.LICENSE"
+    },
+    "sha256": {
+      "xlsx.js": "cc015130aa8521e7f088f88898eba949ccdcbfb38df0bd129b44b7273c3a6f41",
+      "xlsx.LICENSE": "4d2a38ac35cda06a555c84074a819d413339cd3691b822cae50f8f322fe01f64"
+    },
+    "reference": {
+      "xlsx.js": "fd159f1e2d694e12cd0709c1ec1b63c6e1f045d2c4ce857a346f9b965798cbfa"
+    }
+  },
+  {
+    "name": "papaparse",
+    "version": "5.7.2",
+    "license": "MIT",
+    "origin": "https://registry.npmjs.org/papaparse/-/papaparse-5.7.2.tgz",
+    "tarSHA256": "06fa9b00eee7d9f606dcf1e2c1b3b3def321688f590191323b7fb96e7170241f",
+    "files": {
+      "papaparse.min.js": "papaparse.js",
+      "LICENSE": "papaparse.LICENSE"
+    },
+    "sha256": {
+      "papaparse.js": "d2009fd09efaec312e3174c4b6c91ea9b6bf7896cab171de79794d535cb1910a",
+      "papaparse.LICENSE": "99aa68e4b42758b09828a46515f70369e5463458ab7a990189f641af2b8d9b4e"
+    },
+    "reference": {
+      "papaparse.js": "b38e5af33de644665c8f8771a16cff05fc00c369bf93ef965e8a8c4776104320"
+    }
+  },
+  {
+    "name": "fflate",
+    "version": "0.8.4",
+    "license": "MIT",
+    "origin": "https://registry.npmjs.org/fflate/-/fflate-0.8.4.tgz",
+    "tarSHA256": "fb742a2bbbd6a68afe814a60ae109e18433e2fee4a6a4980f3dec0141306c952",
+    "files": {
+      "umd/index.js": "fflate.js",
+      "LICENSE": "fflate.LICENSE"
+    },
+    "sha256": {
+      "fflate.js": "f1207c7b7730d0138d47f46498c8fcfbf55dcfd0a9c76aeafa3c9c1d8b0abc60",
+      "fflate.LICENSE": "0a1df3a083d0c010560aa342e87959c8c1070e6fd54545741f083f22d0c8b551"
+    },
+    "reference": {
+      "esm/browser.js": "5b481cfde32ce03ade6f88e8be3561ffacb56962ae4451da4506b0ed3a6c378c"
+    }
+  },
+  {
+    "name": "zipjs",
+    "package": "@zip.js/zip.js",
+    "version": "2.27.0",
+    "license": "BSD-3-Clause",
+    "origin": "https://registry.npmjs.org/@zip.js/zip.js/-/zip.js-2.27.0.tgz",
+    "integrity": "sha512-l+MBRJNN6a4wt2sVc/8Hl9kh/RqI2N9XZ1YxjB9o9OoJR8dTQpLITZrxYWfBe3cTYAIPhhe7rGLtcv/0A02LPg==",
+    "files": {
+      "LICENSE": "zipjs.LICENSE",
+      "dist/zip-native.min.js": "zip-native.js"
+    },
+    "sha256": {
+      "zipjs.LICENSE": "1b7ebc8d7889ed25491484ab2b102370742ca6c0b26650a0c62cc2269b579b84",
+      "zip-native.js": "69254fc69b9d0c595ce40c63ac89a16f61fe7f322f9d36ab67467c948a225b95"
+    }
+  },
+  {
+    "name": "sax",
+    "package": "sax",
+    "version": "2.0.0",
+    "license": "BlueOak-1.0.0",
+    "origin": "https://registry.npmjs.org/sax/-/sax-2.0.0.tgz",
+    "integrity": "sha512-/uNnF3CshqWeVUk22AKAqN8GSYZL0zUX8dO1IB3GaR+cBHQjCMf41GoQWXX0HIKvUK4AxLhcsY6EYxOVxSzIfg==",
+    "files": {
+      "LICENSE.md": "sax.LICENSE",
+      "bundle": "sax.js"
+    },
+    "recipe": {
+      "esbuild": "0.28.2",
+      "contents": "export {parser} from \"sax\";",
+      "platform": "browser",
+      "format": "iife",
+      "target": "es2022",
+      "globalName": "GalaxySax",
+      "footer": "if(typeof module!=='undefined')module.exports=GalaxySax;"
+    },
+    "sha256": {
+      "sax.LICENSE": "8a1af140fdfbf5afd3df27f7e662f989c5b963a300020dfafce42033cae9e004",
+      "sax.js": "7b377eb6416d68c46db8d10e45fda8091d0b0926086dfbff4fe09b5f2bdf598c"
+    }
+  },
+  {
+    "name": "noble-hashes",
+    "package": "@noble/hashes",
+    "version": "2.5.1",
+    "license": "MIT",
+    "origin": "https://registry.npmjs.org/@noble/hashes/-/hashes-2.5.1.tgz",
+    "integrity": "sha512-mhnBGOEFngMqupzVZ3fN0kiDrb5SMM9mXnG3FE4FlUSR+wRlaUr1P5GGvTc7aaiZfW5ZtDwPMILuy7IyNpIE4g==",
+    "files": {
+      "LICENSE": "noble-hashes.LICENSE",
+      "bundle": "noble-hashes.js"
+    },
+    "recipe": {
+      "esbuild": "0.28.2",
+      "contents": "export {sha256} from \"@noble/hashes/sha2.js\";",
+      "platform": "browser",
+      "format": "iife",
+      "target": "es2022",
+      "globalName": "GalaxyHash",
+      "footer": "if(typeof module!=='undefined')module.exports=GalaxyHash;"
+    },
+    "sha256": {
+      "noble-hashes.LICENSE": "4f221aee6e072336700c408c68ab3b96a3fc09f6aebe6f48f1bd99e5ef13faec",
+      "noble-hashes.js": "e20cc48aac65b582b69d59083c22141917ccf170f48bcb067be66feae87d57b3"
+    }
+  }
+]

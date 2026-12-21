@@ -1,0 +1,7 @@
+{
+  "source": "compass",
+  "report": "M02",
+  "scope": "DEMO-A",
+  "file": "compass-M02.csv",
+  "account": "SHOP-A"
+}

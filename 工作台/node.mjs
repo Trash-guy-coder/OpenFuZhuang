@@ -1,0 +1,33 @@
+import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
+export const db=JSON.parse(readFileSync(new URL('../数据准备/标准.json',import.meta.url),'utf-8'));
+const kit=require('../数据准备/core.js').createKit(db);
+const Papa=require('./vendor/papaparse.js'),XLSX=require('./vendor/xlsx.js'),fflate=require('./vendor/fflate.js');
+const sha=async b=>createHash('sha256').update(b).digest('hex');
+const zip=require('./vendor/zip-native.js'),GalaxyHash=require('./vendor/noble-hashes.js'),GalaxySax=require('./vendor/sax.js');
+const {createReviewWorkbook}=require('./xlsx-output.js');
+const photoSchema=JSON.parse(readFileSync(new URL('款式图片.schema.json',import.meta.url),'utf-8'));
+const deps={photoSchema,createReviewWorkbook,Papa,XLSX,fflate,sha,zip,GalaxyHash,GalaxySax};
+const cat=require('./catalog.js').makeCatalog(db,kit);
+const streams=require('./streams.js').makeStreams(cat,deps);
+const intake=require('./intake.js').makeIntake(db,kit,cat,deps,streams,require('./xlsx-images.js').makeXlsxReader);
+const engine=require('./clean.js').makeCleaner(db,kit,cat);
+const checker=require('./image-check.js').makeImageCheck(cat,deps,streams);
+const album=require('./album.js').makeAlbum(cat,engine,deps,streams,checker);
+const comparison=(parts,plans,session,book)=>require('./comparison.js').makeComparison(cat,engine,album,checker,parts,plans,session,book);
+const output=require('./output.js').makeOutput(db,cat,engine,deps);
+const mapping=require('./rules.js').makeRules(db,cat,engine,sha);
+const learned=require('./understand.js').makeUnderstanding(db,cat);
+const registry=require('./registry.js').makeRegistry(db,cat,engine,learned,deps);
+export const vaultFor=store=>require('./vault.js').makeVault(registry,cat,deps,store);
+export const studio={...cat,...intake,...engine,...output,...mapping,...album,...learned,registry,comparison};
+export const {loadBatch,defaults}=studio;
+export const unzip=b=>fflate.unzipSync(b);
+export function workbook(sheets,opts={}){
+  const book=XLSX.utils.book_new();
+  for(const [name,matrix] of Object.entries(sheets))XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet(matrix),name);
+  return XLSX.write(book,{type:'buffer',bookType:'xlsx',...opts});
+}
+export {Papa,XLSX,fflate,sha};

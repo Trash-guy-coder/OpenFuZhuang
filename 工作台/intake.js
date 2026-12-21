@@ -1,0 +1,182 @@
+'use strict';
+// 输入层私有数据只留在 Worker 或 Node 当前进程。应用层只能看到通过选列与检查的值。
+function makeIntake(db,kit,cat,deps,streams,xlsxReader){
+  const {XLSX,sha,notify=()=>{}}=deps;
+  const {limits,ext:kind,isPhoto,blobOf,archive}=streams;
+  const {assert,plain,own,codeOk,safeLabel,unsafeValue,catalog}=cat;
+  const fail=msg=>{throw new Error(msg)};
+  const seq=n=>String(n).padStart(2,'0');
+  function timeText(cell,mode1904){
+    const d=XLSX.SSF.parse_date_code(cell.v,{date1904:mode1904});
+    if(!d||d.y<1900||d.y>9999||d.u>0.00001||!d.d)return {bad:'Excel 日期或时间精度异常'};
+    const day=String(d.y)+'-'+seq(d.m)+'-'+seq(d.d);
+    const format=String(cell.z||'').replace(/"[^"]*"/g,'');
+    return day+((d.H||d.M||d.S||/[hs]/i.test(format))?' '+[d.H,d.M,d.S].map(seq).join(':'):'');
+  }
+  function cellValue(cell,mode1904) {
+    if(!cell)return '';
+    if(cell.f!=null||cell.F!=null)return {bad:'含公式，请在原表核实后粘贴为值'};
+    if(cell.l)return {bad:'含链接，请改用内部代号'};
+    if(cell.t==='e'||cell.t==='b')return {bad:'表格含错误值或布尔值'};
+    if(cell.t==='n'&&cell.z&&XLSX.SSF.is_date(cell.z))return {date:timeText(cell,mode1904)};
+    if(cell.t==='n'&&cell.z&&/[%％]/.test(cell.z))return {bad:'百分号格式，请核对实际单位'};
+    if(cell.t==='z'||cell.v==null)return '';
+    return cell.v;
+  }
+  const readXlsx=xlsxReader(cat,deps,streams,cellValue);
+  function excel(bytes,ext){
+    assert(bytes[0]===208&&bytes[1]===207&&bytes[2]===17&&bytes[3]===224,'请用 WPS 另存为标准 XLSX，勿直接改后缀。');
+    let wb;
+    try{wb=XLSX.read(bytes,{type:'array',cellFormula:true,cellNF:true,cellText:false,cellHTML:false,cellDates:false,bookVBA:true,sheetStubs:true})}
+    catch{fail('工作簿无法读取，可能已加密或格式有误。请用 WPS 另存一个无宏的数据表。')}
+    assert(!wb.vbaraw,'请提供无宏工作簿。');
+    const parts=[],skipped=[];
+    let cells=0;
+    assert(wb.SheetNames.length<=60,'工作表过多，请只保留需要的工作表。');
+    wb.SheetNames.forEach((name,idx)=>{
+      const ws=wb.Sheets[name];
+      if(wb.Workbook?.Sheets?.[idx]?.Hidden){skipped.push('第 '+(idx+1)+' 张为隐藏表');return}
+      if(!ws?.['!ref']){skipped.push('第 '+(idx+1)+' 张为空表');return}
+      const range=XLSX.utils.decode_range(ws['!ref']);
+      const w=range.e.c-range.s.c+1,h=range.e.r-range.s.r+1;
+      cells+=w*h;
+      assert(w<=limits.columns&&h<=limits.rows+12&&cells<=limits.cells,'工作簿超出可处理区域。请删除多余空行、空列或拆分后重试。');
+      const data=[],mode=!!wb.Workbook?.WBProps?.date1904;
+      for(let r=range.s.r;r<=range.e.r;r++){
+        const c=[];
+        for(let j=range.s.c;j<=range.e.c;j++)c.push(cellValue(ws[XLSX.utils.encode_cell({r,c:j})],mode));
+        if(c.some(v=>v!==''))data.push({n:r+1,c});
+      }
+      if(data.length<2){skipped.push('第 '+(idx+1)+' 张没有明细');return}
+      parts.push({data,encoding:'Excel',format:ext.toUpperCase(),sheet:idx+1,offset:range.s.c,
+        sheetLabel:safeLabel(name)||'工作表 '+(idx+1),merges:ws['!merges']?.length||0});
+    });
+    assert(parts.length,'没有可读取的可见明细表，请检查筛选范围或表头。');
+    return {parts,skipped};
+  }
+  const integer=n=>Number.isInteger(n)&&n>=0&&n<=limits.rows;
+  function connector(bytes) {
+    let z;
+    try{z=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes).replace(/^\uFEFF/,''))}
+    catch{fail('JSON 无法解析，请选取数后导出的核对.json。')}
+    const arr=[];
+    const toCells=(s,r)=>{
+      assert(plain(r)&&Object.keys(r).every(k=>s.fields.includes(k)||['原结果','来源'].includes(k)),
+        '上游列与标准不一致，未读取该批次。');
+      return s.fields.map(k=>{
+        const v=s.id==='D01'&&k==='结果'&&typeof r.原结果==='string'&&own(db.results,r.原结果)&&db.results[r.原结果]===r.结果?r.原结果:r[k];
+        assert(v==null||typeof v==='string'||typeof v==='number','核对结果里包含无法识别的字段。');
+        return v??'';
+      });
+    };
+    function start(s,scope,source){
+      assert(codeOk(scope),'上游缺少有效品牌批次代号。');
+      const part={locked:s.id,upstream:{scope,source},encoding:'UTF-8',format:'JSON',
+        data:[{n:0,c:s.fields}],sheetLabel:s.title,sheet:arr.length+1};
+      arr.push(part);return part;
+    }
+    if(plain(z?.run)&&Array.isArray(z.rows)){
+      const {run,rows,origin,held}=z;
+      const t=own(catalog,run.report)?run.report:'';
+      const channel=db.connectors.some(c=>c.id===run.source&&c.kind==='渠道');
+      const s=catalog[channel&&own(catalog,run.source+'-'+t)?run.source+'-'+t:t];
+      assert(s&&db.connectors.some(c=>c.id===run.source)&&(!channel||s.source===run.source),'未知的上游报告或来源。');
+      assert(Array.isArray(held)&&Array.isArray(origin)&&origin.length===rows.length&&integer(run.read)&&run.read===rows.length+held.length&&run.kept===rows.length&&run.held===held.length,'上游行数不平，请回到取数工具核对。');
+      const part=start(s,run.scope,run.source),numbers=new Set();
+      const position=p=>{
+        const n=p?.序号;
+        assert(integer(n)&&n>0&&n<=run.read&&!numbers.has(n),'上游记录序号缺失或重复。');
+        numbers.add(n);
+        return n;
+      };
+      rows.forEach((v,i)=>part.data.push({n:position(origin[i]),c:toCells(s,v)}));
+      for(const p of held)part.data.push({n:position(p),c:[],upstreamHold:true});
+      part.data=[part.data[0],...part.data.slice(1).sort((a,b)=>a.n-b.n)];
+    }else if(plain(z?.manifest?.stats)&&plain(z?.tables)){
+      for(const id of ['B02','D01']){
+        const s=catalog[id],st=z.manifest.stats[id],list=z.tables[id];
+        assert(st&&[st.read,st.kept,st.duplicates,st.held].every(integer)&&Array.isArray(list)&&list.length===st.kept&&st.read===st.kept+st.held+st.duplicates,'双表报告行数不平。');
+        if(!st.read)continue;
+        const part=start(s,z.manifest.scope,'dual'),seen=new Set();
+        for(const r of list){
+          assert(Array.isArray(r.来源)&&r.来源.length,'双表报告缺少行定位。');
+          for(const ref of r.来源){
+            const n=ref.line;
+            assert(Number.isInteger(n)&&n>=2&&n<=st.read+1&&!seen.has(n),'双表报告行定位不正确。');
+            seen.add(n);part.data.push({n,c:toCells(s,r)});
+          }
+        }
+        assert(seen.size===st.kept+st.duplicates,'双表报告重复数不平。');
+        for(let i=2;i<=st.read+1;i++)if(!seen.has(i))part.data.push({n:i,c:[],upstreamHold:true});
+        part.data=[part.data[0],...part.data.slice(1).sort((a,b)=>a.n-b.n)];
+      }
+    }else fail('只支持取数工具的核对.json 或款号与评审双表结果。请勿选择配置、凭据或完成.json。');
+    return arr;
+  }
+  async function loadBatch(files,prior=[],{book}={}){
+    assert(Array.isArray(files)&&files.length&&files.length<=limits.files+limits.images,'请选报表和对应款图。');
+    const all=[...prior],old=prior.media;
+    const media={loose:old?[...old.loose]:[],total:old?.total||0,count:old?.count||0,zips:old?.zips||0,ignored:old?.ignored||0};
+    let lines=prior.reduce((n,x)=>n+x.data.length-1,0),totalCells=prior.reduce((n,x)=>n+x.data.reduce((a,r)=>a+r.c.length,0),0);
+    function loose(handle,ref){
+      assert(media.loose.length<limits.images,'每批最多 4 万张独立图片。');
+      media.loose.push({...handle,ref});
+    }
+    for(const file of files){
+      const blob=blobOf(file),ext=kind(file.name);
+      media.total+=blob.size;
+      assert(media.total<=limits.total,'整批文件超过 16 GiB，请分批处理。');
+      if(isPhoto(file.name)){
+        const name=file.path||file.webkitRelativePath||file.name;
+        loose({name,size:blob.size,read:async()=>{
+          assert(blob.size>0&&blob.size<=limits.image,'图片为空或大于 32 MiB。');
+          return new Uint8Array(await blob.arrayBuffer());
+        }},'P'+(media.loose.length+1));
+        continue;
+      }
+      assert(blob.size&&blob.size<=limits.bytes,'单文件不超过 8 GiB，不接受空文件。');
+      if(ext==='zip'){
+        assert(++media.zips<=limits.files,'每批最多选择 18 个图片 ZIP。');
+        const id='Z'+seq(media.zips),z=await archive(blob,false,id);
+        let index=0;
+        for(const [path,e] of z.entries){
+          if(!isPhoto(path)||/(^|\/)(__MACOSX\/|[.])/.test(path)){media.ignored++;continue}
+          loose(z.image(path),id+'-'+(++index));
+        }
+        assert(index,'图片 ZIP 内未找到 JPG、PNG 或 WebP，请将报表单独选择。');
+        continue;
+      }
+      const code='F'+seq(++media.count);
+      assert(media.count<=limits.files,'每批最多 18 个报表文件。');
+      let parts,skipped=[],digest;
+      try{
+        if(['csv','tsv','xlsx'].includes(ext)){
+          digest=await streams.digest(blob,code);
+          if(ext==='xlsx')({parts,skipped}=await readXlsx(blob,code));
+          else parts=[await streams.delimited(blob,ext,code)];
+        }else if(ext==='xls'||ext==='json'){
+          assert(blob.size<=limits[ext],ext==='xls'?'旧版 XLS 上限 24 MiB，请另存 XLSX。':'取数 JSON 上限 32 MiB，请分批。');
+          const bytes=new Uint8Array(await blob.arrayBuffer());
+          digest=await sha(bytes);
+          if(ext==='xls')({parts,skipped}=excel(bytes,ext));else parts=connector(bytes);
+        }else fail('支持 XLSX、XLS、CSV、TSV、取数结果 JSON 及 JPG、PNG、WebP、图片 ZIP。ET 请另存 XLSX。');
+        assert(parts.length,'没有可用记录。');
+        for(const part of parts){
+          assert(part.data.length>=2&&part.data.length-1<=limits.rows,'每张表需要表头和 1 至 120000 条明细。');
+          lines+=part.data.length-1;
+          totalCells+=part.data.reduce((n,row)=>n+row.c.length,0);
+          assert(lines<=limits.perBatch&&totalCells<=limits.cells&&all.length<limits.parts,'整批最多 18 万行、300 万个单元格、32 张可见表。');
+          const sheet=part.sheet||1,id=code+'S'+seq(sheet);
+          const label=safeLabel(file.name)&&!unsafeValue(file.name,true)?file.name:code+'.'+ext;
+          all.push({...part,id,sheet,code,label,hash:digest,skipped});
+        }
+        notify(code+' · 已读取 '+parts.length+' 张表');
+      }catch(e){throw new Error(code+' · '+(e.message&&/[\u4e00-\u9fff]/.test(e.message)?e.message:'未能读取该文件，请检查原表格式。'))}
+    }
+    assert(all.length||media.loose.length&&book?.cards.size,'请同时选择含款号的报表，或先打开已有款式的品牌库再补图。');
+    Object.defineProperty(all,'media',{value:media});
+    return all;
+  }
+  return {limits,loadBatch};
+}
+if(typeof module!=='undefined')module.exports={makeIntake};

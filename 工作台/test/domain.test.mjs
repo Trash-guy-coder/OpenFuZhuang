@@ -1,0 +1,160 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import {studio as st,loadBatch,defaults,db,XLSX,sha,unzip,Papa} from '../node.mjs';
+import {collect} from '../../数据准备/collect.mjs';
+import {createKit} from '../../数据准备/core.js';
+const ctx={scope:'DEMO-A',day:'2026-09-30'};
+const file=(s,n='表.csv')=>({name:n,bytes:Buffer.from(s)});
+const source=async(...texts)=>await loadBatch(texts.map(s=>file(s)));
+async function check(...texts){const p=await source(...texts);return st.clean(p,defaults(p),ctx)}
+const examples=new URL('../../数据准备/示例/',import.meta.url);
+const read=n=>readFileSync(new URL(n,examples),'utf-8').replace(/^\uFEFF/,'');
+const json=(v)=>file(JSON.stringify(v),'核对.json');
+const b02='款号,SKU编码,颜色,尺码\n';
+const d01='开发号,版次,评审时间,结果,原因\n';
+import {one} from './标准样例.mjs';
+test('逐一导入 26 个部门标准、款图清单、1 个店铺对照、7 个平台报表的全字段',async()=>{
+  const failures=[];
+  assert.equal(Object.keys(st.catalog).length,35);
+  for(const s of Object.values(st.catalog)){
+    try{
+      const p=await source(one(s.id));
+      const pl=defaults(p);
+      if(pl.F01S01.table!==s.id)pl.F01S01=st.auto(p[0],0,s.id);
+      const r=st.clean(p,pl,ctx);
+      if(r.stats.ok!==1||Object.values(r.rows[0].values).includes(null))failures.push([s.id,r.rows[0].errors,st.verify(p[0],pl.F01S01)]);
+    }catch(e){failures.push([s.id,e.message])}
+  }
+  assert.deepEqual(failures,[]);
+});
+test('标准表自动识别时不擅自改为特定平台',async()=>{
+  const failures=[];
+  for(const s of Object.values(st.catalog).filter(s=>!s.source)){
+    const p=await source(one(s.id));
+    if(st.auto(p[0]).table!==s.id)failures.push([s.id,st.auto(p[0]).table]);
+  }
+  assert.deepEqual(failures,[]);
+});
+test('用已有 collect 实际生成 5 个核对结果，读回后保留表种、单位和数量',async()=>{
+  for(const k of ['从本地读评审','sycm-M02','compass-M02','compass-L01','qianchuan-L03']){
+    const conf=JSON.parse(read(k+'.json'));
+    const z=await collect(conf,{folder:fileURLToPath(examples)});
+    const p=await loadBatch([json(z)]);
+    const r=st.clean(p,defaults(p),{...ctx,scope:z.run.scope});
+    assert.equal(r.stats.read,z.run.read,k);
+    assert.equal(r.stats.ok,z.run.kept,k+' '+r.rows.flatMap(x=>x.errors));
+    assert.equal(r.sources[0].upstream,conf.source);
+    if(k==='qianchuan-L03')assert.equal(r.rows[0].zone,'ads');
+  }
+});
+test('四个实际经营报表原文件，口径、账号和长商品编号保留',async()=>{
+  for(const id of ['sycm-M02','compass-M02','compass-L01','qianchuan-L03']){
+    const p=await source(read(id+'.csv')),pl=defaults(p);
+    assert.equal(pl.F01S01.table,id);
+    pl.F01S01.fixed[st.catalog[id].defaults[0]]='Store7';
+    const r=st.clean(p,pl,ctx);
+    assert.equal(r.stats.ok,r.stats.read,id+' '+r.rows.flatMap(x=>x.errors));
+    assert.equal(r.rows[0].values.统计口径,st.catalog[id].basis);
+    if(id==='compass-M02')assert.equal(r.rows[0].values.商品代号,'7890123456789012345');
+  }
+});
+test('双表示例保留原有 9 行、4 个色码及 2 条评审',async()=>{
+  const kit=createKit(db);
+  const z=kit.run({...JSON.parse(read('批次.json')),sku:kit.parse(read('商品色码.csv')),reviews:kit.parse(read('飞书评审.csv'))});
+  const p=await loadBatch([json(z)]),r=st.clean(p,defaults(p),ctx);
+  assert.equal(r.stats.read,9);assert.equal(r.stats.dupe,1);
+  assert.equal(r.cards[0].评审.length,2);
+  assert.equal(r.cards[0].色码.length,4);
+});
+test('上游待核记录维持隔离，不信任附带原文，批次不可混用',async()=>{
+  const z={run:{read:1,kept:0,held:1,source:'file',report:'B02',scope:'Brand1'},rows:[],origin:[],held:[{序号:1,商品:{颜色:'不传递的原文'}}]};
+  const p=await loadBatch([json(z)]);
+  assert.throws(()=>st.clean(p,defaults(p),ctx),/批次代号/);
+  const r=st.clean(p,defaults(p),{...ctx,scope:'Brand1'});
+  assert.equal(r.stats.hold,1);
+  assert.doesNotMatch(JSON.stringify(r),/不传递的原文/);
+  z.run.read=2;
+  await assert.rejects(()=>loadBatch([json(z)]),/行数不平/);
+});
+test('同键一行缺尺码，另一行也不得溜过，允许人工逐条修正、排除、撤回',async()=>{
+  const p=await source(b02+'01,A,黑,\n01,A,黑,L\n01,B,灰,M');
+  const pl=defaults(p),before=st.clean(p,pl,ctx);
+  assert.equal(before.stats.hold,2);
+  const id=before.rows[0].id;
+  const after=st.clean(p,pl,{...ctx,edits:{[id]:{set:{尺码:'L'},reason:st.reasons[0]}}});
+  assert.equal(after.stats.ok,2);assert.equal(after.stats.dupe,1);
+  const skip=st.clean(p,pl,{...ctx,edits:{[id]:{skip:true,set:{},reason:st.reasons[2]}}});
+  assert.equal(skip.stats.skip,1);assert.equal(skip.stats.hold,0);
+  assert.deepEqual(st.clean(p,pl,ctx),before);
+  assert.throws(()=>st.clean(p,pl,{...ctx,edits:{[id]:{set:{尺码:'=A2'},reason:st.reasons[0]}}}),/修正/);
+});
+test('同一稿件同日既有精确时间又有模糊日期时不猜次数',async()=>{
+  const r=await check(d01+'K1,01,2026-09-03,未过,过宽\nK1,01,2026-09-03 14:00,通过,已修');
+  assert.equal(r.stats.hold,2);
+});
+test('未知评审词只能经确认后对照，颜色归组仍然保留原色，规则不保存业务行、店铺和账号',async()=>{
+  const p=await source(d01+'K1,01,2026-09-03,选中,保留独特肩线',b02+'ABC,001,燕麦白,M',read('compass-M02.csv'));
+  const pl=defaults(p);pl.F03S01.fixed.店铺='Shop1';
+  const rules=[{table:'D01',field:'结果',from:'选中',to:'通过'},{table:'B02',field:'颜色',from:'燕麦白',to:'白色系'}];
+  assert.equal(st.clean(p,pl,ctx).stats.hold,1);
+  const r=st.clean(p,pl,{...ctx,rules});
+  assert.equal(r.stats.hold,0);
+  assert.equal(r.rows[1].values.颜色,'燕麦白');
+  assert.equal(r.rows[1].tags.归组颜色,'白色系');
+  const rec=await st.recipe(p,pl,{...ctx,rules});
+  assert.doesNotMatch(JSON.stringify(rec),/保留独特肩线|Shop1|ABC/);
+  const a=await st.applyRecipe(p,defaults(p),rec,ctx.scope);
+  assert.deepEqual(a.matched,p.map(x=>x.id));assert.deepEqual(a.plans.F03S01.fixed,{});
+  await assert.rejects(()=>st.applyRecipe(p,pl,rec,'Another'),/其他批次/);
+  const other=await source('款号,颜色,SKU编码,尺码\nABC,红,001,M');
+  assert.deepEqual((await st.applyRecipe(other,defaults(other),rec,ctx.scope)).matched,[]);
+});
+test('同一编号换款允许首尾相接，跨店不冲突，真正重叠的日期同时拦下',async()=>{
+  const header='来源,来源编号,款号,生效日,失效日,店铺\n';
+  const body='天猫,9,A,2026-02-01,2026-03-01,T1\n天猫,9,B,2026-03-01,,T1\n天猫,9,C,2026-01-01,,T2';
+  assert.equal((await check(header+body)).stats.ok,3);
+  assert.equal((await check(header+body.replace('2026-03-01,,','2026-02-28,,'))).stats.hold,2);
+});
+test('负库存、仓库验货、未审话术、面料单耗、已过期话术、跨午夜直播',async()=>{
+  const r=await check('货主代号,仓代号,SKU编码,快照时间,库存量,单位\nA,W,01,2026-09-01 08:00,-3,件',
+    '仓代号,检验批,SKU编码,实退量,实检量,可复架量\nW,A,01,6,4,5\nW,B,02,6,4,3',
+    '问题代号,适用范围,版次,问题分类,已审答复,审核状态,失效日\nA,商城,1,尺码,见表,草稿,\nB,商城,1,尺码,见表,已审,2026-01-01',
+    '款号,版次,用料行号,部位,料号,供料方式,单耗\n001,01,01,里布,L1,包工包料,1.23',
+    '账号代号,场次号,开播时间,下播时间,统计口径\nA,01,2026-09-01 23:50,2026-09-02 00:45,实播',
+    '账号代号,场次号,过款序号,款号,开始时间,结束时间\nA,01,1,001,2026-09-01 23:55,2026-09-02 00:05\nA,01,2,001,2026-09-02 00:55,2026-09-02 01:05');
+  assert.deepEqual(r.rows.map(x=>x.status),['hold','hold','ok','hold','hold','hold','ok','ok','hold']);
+  assert.equal(r.rows[0].values.库存量,'-3');
+  assert.match(r.rows[2].notes.join(),/抽检/);
+});
+test('同款不同观察日独立，同采购行分批对照，数量与规格不能错配',async()=>{
+  const r=await check('店铺,业务日,商品代号,统计口径,件数,观察日\nA,20260901,P,退款,3,20260904\nA,20260901,P,退款,4,20260905',
+    '采购单号,行号,交付批,供方代号,SKU编码,订量,单位,交付节点\nPO,1,01,ABC,S,50,件,入仓\nPO,1,02,ABC,M,50,件,入仓',
+    '收退单号,收退行号,采购单号,行号,交付批,SKU编码,业务时间,动作,数量,单位,合格量\nR1,1,PO,1,02,S,2026-09-05 13:00,收货,20,件,18\nR2,1,PO,1,02,M,2026-09-05 13:00,收货,20,件,22');
+  assert.equal(r.stats.ok,4);
+  assert.equal(r.stats.hold,2);
+});
+test('输出财务、岗位、投放相互隔离，逐个验证 XLSX、文件摘要、标准记录和待核位置',async()=>{
+  const r=await check(b02+'P,0123,黑,L\nX,,蓝，灰,L',one('M03').replace('21.00','9735.41'),
+    one('X01').replace('ABC1','替补指引'),one('L03').replace('ABC1','AdPrivate'));
+  assert.equal(Object.keys(r.zones).length,4);
+  for(const zone of Object.keys(r.zones)){
+    const files=unzip(await st.bundle(r,zone));
+    const text=k=>Buffer.from(files[k]).toString();
+    const meta=JSON.parse(text('批次.json'));
+    for(const [path,digest] of Object.entries(meta.sha256))assert.equal(await sha(files[path]),digest);
+    assert.equal(meta.zone,zone);
+    const book=XLSX.read(files['核对与标准表.xlsx']);
+    const view=Object.keys(files).filter(k=>!k.endsWith('xlsx')).map(text).join(' ')+JSON.stringify(book.Sheets);
+    if(zone==='common'){
+      assert.doesNotMatch(view,/9735\.41|替补指引|AdPrivate/);
+      assert.equal(book.Sheets.B02.C2.v,'0123');
+      assert.match(text('待核位置.csv'),/F01S01-3/);
+      assert.doesNotMatch(text('标准记录.jsonl'),/蓝，灰/);
+    }else{
+      assert.ok(!files['款式证据.jsonl']);assert.ok(!book.Sheets.B02);
+      assert.match(view,new RegExp({ads:'AdPrivate',finance:'9735.41',staff:'替补指引'}[zone]));
+    }
+  }
+});

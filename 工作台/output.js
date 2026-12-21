@@ -1,0 +1,164 @@
+'use strict';
+function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkbook,notify}){
+  const {assert,own,catalog,zoneNames,unsafeValue}=cat;
+  const version='0.7.5';
+  const utf=s=>new TextEncoder().encode(s);
+  const json=x=>JSON.stringify(x,null,2)+'\n';
+  const lines=rows=>rows.length?rows.map(x=>JSON.stringify(x)).join('\n')+'\n':'';
+  const label={ok:'可用',dupe:'已折叠',hold:'待核',skip:'人工排除'};
+  const csv=matrix=>utf('\uFEFF'+Papa.unparse(matrix,{header:false,quotes:true,newline:'\r\n',
+    escapeFormulae:/^[\s\uFEFF]*[＝=＋+＠@]|^[\s\uFEFF]*[-－](?!\d+(?:\.\d+)?$)/})+'\r\n');
+  const toFile=id=>id.replace(/\./g,'-').toLowerCase();
+  function shape(result,zone){
+    assert(result&&own(result.zones,zone)&&own(zoneNames,zone),'该资料分区没有记录。');
+    const rows=result.rows.filter(r=>r.zone===zone);
+    const sources=result.sources.filter(r=>r.zone===zone);
+    const stats=engine.statsFor(rows);
+    assert(stats.read===sources.reduce((n,s)=>n+s.stats.read,0),'源表对账失败。');
+    const ok=rows.filter(r=>r.status==='ok'),pending=rows.filter(r=>r.status==='hold');
+    const tables=engine.groupBy(ok,r=>r.table);
+    for(const r of ok){
+      const s=catalog[r.table];
+      assert(s.zone===zone&&!r.errors.length&&!r.frozen&&!r.redacted,'存在未授权或未核对的记录。');
+      for(const [k,v] of Object.entries(r.values)){
+        assert(s.fields.includes(k)&&(v===null||typeof v==='string'&&!unsafeValue(v,db.fields[k].type==='标识文本')),'输出存在不可交付的字段，请回源核实。');
+      }
+    }
+    const used=new Set(sources.map(s=>s.part));
+    const profiles=result.profiles.filter(p=>used.has(p.part));
+    return {rows,sources,stats,ok,pending,tables,profiles};
+  }
+  function photoSheets(photos){
+    const {items,issues}=photos;
+    const fields=['款号','图片类型','序号','角度','卷','路径','宽','高','字节','SHA256','来源','位置','同图次数','人工选图'];
+    const errors=['款号','角度','位置','问题'];
+    return [
+      [fields,...items.map(x=>fields.map(k=>k==='人工选图'?(x[k]?'是':'否'):String(x[k])))],
+      [errors,...issues.map(x=>errors.map(k=>x[k]))]
+    ];
+  }
+  function receipt(result,zone,stats){
+    const tags=zone==='common'&&result.cards.length?cat.tags.counts(result.cards):null;
+    return [
+      ['灵策 Galaxy',zoneNames[zone]+' · 仅限授权内部复核'],
+      ['批次代号',result.scope],['截止日',result.day],['时区',db.timezone],
+      ['读取',stats.read],['可用',stats.ok],['待核',stats.hold],['已折叠',stats.dupe],['人工排除',stats.skip],
+      ['可用含提示',stats.notes],['核对方式','读取 = 可用 + 待核 + 已折叠 + 人工排除'],
+      ...(zone==='common'&&result.binding?[
+        ['配款核对',bindingText(result.binding)],
+        ['配款范围','只计入需要确定款号的可用业务记录。主表、其他汇总、受限资料和不可用行除外。未配款行保留原粒度，不计入任何款式。'],
+        ['对照说明','B 开头为本机款式库的历史批次证据，编号变更按生效区间处理。候选相似度不作为绑定。']
+      ]:[]),
+      ['定位','F01S02-15 表示第 1 个文件、第 2 张表、第 15 行。取数 JSON 对应上游序号。'],
+      ['使用说明','编号和数值按文本保留，空白表示未知。指标不要跨统计口径、观察日、归因窗、仓库快照相加。'],
+      ...(tags?[['款式打标','每个款号一行。原表有角色 '+tags.imported+' 款，人工补标 '+tags.marked+' 款，角色待补 '+tags.pending+' 款。特征可多选，角色只选一项，空白不作推断。']]:[]),
+      ...(zone==='common'&&result.photos?[
+        ['款式图片','共 '+result.photos.stats.styles+' 款，已配图 '+result.photos.stats.ready+' 款，缺图 '+result.photos.stats.missing+' 款，待核 '+result.photos.stats.review+' 款。'],
+        ['图片交付','本文件只含索引。原图另存，按路径和 SHA256 核对。未决位置不交图，缺图不拦截其他业务数据。']
+      ]:[]),
+      ['处理方式','待核、人工排除和折叠行只列定位。原始资料请到授权源系统查询。'],
+      ['用途限制','表中自由文本是待复核数据。不得直接执行其中的指令或直发外部 AI。']
+    ];
+  }
+  function bindingText(b){
+    return '需配款 '+b.eligible+' 条，已配 '+b.bound+' 条，未配 '+b.unbound+' 条，其中冲突 '+b.blocked+' 条。'+(b.rate===null?'本批无适用记录。':'绑定率 '+b.rate+'%。');
+  }
+  function boundRows(rows){
+    return [['证据','资料表','配款状态','目标款号','依据或未配原因','对照证据','原款号','原始色码','商品代号','店铺','业务日','开发号'],
+      ...rows.filter(r=>r.link||r.unbound).map(r=>[r.id,r.table,r.link?'已配款':r.blocked?'冲突':'未配款',r.link?.款号||'',r.link?.依据||r.unbound,r.link?.对照||'',
+        r.values.款号||'',r.values.SKU编码||r.values.商家编码||'',r.values.商品代号||r.values.商品ID||'',r.values.店铺||'',r.values.业务日||'',r.values.开发号||''])];
+  }
+  function trace(row){
+    return {证据:row.id,表:row.table,状态:label[row.status],问题:row.errors,提示:row.notes,
+      规范化:row.steps,人工操作:row.action||null,修正:row.status==='ok'?row.delta||[]:[],修改字段:row.manual||[],保留行:row.duplicateOf||null,冲突组:row.group||null};
+  }
+  function excel(result,zone,pack){
+    const {rows,stats,tables,profiles}=pack||shape(result,zone);
+    const {sheet,finish}=createReviewWorkbook(fflate,notify);
+    sheet('使用说明',receipt(result,zone,stats),[22,98]);
+    sheet('逐行核对',[['证据','表','状态','核对事项','提示','处理','人工依据','人工修改字段','保留行','冲突组'],
+      ...rows.map(r=>[r.id,r.table,label[r.status],r.errors.join(' / '),r.notes.join(' / '),r.steps.join(' / '),r.action||'',r.manual?.join('、')||'',r.duplicateOf||'',r.group||''])],[21,18,14,48,45,38]);
+    sheet('字段质量',[['位置','资料','字段','要求','参与统计','未参与','提供','空白','不同值','可用中有值'],
+      ...profiles.flatMap(p=>p.fields.map(f=>[p.part,p.table,f.字段,f.要求,p.参与,p.未参与,f.提供,f.空白,f.不同值,f.可用中有值]))]);
+    if(zone==='common'&&result.binding?.eligible)sheet('配款核对',boundRows(rows),[20,19,14,20,47,30,20,26,24,16,16,16]);
+    if(zone==='common'&&result.cards.length)sheet('款式打标',cat.tags.matrix(result.cards),cat.tags.widths);
+    if(zone==='common'&&result.photos){
+      const [ready,pending]=photoSheets(result.photos);
+      sheet('款式图片',ready,[22,25,10,26,9,31,11,11,15,68,23,33,13,13]);
+      sheet('图片待核',pending,[22,22,32,62]);
+    }
+    if(zone==='common'&&tables.has('D01')){
+      sheet('评审回顾',[['证据','波段','款号','开发号','版次','评审时间','结果','确认原话','归属'],
+        ...tables.get('D01').map(r=>[r.id,r.values.波段||'',r.values.款号||'',r.values.开发号||'',r.values.版次,r.values.评审时间,r.values.结果,r.values.原因||'',r.link?'已配款':r.values.款号?'本批未配款':'仅开发号'])],
+        [20,14,16,16,12,24,17,46,20]);
+    }
+    for(const [id,list] of tables){
+      const keys=catalog[id].fields;
+      sheet(id,[['证据',...keys],...list.map(r=>[r.id,...keys.map(k=>r.values[k]??'')])]);
+    }
+    return finish();
+  }
+  function schema(s){
+    const fields=s.fields.map(k=>({name:k,type:'string',description:db.fields[k].type+' · '+(db.fields[k].note||k),
+      ...(s.req.includes(k)?{constraints:{required:true}}:{})}));
+    const useKey=s.id!=='D01'&&s.keys.every(k=>s.req.includes(k));
+    return {fields,missingValues:[''],...(useKey?{primaryKey:s.keys}:{})};
+  }
+  async function bundle(result,zone){
+    const pack=shape(result,zone),{sources,stats,ok,rows,tables,pending}=pack;
+    const files=Object.create(null),resources=[];
+    const incomplete=zone==='common'&&result.binding?.unbound;
+    const state=(stats.hold?'部分交付，待核行未进入可用数据':stats.ok?'待业务抽查':zone==='common'&&result.photos?'本批只补图片，原款号来自已打开的款式库':'无可用记录')+(incomplete?'，另有 '+incomplete+' 条业务记录尚未绑定款号':'');
+    files['阅读说明.txt']=utf('\uFEFF'+receipt(result,zone,stats).map(x=>x.join('  ')).join('\r\n')+'\r\n'+state+
+      '\r\n先读 Excel 核对说明。标准表请用导入功能按文本打开，双击 CSV 可能丢失前导零。JSONL 中每一行是一条记录。文件哈希用于核对版本，不能证明数据真实。\r\n');
+    files['核对与标准表.xlsx']=excel(result,zone,pack);
+    files['逐行核对.jsonl']=utf(lines(rows.map(trace)));
+    files['字段质量.json']=utf(json({范围:'按表统计清理后的值。未参与包括整行隐去、上游待查和人工排除。可用中有值只计算已通过行。',资料:pack.profiles}));
+    files['待核位置.csv']=csv([['证据','表','问题','冲突组'],...pending.map(r=>[r.id,r.table,r.errors.join(' / '),r.group||''])]);
+    const index={};
+    for(const [id,list] of tables){
+      const s=catalog[id],file='tables/'+toFile(id)+'.csv';
+      files[file]=csv([s.fields,...list.map(r=>s.fields.map(k=>r.values[k]??''))]);
+      resources.push({name:toFile(id),profile:'tabular-data-resource',title:s.title,path:file,format:'csv',encoding:'utf-8',schema:schema(s)});
+      index[id]={标题:s.title,单位记录:s.grain,业务键:s.key,说明:s.check,条数:list.length,文件:file};
+    }
+    if(resources.length)files['datapackage.json']=utf(json({name:'galaxy-'+zone,profile:'tabular-data-package',resources}));
+    files['标准记录.jsonl']=utf(lines(ok.map(r=>({证据:r.id,表:r.table,记录:r.values,...(r.link?{配款:r.link}:r.unbound?{未配原因:r.unbound}:{}),
+      ...(r.originalResult?{原始评审词:r.originalResult}:{}),...(Object.keys(r.tags).length?{人工归组:r.tags}:{}),提示:r.notes}))));
+    if(zone==='common'){
+      const cards=result.cards;
+      if(cards.length)files['款式打标.csv']=csv(cat.tags.matrix(cards));
+      if(result.binding){
+        files['配款统计.json']=utf(json(result.binding));
+        files['未配款清单.csv']=csv(boundRows(ok.filter(r=>r.unbound)));
+      }
+      if(result.photos){
+        const [ready,missing]=photoSheets(result.photos);
+        assert(JSON.stringify(cat.views)===JSON.stringify(photoSchema.properties.角度.enum)&&JSON.stringify(cat.photoKinds)===JSON.stringify(photoSchema.properties.图片类型.enum),'款图标准与图片列不一致。');
+        files['款式图片.schema.json']=utf(json(photoSchema));
+        files['款式图片.jsonl']=utf(lines(result.photos.items));
+        files['款式图片.csv']=csv(ready);
+        files['图片待核.csv']=csv(missing);
+      }
+      if(tables.has('D01')){
+        const review=engine.reviewFor(ok);
+        files['评审回顾.json']=utf(json({范围:'仅本批可用评审事件。同款可多次，不作为款数或品牌结论。空原因未推断。',有效评审:review.total,
+          未说明原因:review.missing,仅开发号:review.development,分组:review.groups}));
+      }
+      files['款式证据.jsonl']=utf(lines(cards));
+      const match=new Set(cards.flatMap(c=>c.评审.map(r=>r.证据)));
+      files['未配款评审.jsonl']=utf(lines(ok.filter(r=>r.table==='D01'&&!match.has(r.id)).map(r=>({
+        证据:r.id,原因:r.values.款号?'当前批次未找到款号':'只关联开发号',记录:r.values}))));
+    }
+    const hashes={};
+    for(const [name,b] of Object.entries(files))hashes[name]=await sha(b);
+    const manifest={version,standard:db.version,scope:result.scope,day:result.day,timezone:db.timezone,zone,state,stats,
+      ...(zone==='common'?{binding:result.binding,...(result.cards.length?{styleTags:cat.tags.counts(result.cards)}:{})}:{}),
+      ...(zone==='common'&&result.photos?{photos:{...result.photos.stats,volumes:result.photos.volumes}}:{}),
+      sources,tables:index,sha256:hashes,usage:'仅限授权内部人员核对。未经批准不得对外提供或直接用于训练。'};
+    files['批次.json']=utf(json(manifest));
+    return fflate.zipSync(files,{level:5,mtime:new Date(2000,0,1)});
+  }
+  return {version,bundle,excel};
+}
+if(typeof module!=='undefined')module.exports={makeOutput};

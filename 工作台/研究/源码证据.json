@@ -1,0 +1,340 @@
+[
+  {
+    "repo": "uwdata/arquero",
+    "license": "BSD-3-Clause",
+    "date": "2026-11-16T17:09:11Z",
+    "sha": "b80c2f6cd533b4c4fd8907de6724d62b962ae496",
+    "files": [
+      {
+        "path": "LICENSE",
+        "sha256": "48ed7ced5cef468a0989f975f34d052d0c94712c07e8fae0539094cafa55e564",
+        "lines": 29
+      },
+      {
+        "path": "package.json",
+        "sha256": "2c1aa38de6dd144e554cca70879f11ca01df1849a06f8c18725d9210e60a19dd",
+        "lines": 56
+      },
+      {
+        "path": "src/verbs/dedupe.js",
+        "sha256": "399adcbc075644892d7eea7b5b3b7e068353e6e6e2c7239fd54ef5e88ab71a4b",
+        "lines": 8
+      },
+      {
+        "path": "src/verbs/groupby.js",
+        "sha256": "831b6d24e2999dc3101b3b959bcb5a17abdb78661210c9947df813e603b367fe",
+        "lines": 54
+      },
+      {
+        "path": "src/verbs/join.js",
+        "sha256": "b02683ed921200e79231e3d7f1a88c259164cbb3a1b8f494e7aed2f60796855e",
+        "lines": 225
+      },
+      {
+        "path": "src/verbs/rollup.js",
+        "sha256": "e14df34139f0b3f32c9945382b3bd65286016bf1fea32677690519b0ccbc5043",
+        "lines": 46
+      }
+    ]
+  },
+  {
+    "repo": "modelscope/data-juicer",
+    "license": "Apache-2.0",
+    "date": "2026-12-18T10:15:00Z",
+    "sha": "b17eaafe0827f45c40bb89c1bc9c25fb57c390e9",
+    "files": [
+      {
+        "path": "data_juicer/ops/base_op.py",
+        "sha256": "6b0f5d9480e8ec133b96f0cd3d4ab34990ba11665cf456827a3f06432b688d62",
+        "lines": 1299
+      },
+      {
+        "path": "data_juicer/ops/deduplicator/document_deduplicator.py",
+        "sha256": "79b371ee5c02ac54271676c90faf7ab73b7f4f90c32a32aa9d0b16c112d45cfc",
+        "lines": 107
+      },
+      {
+        "path": "data_juicer/ops/deduplicator/document_minhash_deduplicator.py",
+        "sha256": "0ce3ad599af496fa5e187fa481bdb6b9fe8fc6e279e2c392d1e8902ac1a63ce5",
+        "lines": 552
+      },
+      {
+        "path": "data_juicer/ops/filter/text_length_filter.py",
+        "sha256": "210dc2c9fe94382655790ad1682d868655442c895937aced8c7e3c9d9b46f4bb",
+        "lines": 54
+      },
+      {
+        "path": "LICENSE",
+        "sha256": "210c424889b0dcbf937be493d01fbf290e3e8bd6cad38445fef686116289f793",
+        "lines": 419
+      }
+    ]
+  },
+  {
+    "repo": "101arrowz/fflate",
+    "license": "MIT",
+    "date": "2026-12-07T06:58:18Z",
+    "sha": "cdd3dcc97a2441145b8195fdf11119e9275e95c4",
+    "files": [
+      {
+        "path": "LICENSE",
+        "sha256": "0a1df3a083d0c010560aa342e87959c8c1070e6fd54545741f083f22d0c8b551",
+        "lines": 21
+      },
+      {
+        "path": "package.json",
+        "sha256": "e38e2e581697140b17793a46caadec93cee7d0a75fb848cf9b8eda3f4c942e4b",
+        "lines": 128
+      },
+      {
+        "path": "src/index.ts",
+        "sha256": "d199a9784e419d359106b4cec6709680ca75acc600ec2c3a0bc43ce6803706c2",
+        "lines": 3983
+      }
+    ]
+  },
+  {
+    "repo": "frictionlessdata/frictionless-py",
+    "license": "MIT",
+    "date": "2026-11-24T11:54:14Z",
+    "sha": "a89290dd78145a6b30c41da03994c8d4a00d1370",
+    "files": [
+      {
+        "path": "frictionless/checks/baseline.py",
+        "sha256": "a58e2d402108816c0233aa74410bff5a99c3beb884798a2cd50fbad356f79648",
+        "lines": 104
+      },
+      {
+        "path": "frictionless/checks/row/duplicate_row.py",
+        "sha256": "0e11af09597ecd80c2fc3e5fb7a96559659efeffc5c45311d1d0e604fbc7075a",
+        "lines": 43
+      },
+      {
+        "path": "frictionless/schema/schema.py",
+        "sha256": "5bcc1d26d3361eaf410ee7e38f8eb703d6e8960c132a8441ef2639595ba70844",
+        "lines": 453
+      },
+      {
+        "path": "frictionless/validator/validator.py",
+        "sha256": "2ec819cc61629a70def64ddc13dc2a19c43ea743574fada84db2a002f70627c5",
+        "lines": 35
+      },
+      {
+        "path": "LICENSE.md",
+        "sha256": "5f9048803ee2da9e8ab18f365e056a2b0c42ac4afab85381ccf0564e6a6025b1",
+        "lines": 21
+      }
+    ]
+  },
+  {
+    "repo": "OpenRefine/OpenRefine",
+    "license": "BSD-3-Clause",
+    "date": "2026-12-18T19:32:48Z",
+    "sha": "6b9044f2e86eb3f778728269b09336fb9e37a97c",
+    "files": [
+      {
+        "path": "LICENSE.txt",
+        "sha256": "24ab0f348a7f5a8f9f5ae3d74083b9330c88477b71682ef7befabfb923c9832b",
+        "lines": 12
+      },
+      {
+        "path": "main/src/com/google/refine/operations/cell/MassEditOperation.java",
+        "sha256": "127af985ead37f81874a0992efad9a96930091cd0bc3a798780f8be632d75cf5",
+        "lines": 290
+      },
+      {
+        "path": "modules/core/src/main/java/com/google/refine/clustering/binning/FingerprintKeyer.java",
+        "sha256": "c7cea0bb5d06af6ddde0a7f6a66522b5e15fb3006317c050f1643453d87b0265",
+        "lines": 142
+      },
+      {
+        "path": "modules/core/src/main/java/com/google/refine/history/History.java",
+        "sha256": "3193fddc58945dd6f2809e38a3dd4c645b47d521977667adfde40d2ddd809708",
+        "lines": 316
+      },
+      {
+        "path": "modules/core/src/main/java/com/google/refine/operations/Recipe.java",
+        "sha256": "39c1f73b7670d3e595af3d80ad8fc0871ddad56336cc6de7c2e1b737d1022422",
+        "lines": 260
+      }
+    ]
+  },
+  {
+    "repo": "mholt/PapaParse",
+    "license": "MIT",
+    "date": "2026-12-14T10:41:07Z",
+    "sha": "86676d17883ea5a9d21142449be1a987f22ef80e",
+    "files": [
+      {
+        "path": "LICENSE",
+        "sha256": "99aa68e4b42758b09828a46515f70369e5463458ab7a990189f641af2b8d9b4e",
+        "lines": 20
+      },
+      {
+        "path": "package.json",
+        "sha256": "39f8e326c98ac0a30b74fe37bb3615b5fe85fd7a733a652293494b656aacd582",
+        "lines": 57
+      },
+      {
+        "path": "papaparse.js",
+        "sha256": "f8d14d3cf7c7a6947ec39bb48d238429d1047a8d4db7d813fb727028bf8efa4a",
+        "lines": 1893
+      }
+    ]
+  },
+  {
+    "repo": "microsoft/presidio",
+    "license": "MIT",
+    "date": "2026-12-18T09:14:04Z",
+    "sha": "39447bd208d2a8064d0f116fb9b68e9e49f9533a",
+    "files": [
+      {
+        "path": "LICENSE",
+        "sha256": "f3e86ee59a49bcfb0d9a9547484d55224ea7b2d04f95b1947b4d18d17f6de535",
+        "lines": 21
+      },
+      {
+        "path": "NOTICE",
+        "sha256": "07997418ab87066ace8b0c9aceb76bea1291a77c62b16434b3d0b925af5b883f",
+        "lines": 1538
+      },
+      {
+        "path": "presidio-analyzer/presidio_analyzer/analyzer_engine.py",
+        "sha256": "0bc01899769782d1a1fb2847bf37b1ff41919c3e478f87f4106fae7a8f465f32",
+        "lines": 642
+      },
+      {
+        "path": "presidio-analyzer/presidio_analyzer/pattern_recognizer.py",
+        "sha256": "38dbbb9b2a8fa9e9427cb556240fc3561cbdfa2e033e464d4360782c391c5ca2",
+        "lines": 324
+      },
+      {
+        "path": "presidio-analyzer/presidio_analyzer/recognizer_registry/recognizer_registry.py",
+        "sha256": "5e9fb704cc9d4951ba03930333faae6d90be461e66a3b9d6ca2d60c831f45a8a",
+        "lines": 433
+      }
+    ]
+  },
+  {
+    "repo": "apache/seatunnel",
+    "license": "Apache-2.0",
+    "date": "2026-12-18T17:46:33Z",
+    "sha": "31af1474e0729630293868b0fb37b70dab7c9623",
+    "files": [
+      {
+        "path": "LICENSE",
+        "sha256": "ebe9d6bd773d22c99dec2d8789f76b068bdc569caa5204c890873f9795c388a6",
+        "lines": 245
+      },
+      {
+        "path": "NOTICE",
+        "sha256": "3a3be300f3027d9395c2078b1477d82b8d215dea52c1ef296c2b916a0974d0b5",
+        "lines": 110
+      },
+      {
+        "path": "seatunnel-api/src/main/java/org/apache/seatunnel/api/source/SeaTunnelSource.java",
+        "sha256": "8c824b4f9c5c0e2d54af19e18577e2469b8fbb5e96a57d36b77bd94c52668c0a",
+        "lines": 123
+      },
+      {
+        "path": "seatunnel-transforms-v2/src/main/java/org/apache/seatunnel/transform/common/FilterRowTransform.java",
+        "sha256": "f3a4b070db38b96bed831e7306432460b8b1366c82bfde8d2e6f45da693eacd2",
+        "lines": 41
+      },
+      {
+        "path": "seatunnel-transforms-v2/src/main/java/org/apache/seatunnel/transform/fieldmapper/FieldMapperTransform.java",
+        "sha256": "9937178af16680bbda544c1318d753a05e0a73ac8c4c555ee5f7070f796393e1",
+        "lines": 186
+      }
+    ]
+  },
+  {
+    "repo": "ConardLi/easy-dataset",
+    "date": "2026-05-01T23:03:28+08:00",
+    "sha": "4002b09d9c5726cafb9f61a8d12765cb96a2d94b",
+    "license": "AGPL-3.0-or-later with upstream additional terms",
+    "files": [
+      {
+        "path": "LICENSE",
+        "sha256": "8dce00be343dd813e523fa1ea44ccafe280594631f17071d52e54ee47ec341af",
+        "lines": 40
+      },
+      {
+        "path": "app/api/projects/[projectId]/chunks/[chunkId]/clean/route.js",
+        "sha256": "1e0d65282a49abe6ef3b6eed15894d2199f52a3fd23da4e19feeb072222b4344",
+        "lines": 40
+      },
+      {
+        "path": "app/api/projects/[projectId]/datasets/export/route.js",
+        "sha256": "4b2a78c0fc1c9ea439b6009ae5916a1f311e6cc488c301d730006ae72c2de7a9",
+        "lines": 128
+      },
+      {
+        "path": "app/api/projects/[projectId]/split/route.js",
+        "sha256": "cddea45d3d7640a0ccc0a6e6593ad4f9fc2549537d297e384e17680233126c04",
+        "lines": 88
+      },
+      {
+        "path": "lib/services/clean.js",
+        "sha256": "ffffd76517c337c0ebe2415dc8c3c523458563e693faa9aad3245f7497d13409",
+        "lines": 65
+      }
+    ]
+  },
+  {
+    "repo": "MigoXLab/dingo",
+    "date": "2026-10-23T16:35:16+08:00",
+    "sha": "d0b392960b8e413ef9794cb9457a280b1bf43fa7",
+    "license": "Apache-2.0",
+    "files": [
+      {
+        "path": "LICENSE",
+        "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+        "lines": 201
+      },
+      {
+        "path": "dingo/io/output/result_info.py",
+        "sha256": "d28a89bed2af7d356e0ac4e478963457266e1421b2527e3342da3fbeb8eaec58",
+        "lines": 134
+      },
+      {
+        "path": "dingo/model/rule/base.py",
+        "sha256": "bf03573e7d9534e948b7c52828ccbecc7bacf3916413e3a11b48a0370deb8e9f",
+        "lines": 15
+      },
+      {
+        "path": "dingo/model/rule/rule_common.py",
+        "sha256": "a3d75e87140e7fd77817f321f964c6e8bc428a2ec4ed4e5c22ba4eceefab7784",
+        "lines": 2787
+      }
+    ]
+  },
+  {
+    "repo": "OpenDCAI/DataFlow",
+    "date": "2026-12-10T21:41:46+08:00",
+    "sha": "3025ae6a7928ce08203ad93860d07de69e3ed061",
+    "license": "Apache-2.0",
+    "files": [
+      {
+        "path": "LICENSE",
+        "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+        "lines": 201
+      },
+      {
+        "path": "dataflow/operators/general_text/filter/hash_deduplicate_filter.py",
+        "sha256": "af60935be243610d0d0cb1cb5d55e9367db0311c52e7fbbafd68a2cf72a1bdbe",
+        "lines": 101
+      },
+      {
+        "path": "dataflow/operators/general_text/filter/minhash_deduplicate_filter.py",
+        "sha256": "9927fd752cf41d2012055e603c758f5a1b346f7e6358342cc87050d7e735c52c",
+        "lines": 105
+      },
+      {
+        "path": "dataflow/operators/general_text/filter/rule_based_filter.py",
+        "sha256": "ca08cf53e29e680f67beb267f239552114a69484f2c4d4465fda2f34290cea3e",
+        "lines": 1519
+      }
+    ]
+  }
+]

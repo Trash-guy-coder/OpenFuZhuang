@@ -1,0 +1,409 @@
+'use strict';
+function makeCleaner(db,kit,cat) {
+  const linker=(typeof makeLinker==='function'?makeLinker:require('./linkage.js').makeLinker)(cat);
+  const {assert,plain,own,compact,unsafeValue,codeOk,context,headersOf,catalog,verify}=cat;
+  const lexicon={D01:['结果'],B02:['颜色','尺码'],B03:['颜色'],B04:['尺码']};
+  const reasons=['已核对原表','已由部门确认','只保留确认版','不在本批范围'];
+  const isId=k=>db.fields[k]?.type==='标识文本';
+  const numeric=k=>['数值','非负数','十进制金额'].includes(db.fields[k]?.type);
+  const requiredId=(s,r)=>s.id==='D01'?[r.款号?'款号':'开发号',...s.keys]:s.keys;
+  const tuple=(v,keys)=>JSON.stringify(keys.map(k=>[k,v[k]??null]));
+  const datePast=new Set(['业务日','评审时间','观察日','业务时间','快照时间','开播时间','下播时间','开始时间','结束时间','验证日']);
+  const noFraction=new Set(['展示顺序','件数','批准量','实退量','实检量','可复架量','异常量','观看人数','观看人次','访客数','成交笔数','整体成交订单数','成交订单数','展示次数','点击次数']);
+  const blankMarker=v=>['-','--','—','暂无'].includes(v);
+  const add=(r,msg)=>{if(!r.errors.includes(msg))r.errors.push(msg)};
+  const note=(r,msg)=>{if(!r.notes.includes(msg))r.notes.push(msg)};
+  function ruleMap(list) {
+    assert(Array.isArray(list)&&list.length<=400,'每批最多使用 400 条对照。');
+    const rules=new Map();
+    for(const item of list){
+      assert(plain(item)&&Object.keys(item).every(k=>['table','field','from','to'].includes(k)),'对照表结构不正确。');
+      const {table,field,from,to}=item;
+      assert(own(lexicon,table)&&lexicon[table].includes(field),'对照只能用于评审结果、颜色和尺码。');
+      assert([from,to].every(x=>typeof x==='string'&&x.trim()===x&&x.length>0&&x.length<=32&&!unsafeValue(x)&&!blankMarker(x)),'请核对对照内容，不得填写个人资料、空值或公式。');
+      if(table==='D01')assert(!own(db.results,from)&&Object.values(db.results).includes(to),'仅可将未知评审词对照到已有结果。');
+      const key=JSON.stringify([table,field,from]);
+      assert(!rules.has(key),'同一词只能有一种解释。');
+      rules.set(key,to);
+    }
+    return rules;
+  }
+  function validateAction(a,s){
+    assert(plain(a)&&Object.keys(a).every(k=>['set','reason','skip'].includes(k))&&reasons.includes(a.reason)&&
+      (a.skip===undefined||typeof a.skip==='boolean')&&plain(a.set),'人工操作格式有误。');
+    for(const [k,v] of Object.entries(a.set)){
+      assert(s.fields.includes(k)&&!(s.basis&&k==='统计口径')&&typeof v==='string'&&!unsafeValue(v,isId(k)),'修正内容涉及受保护字段、疑似敏感信息或公式。请回源核实。');
+    }
+  }
+  function normalized(k,raw,r,s,ctx,rules) {
+    const type=db.fields[k].type;
+    if(plain(raw)){
+      if(raw.bad){add(r,k+' · '+raw.bad);r.frozen=true;return null}
+      if(own(raw,'date')){
+        if(typeof raw.date!=='string'||!type.startsWith('日期')){add(r,k+' · Excel 日期格式与目标列不符');return null}
+        raw=raw.date;
+      }else{add(r,k+' · 无法识别的单元格');return null}
+    }
+    if(typeof raw==='number'){
+      if(!Number.isFinite(raw)||Math.abs(raw)>=1e15){add(r,k+' · 数值精度可疑，取原始文本');return null}
+      if(type==='标识文本'&&!['行号','收退行号','过款序号','用料行号','原收货行号'].includes(k)){
+        add(r,k+' · Excel 数字型编号，请核实原始文本');return null;
+      }
+      if(type.startsWith('日期')){add(r,k+' · 请提供文本日期或 Excel 日期单元格');return null}
+    }
+    const rawText=String(raw??''), trim=rawText.trim();
+    if(trim!==rawText)r.steps.push(k+' 去首尾空白');
+    if(!trim||blankMarker(trim)){
+      if(trim)r.steps.push(k+' 空值标记');
+      return null;
+    }
+    let v=trim;
+    if(isId(k)){
+      if(/^[+-]?(?:\d+(?:\.\d+)?[Ee][+-]?\d+|\d+\.0+)$/.test(compact(v))||/[\n\t\u200B-\u200F\uFEFF]/.test(v))add(r,k+' · 编号疑似变形，取原始文本');
+      if(/^(?:小计|合计|总计|汇总|总合计|全部|subtotal|total)$/i.test(v)||blankMarker(v))add(r,k+' · 请核实是否为汇总行或空编号');
+    }else if(type.startsWith('日期')){
+      v=compact(v).replace(/^(\d{4})年(\d{1,2})月(\d{1,2})日/,'$1-$2-$3').replace(/^(\d{4})(\d{2})(\d{2})$/,'$1-$2-$3').replace(/\s+/g,' ');
+      if(type==='日期')v=v.replace(/[ T]00:00(?::00)?$/,'');
+      const date=kit.stamp(v);
+      if(!date||(type==='日期时间'&&date.length===10)||(type==='日期'&&date.length!==10)){
+        add(r,k+' · 日期或时间不完整');return trim;
+      }
+      if(datePast.has(k)&&date.slice(0,10)>ctx.day)add(r,k+' · 晚于截止日');
+      v=date;
+    }else if(numeric(k)){
+      const money=type==='十进制金额';
+      v=compact(v);
+      if(money)v=v.replace(/^[¥￥]\s*/,'');
+      if(/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(v))v=v.replace(/,/g,'');
+      if(!/^-?\d+(\.\d+)?$/.test(v)||v.replace(/\D/g,'').length>28||
+        (v.startsWith('-')&&(type==='非负数'||s.source||['消耗','归因金额'].includes(k)))||
+        (noFraction.has(k)&&/\.\d*[1-9]/.test(v))||
+        (s.source&&money&&/\.\d{3,}$/.test(v))){
+        add(r,k+' · 请核实数值和单位');return trim;
+      }
+      if(noFraction.has(k))v=v.replace(/\.0+$/,'');
+    }
+    const mapped=rules.get(JSON.stringify([s.id,k,v]));
+    if(k==='结果'&&s.id==='D01'){
+      r.originalResult=v;
+      if(own(db.results,v))v=db.results[v];
+      else if(mapped)v=mapped;
+      else add(r,'未知评审结果 · 核实后可批量对照');
+    }else if(mapped){
+      r.tags['归组'+k]=mapped;
+      r.steps.push(k+' 归组，原值保留');
+    }
+    if(v!==trim)r.steps.push(k+(mapped?' 人工对照':' 规范格式'));
+    return v;
+  }
+  function checkRow(s,r,ctx) {
+    const v=r.values;
+    const missing=s.req.filter(k=>!v[k]);
+    if(s.either.length&&!s.either.some(k=>v[k]))missing.push(s.either.join('或'));
+    if(missing.length)add(r,'缺少 '+missing.join('、'));
+    if(v.观察日&&v.观察日<(v.业务日||v.开播时间?.slice(0,10)||''))add(r,'观察日早于业务发生日');
+    if(s.source){
+      if(!codeOk(v.店铺||v.账号代号))add(r,'请用字母开头的店铺或账号代号');
+      if(s.basis&&v.统计口径!==s.basis)add(r,'平台口径与报表不匹配');
+    }
+    switch(s.base){
+      case 'B01':
+        if(v.失效日&&v.生效日>=v.失效日)add(r,'生效日须早于失效日');
+        if(/淘|天猫|抖|罗盘|生意参谋|京东|小红书|视频号|拼多多/.test(v.来源)&&!v.店铺)add(r,'平台编号对照缺少店铺');
+        break;
+      case 'D01':
+        if(!v.原因)note(r,'评审原因未说明，保留空值');
+        if(!v.款号)note(r,'仅有开发号，单独保留');
+        break;
+      case 'D03':if(!v.到期日||v.到期日<=ctx.day)note(r,'授权到期或期限未核，不复用素材');break;
+      case 'S02.order':if(!v.首诺日)note(r,'缺少首诺日，不计算准时率');break;
+      case 'S02.receipt':
+        if(v.合格量&&+v.合格量>+v.数量)add(r,'合格量超过本行数量');
+        if(/冲回|冲销/.test(v.动作)&&!v.原收货行号)add(r,'冲回需对应原收货行');
+        break;
+      case 'S03':if(v.单耗&&(!v.单位||!v.含损标记))add(r,'单耗需同时有单位和含损标记');break;
+      case 'M01':if(Number(v.库存量)<0)add(r,'负库存请回仓库核查，未改成零');break;
+      case 'M03':if(!v.成本||!v.净收入||!v.渠道费)note(r,'财务项不齐，不估算利润');break;
+      case 'C02':
+        if(!['已审','已审核','审核通过','通过','已通过','已批准'].includes(v.审核状态))add(r,'答复尚未确认审核通过');
+        if(v.失效日&&v.失效日<=ctx.day)add(r,'答复已失效');
+        break;
+      case 'C03':
+        if(+v.可复架量>+v.实检量||+v.实检量>+v.实退量)add(r,'应满足可复架量 ≤ 实检量 ≤ 实退量');
+        if(v.异常量&&+v.异常量>+v.实检量)add(r,'异常量超过实检量');
+        if(v.实检量&&+v.实检量<+v.实退量)note(r,'仅抽检，不能外推全部退件');
+        break;
+      case 'P01':if(!v.商家编码)add(r,'缺商家编码，禁止猜配');break;
+      case 'L01':if(v.下播时间&&v.下播时间<=v.开播时间)add(r,'下播须晚于开播，跨午夜请写日期');break;
+      case 'L02':if(v.结束时间&&v.结束时间<=v.开始时间)add(r,'过款结束须晚于开始');break;
+      case 'L03':if(v.授权状态!=='已授权')note(r,'授权状态待核，不复用素材');break;
+      case 'A03':note(r,'消耗保留上游单位，不并入元口径');break;
+    }
+  }
+  function groupBy(rows,key) {
+    const groups=new Map();
+    for(const r of rows){
+      const k=key(r);if(k==null)continue;
+      if(!groups.has(k))groups.set(k,[]);
+      groups.get(k).push(r);
+    }
+    return groups;
+  }
+  function reconcile(rows,variants){
+    const active=rows.filter(r=>!r.skip&&!r.upstream);
+    const byKey=groupBy(active,r=>{
+      const s=catalog[r.table],keys=requiredId(s,r.values);
+      if(keys.some(k=>s.req.includes(k)&&!r.values[k])||s.id==='D01'&&!(r.values.款号||r.values.开发号))return null;
+      return r.table+':'+tuple(r.values,keys);
+    });
+    for(const group of byKey.values()){
+      if(group.length<2)continue;
+      const first=group[0];
+      if(group.some(r=>r.errors.length||variants.get(r)!==variants.get(first))){
+        for(const r of group){add(r,'同一业务键有不同内容或异常，请整组确认');r.group=first.id}
+      }else{
+        for(const r of group.slice(1))r.duplicateOf=first.id;
+      }
+    }
+    const unique=active.filter(r=>!r.duplicateOf&&!r.errors.length);
+    const tables=groupBy(unique,r=>r.table);
+    const list=id=>tables.get(id)||[];
+    const dates=groupBy(list('D01'),r=>{
+      const v=r.values;
+      return JSON.stringify([v.款号?'款':'开发',v.款号||v.开发号,v.版次,v.评审时间.slice(0,10)]);
+    });
+    for(const group of dates.values()){
+      if(group.length>1&&group.some(r=>r.values.评审时间.length===10))
+        for(const r of group){add(r,'同稿当日多次评审需具体时间');r.group=group[0].id}
+    }
+    const links=groupBy(list('B01'),r=>tuple(r.values,['来源','店铺','来源编号']));
+    for(const group of links.values()){
+      group.sort((a,b)=>a.values.生效日.localeCompare(b.values.生效日));
+      let last=null;
+      for(const r of group){
+        if(last&&r.values.生效日<(last.values.失效日||'9999-99-99')){
+          add(r,'同店编号生效区间重叠');add(last,'同店编号生效区间重叠');
+          r.group=last.group=last.group||last.id;
+        }
+        if(!last||(r.values.失效日||'9999-99-99')>(last.values.失效日||'9999-99-99'))last=r;
+      }
+    }
+    const skus=new Map(list('B02').map(r=>[r.values.SKU编码,r.values.款号]));
+    const styles=new Set(skus.values());
+    const orderKey=r=>tuple(r.values,['采购单号','行号','交付批']);
+    const orders=groupBy(list('S02.order'),orderKey);
+    const sessions=groupBy([...list('L01'),...list('compass-L01')],r=>tuple(r.values,['账号代号','场次号']));
+    for(const r of unique){
+      const v=r.values,s=catalog[r.table];
+      if(s.id!=='B02'&&s.zone==='common'){
+        const sku=s.id==='P01'?v.商家编码:v.SKU编码;
+        if(sku&&skus.size){
+          if(!skus.has(sku))note(r,'本批无对应 SKU，不猜配');
+          else if(v.款号&&skus.get(sku)!==v.款号)add(r,'款号与色码表的 SKU 归属不一致');
+        }
+        if(v.款号&&styles.size&&!styles.has(v.款号))note(r,'本批色码表未找到该款');
+      }
+      if(s.id==='S02.receipt'&&orders.size){
+        const candidates=orders.get(orderKey(r));
+        if(!candidates)note(r,'本批采购单未找到对应交付批');
+        else if(!candidates.some(o=>o.values.SKU编码===v.SKU编码&&o.values.单位===v.单位))add(r,'收退行与采购批的 SKU 或单位不一致');
+      }
+      if(s.id==='L02'&&sessions.size){
+        const group=sessions.get(tuple(v,['账号代号','场次号']));
+        if(!group)note(r,'本批未找到对应场次');
+        else if(!group.some(g=>v.开始时间>=g.values.开播时间&&(!g.values.下播时间||v.结束时间<=g.values.下播时间)))add(r,'过款区间不在对应场次内');
+      }
+    }
+    const byId=new Map(rows.map(r=>[r.id,r]));
+    for(const r of rows){
+      if(r.duplicateOf&&byId.get(r.duplicateOf).errors.length){
+        add(r,'同一业务键的主记录待核');r.group=r.duplicateOf;delete r.duplicateOf;
+      }
+      r.status=r.skip?'skip':r.errors.length?'hold':r.duplicateOf?'dupe':'ok';
+    }
+  }
+  function statsFor(rows){
+    const stats={read:rows.length,ok:0,hold:0,dupe:0,skip:0,notes:0,edited:0,normalized:0};
+    for(const r of rows){
+      stats[r.status]++;
+      if(r.status==='ok'&&r.notes.length)stats.notes++;
+      if(r.action)stats.edited++;
+      if(r.steps.length)stats.normalized++;
+    }
+    assert(stats.ok+stats.hold+stats.dupe+stats.skip===stats.read,'行数核对失败，已停止交付。');
+    return stats;
+  }
+  function profileFor(source,rows) {
+    const s=catalog[source.table],available=rows.filter(r=>!r.redacted&&!r.upstream&&!r.skip);
+    const fields=s.fields.map(k=>{
+      const distinct=new Set();
+      let count=0,ready=0;
+      for(const r of available){
+        const v=r.values[k];
+        if(v===null||v===undefined||v==='')continue;
+        count++;distinct.add(v);
+        if(r.status==='ok')ready++;
+      }
+      return {字段:k,要求:s.req.includes(k)?'必取':s.either.includes(k)?'二选一':'可选',
+        提供:count,空白:available.length-count,不同值:distinct.size,可用中有值:ready};
+    });
+    return {part:source.part,table:source.table,参与:available.length,未参与:rows.length-available.length,fields};
+  }
+  function cardsFor(rows){
+    const cards=new Map();
+    for(const r of rows){
+      if(!cat.pictureTable(r.table)||r.status!=='ok')continue;
+      const v=r.values;
+      if(!cards.has(v.款号))cards.set(v.款号,{款号:v.款号,色码:[],评审:[],关联:{}});
+      if(r.table==='B02')cards.get(v.款号).色码.push({SKU编码:v.SKU编码,颜色:v.颜色,尺码:v.尺码,...r.tags,证据:r.id});
+    }
+    for(const r of rows){
+      if(r.status!=='ok'||r.zone!=='common')continue;
+      if(r.link&&!cards.has(r.link.款号))cards.set(r.link.款号,{款号:r.link.款号,色码:[],评审:[],关联:{},来自款式库:true});
+      if(r.link&&r.table!=='D01'&&cards.has(r.link.款号)){
+        const refs=cards.get(r.link.款号).关联;
+        (refs[r.table]??=[]).push(r.id);
+      }
+      if(r.table!=='D01')continue;
+      const v=r.values;
+      if(r.link&&cards.has(r.link.款号))cards.get(r.link.款号).评审.push({版次:v.版次,时间:v.评审时间,结果:v.结果,原因:v.原因,证据:r.id});
+    }
+    for(const c of cards.values())c.评审.sort((a,b)=>a.时间.localeCompare(b.时间));
+    return [...cards.values()];
+  }
+  function reviewFor(rows){
+    const events=rows.filter(r=>r.table==='D01'&&r.status==='ok').sort((a,b)=>a.values.评审时间.localeCompare(b.values.评审时间));
+    const buckets=groupBy(events,r=>tuple(r.values,['波段','结果']));
+    const groups=[];
+    for(const g of buckets.values()){
+      const v=g[0].values;
+      groups.push({波段:v.波段,结果:v.结果,条数:g.length,有原因:g.filter(r=>r.values.原因).length,
+        证据:g.map(r=>({定位:r.id,评审时间:r.values.评审时间,款号:r.values.款号,开发号:r.values.开发号,版次:r.values.版次,原因:r.values.原因}))});
+    }
+    return {total:events.length,missing:events.filter(r=>!r.values.原因).length,development:events.filter(r=>!r.values.款号).length,groups};
+  }
+  function clean(parts,plans,options){
+    context(options);
+    const {day,scope,rules=[],edits={}}=options;
+    const dict=ruleMap(rules);
+    assert(plain(edits)&&plain(plans),'批次格式不正确。');
+    const rows=[],sources=[],variants=new Map(),usedEdits=new Set(),tagInputs=new Map();
+    for(const part of parts){
+      const p=plans[part.id],errors=verify(part,p);
+      assert(!errors.length,part.id+' · '+errors.join(' / '));
+      if(!p.use)continue;
+      if(part.upstream)assert(part.upstream.scope===scope,'上游品牌批次代号不同，请分批处理。');
+      const s=catalog[p.table],labels=headersOf(part,p.header);
+      const tagCols=cat.tags.columns(s,p,labels);
+      const titleCols=s.id==='D05'?labels.flatMap((name,i)=>['款名','款式名称','产品名称','款式名','商品名','商品名称'].includes(cat.fold(name))?[i]:[]):[];
+      const mapped=new Set([...cat.columnIndexes(s,p.map,labels),...Object.keys(p.photos||{}).map(Number)]);
+      for(const {i} of tagCols)mapped.add(i);
+      const splitUsed=part.derived&&part.derived.h===p.header&&s.id==='B02'&&
+        (p.map.尺码===part.derived.at+1||p.map.颜色===part.derived.at);
+      if(splitUsed)mapped.add(part.derived.from);
+      const pair=s.id==='D01'&&p.map.原因===-1?cat.reasonPair(labels):null;
+      const spare=labels.map((v,i)=>!mapped.has(i)&&!(part.derived?.h===p.header&&i>=part.derived.at)?i:-1).filter(i=>i>=0);
+      sources.push({part:part.id,sha256:part.hash,table:p.table,zone:s.zone,format:part.format,
+        ...(tagCols.length?{tagColumns:tagCols.map(({i,field})=>({field,column:i+1+(part.offset||0)}))}:{}),
+        header:part.data[p.header].n,sheet:part.sheet,upstream:part.upstream?.source||null,
+        ...(splitUsed?{split:{原列:part.derived.from+1+(part.offset||0),颜色:part.derived.at+1+(part.offset||0),尺码:part.derived.at+2+(part.offset||0)}}:{}),
+        ...(p.origin?{recognition:p.origin}:{}),
+        map:Object.fromEntries(Object.entries(p.map).map(([k,v])=>[k,v===-1?pair.map(i=>i+1+(part.offset||0)):v+1+(part.offset||0)])),
+        ...(Object.keys(p.photos||{}).length?{photos:Object.fromEntries(Object.entries(p.photos).map(([i,k])=>[Number(i)+1+(part.offset||0),cat.canonicalView(k)]))}:{}),
+        fixed:{...p.fixed},ignored:spare.length,skippedSheets:part.skipped?.length||0});
+      for(const row of part.data.slice(p.header+1)){
+        const id=part.id+'-'+row.n;
+        const r={id,part:part.id,line:row.n,table:p.table,zone:s.zone,values:{},tags:{},errors:[],notes:[],steps:[]};
+        if(splitUsed){
+          if(row.c[part.derived.at])r.steps.push(p.origin==='已自动拆分明确色码'?'按明确规格自动分出原色和尺码':'按已确认规格列分出原色和尺码');
+          else note(r,'规格无法唯一拆分，请核实该行');
+        }
+        rows.push(r);
+        if(row.upstreamHold){
+          r.upstream=true;r.frozen=true;add(r,'上游已隔离，请在取数环节回查');continue;
+        }
+        if(row.c.length!==labels.length){
+          add(r,'明细列数与表头不符，请检查原表');r.frozen=true;r.redacted=true;
+          for(const k of [...s.keys,...s.either]){
+            const raw=row.c[p.map[k]];
+            if(typeof raw==='string'&&!unsafeValue(raw,isId(k)))r.values[k]=raw.trim()||null;
+          }
+          continue;
+        }
+        const action=own(edits,id)?edits[id]:null;
+        const original={};
+        let rejected=false;
+        let split=null;
+        if(pair){
+          split=pair.map(i=>row.c[i]);
+          if(split.some(v=>typeof v==='string'&&unsafeValue(v)))rejected=true;
+          original.原因=split.find(v=>typeof v==='object')??split.find(v=>String(v??'').trim())??'';
+        }
+        for(const k of s.fields){
+          if(k==='原因'&&split)continue;
+          const raw=own(p.map,k)?row.c[p.map[k]]:p.fixed[k]??(s.basis&&k==='统计口径'?s.basis:'');
+          if(typeof raw==='string'&&unsafeValue(raw,isId(k))){
+            rejected=true;
+            if(s.keys.includes(k))original[k]=null;
+          }else original[k]=raw;
+        }
+        if(rejected){
+          add(r,'含疑似个人信息、敏感内容或公式，回源处理');r.frozen=true;
+          // 必须在冲突计算中阻止同键脏行穿透，界面和输出不带被拦截的值。
+          for(const k of [...s.keys,...s.either])if(typeof original[k]==='string')r.values[k]=original[k].trim()||null;
+          r.redacted=true;continue;
+        }
+        if(action){
+          assert(!Object.values(original).some(raw=>plain(raw)&&raw.bad),'请回源修正公式、链接或错误值。');
+          validateAction(action,s);usedEdits.add(id);
+          r.action=action.reason;r.skip=!!action.skip;
+          r.manual=Object.keys(action.set);
+        }
+        for(const k of s.fields){
+          const v=action&&own(action.set,k)?action.set[k]:original[k];
+          r.values[k]=normalized(k,v,r,s,options,dict);
+        }
+        if(split&&!own(action?.set||{},'原因')){
+          const [yes,no]=split.map(x=>String(x??'').trim().length>0);
+          if(yes&&no)add(r,'通过和未过原因同时有值，请确认真实原话');
+          else if((no&&r.values.结果==='通过')||(yes&&r.values.结果==='不通过'))add(r,'评审结论与原因所在列不一致');
+          else if(yes||no)r.steps.push(yes?'读取通过原因':'读取未过原因');
+        }
+        if(action&&!action.skip){
+          r.delta=Object.keys(action.set).map(k=>{
+            const raw=original[k];
+            const before=typeof raw==='string'?raw:typeof raw==='number'&&!isId(k)?String(raw):typeof raw?.date==='string'?raw.date:null;
+            return {字段:k,原值:before||null,新值:r.values[k]};
+          });
+        }
+        checkRow(s,r,options);
+        if(r.frozen&&action)assert(false,'请回源修正公式、链接或错误值。');
+        if(tagCols.length&&!r.skip&&!r.frozen&&!r.errors.length)tagInputs.set(id,cat.tags.extract(tagCols,row.c));
+        if(titleCols.length===1){
+          const name=row.c[titleCols[0]];
+          if(typeof name==='string'&&name.length<=80&&!unsafeValue(name)&&!r.errors.length&&!r.skip)r.tagName=name.trim();
+        }
+        const unused=options.forTagsOnly&&s.id==='D05'?[]:spare.map(j=>[labels[j],row.c[j]]);
+        variants.set(r,JSON.stringify([r.values,r.originalResult,unused]));
+      }
+    }
+    const photoOnly=!parts.length&&parts.media?.loose.length&&options.book?.cards.size;
+    assert(photoOnly||sources.length&&rows.length,'请至少选择一张有明细的工作表。');
+    assert(Object.keys(edits).length===usedEdits.size,'人工修正与当前行不匹配，请重置本批次后重试。');
+    reconcile(rows,variants);
+    for(const r of rows){if(r.redacted)r.values={};if(r.status!=='ok')delete r.delta;}
+    const batch={scope,day,rows};
+    linker.bind(batch,options);
+    const byPart=groupBy(rows,r=>r.part),byZone=groupBy(rows,r=>r.zone);
+    for(const x of sources)x.stats=statsFor(byPart.get(x.part));
+    const zones=Object.fromEntries([...byZone].map(([zone,list])=>[zone,statsFor(list)]));
+    if(photoOnly)zones.common=statsFor([]);
+    const profiles=sources.map(s=>profileFor(s,byPart.get(s.part)));
+    const cards=cardsFor(rows);
+    cat.tags.collect(cards,rows,tagInputs,cat.pictureTable);
+    for(const r of rows)if(r.tagName!==undefined)delete r.tagName;
+    return {...batch,sources,profiles,review:reviewFor(rows),stats:statsFor(rows),zones,cards};
+  }
+  return {clean,lexicon,reasons,ruleMap,statsFor,groupBy,cardsFor,reviewFor,linker};
+}
+if(typeof module!=='undefined')module.exports={makeCleaner};

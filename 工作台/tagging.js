@@ -1,0 +1,207 @@
+'use strict';
+// 款式标签按原款号收一次。只提取白名单枚举，保留待定原因，不把备注、数字或陌生原文带进款卡。
+function makeStyleTags(){
+  const features=['基础款','图案款','质感款','结构款'];
+  const roles=['引流款','动销款','利润款'];
+  const format='galaxy-style-tags/1';
+  const aliases=new Map();
+  for(const k of ['款式角色','款式角色(单选)','款式角色(仅限选一)','商品角色','产品角色','款式角色标签','货品角色','stylerole','style_role'])aliases.set(k,'款式角色');
+  for(const k of ['款式特征','款式特征(多选)','款式特征(可多选)','款式特征标签','商品特征','stylefeatures','style_features'])aliases.set(k,'款式特征');
+  const label=raw=>aliases.get(String(raw||'').normalize('NFKC').toLowerCase().replace(/\s/g,''));
+  function columns(table,plan,headers){
+    if(table?.zone!=='common')return [];
+    const used=new Set([...Object.values(plan.map),...Object.keys(plan.photos||{}).map(Number)]);
+    return headers.flatMap((h,i)=>!used.has(i)&&label(h)?[{i,field:label(h)}]:[]);
+  }
+  const unique=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+  const pick=(items,v)=>items.find(k=>v===k||v===k.slice(0,-1));
+  function extract(cols,cells){
+    const out={roles:[],features:[],invalid:false,hasRole:false};
+    for(const {i,field} of cols){
+      const isRole=field==='款式角色',raw=cells[i];
+      if(isRole)out.hasRole=true;
+      const value=typeof raw==='string'?raw.normalize('NFKC').trim():raw==null?'':'?';
+      if(!value||/^(?:-+|—|暂无|待定|未定|待补|未标注|待打标|空|null|n\/a)$/i.test(value))continue;
+      if(!isRole)out.hasFeature=true;
+      const values=value.split(/[\s,、;|/，；]+/u).filter(Boolean);
+      if(isRole&&(!values.length||value.length>80)){out.invalid=true;continue}
+      for(const v of values){
+        const k=pick(isRole?roles:features,v);
+        if(k)(isRole?out.roles:out.features).push(k);
+        else if(isRole)out.invalid=true;
+      }
+    }
+    return out;
+  }
+  function fill(card,data){
+    const candidates=roles.filter(k=>data?.roles.has(k));
+    const reason=candidates.length>1?'同款角色冲突':data?.invalid?'原表角色无法识别':candidates.length?'':data?.hasRole?'原表角色为空':'原表没有角色列';
+    card.款式角色=reason?null:candidates[0];
+    card.款式特征=features.filter(k=>data?.features.has(k));
+    card.角色来源=reason?'待补':'原表';
+    card.特征来源=card.款式特征.length?'原表':'';
+    // 有内容但不在四项标准内，也不能让识图猜测替换原值。
+    if(!card.款式特征.length&&data?.hasFeature)card.特征待核=true;
+    if(reason)card.补标原因=reason;
+    if(reason&&candidates.length)card.角色候选=candidates;
+    if(data?.refs.length)card.标签依据=data.refs;
+    return card;
+  }
+  function collect(cards,rows,inputs,pictureTable){
+    // 仅收已通过的主表行和有确定归属的普通业务行。折叠副本也参与角色冲突检查。
+    const groups=new Map(),targets=new Map(),index=new Map(cards.map(c=>[c.款号,c]));
+    for(const row of rows){
+      if(row.zone!=='common'||!['ok','dupe'].includes(row.status)||row.frozen||row.redacted)continue;
+      const code=pictureTable(row.table)?row.values.款号:row.link?.款号||targets.get(row.duplicateOf);
+      const card=index.get(code);
+      if(!card)continue;
+      if((row.values.款名||row.tagName)&&!card.款名)card.款名=row.values.款名||row.tagName;
+      if(!inputs.size)continue;
+      const input=inputs.get(row.id);
+      if(!pictureTable(row.table)&&row.status==='ok')targets.set(row.id,code);
+      if(!input)continue;
+      if(!groups.has(code))groups.set(code,{roles:new Set(),features:new Set(),refs:[]});
+      const g=groups.get(code);
+      const before=g.roles.size+g.features.size+Number(!!g.invalid);
+      for(const k of input.roles)g.roles.add(k);
+      for(const k of input.features)g.features.add(k);
+      g.hasRole||=input.hasRole;g.invalid||=input.invalid;g.hasFeature||=input.hasFeature;
+      if(g.roles.size+g.features.size+Number(!!g.invalid)>before)g.refs.push(row.id);
+    }
+    for(const card of cards)fill(card,groups.get(card.款号));
+  }
+  const base=c=>({role:c.款式角色||'',features:c.款式特征||[]});
+  const current=(c,edits)=>edits.get(c.款号)||base(c);
+  // 严格使用本批确认为此款的原图。未配图、旧库缩略图、参考图不参与识别。
+  function inputs(c){
+    if(c.图片状态!=='已配图'||c.特征来源||c.特征待核||c.款式特征?.length)return [];
+    const pics=(c.图片||[]).filter(p=>Math.min(p.宽,p.高)>=96&&p.SHA256&&
+      ['平铺图','模特上身多视角','设计细节图'].includes(p.图片类型));
+    return pics.some(p=>p.图片类型!=='设计细节图')?pics:[];
+  }
+  const eligible=c=>inputs(c).length>0;
+  const reviewable=c=>!!c.补标原因||eligible(c);
+  const basis=c=>JSON.stringify(inputs(c).map(p=>[p.SHA256,p.角度]));
+  const featurePending=(c,v)=>eligible(c)&&!c.特征复核&&!c.特征留空&&!v.empty&&!v.features.length&&(!v.review||!!v.review.draft);
+  const done=(c,v)=>!!v.role&&!featurePending(c,v);
+  function featureCounts(cards,edits=new Map()){
+    let pending=0,verified=0,corrected=0,only=0;
+    for(const c of cards){
+      const v=current(c,edits);
+      if(featurePending(c,v)){pending++;if(v.role)only++}
+      const review=v.review||c.特征复核;
+      if(review&&!review.draft){
+        verified++;
+        if(!unique(review.suggested,v.features))corrected++;
+      }
+    }
+    return {pending,only,verified,corrected};
+  }
+  const validFeatures=v=>Array.isArray(v)&&v.length<=features.length&&unique(v,features.filter(k=>v.includes(k)));
+  const validReview=(v,draft=false)=>!!v&&exact(v,draft?['model','suggested','draft']:['model','suggested'])&&
+    v.model==='clip-style/1'&&validFeatures(v.suggested)&&(!draft||validFeatures(v.draft));
+  const verdict=(r,f)=>!r?'':unique(r.suggested,f)?(f.length?'确认':'未选'):f.length?'修正':'取消';
+  function advance(item,key){
+    const {role,features:old}=item;
+    if(/^[1-4]$/.test(key)){
+      const field=features[Number(key)-1];
+      const toggle=xs=>features.filter(k=>k===field?!xs.includes(k):xs.includes(k));
+      if(item.empty)return {role,features:toggle(old)};
+      return item.review?.draft?{...item,review:{...item.review,draft:toggle(item.review.draft)}}:{...item,features:toggle(old)};
+    }
+    if(/^[789]$/.test(key))return {...item,role:roles[Number(key)-7]};
+    if(key==='clear')return {...item,role:''};
+    return item;
+  }
+  // 草稿和角色选择分开。只有明确确认的候选才进入 features。
+  function decide(card,item,suggestion,key){
+    if(!card.补标原因&&/^(7|8|9|clear)$/.test(key))return item;
+    if(key==='empty'&&item.role&&!item.features.length&&!item.review&&eligible(card))
+      return {...item,empty:true,basis:basis(card)};
+    let v=item;
+    if((key==='confirm'||/^[1-4]$/.test(key))&&suggestion&&eligible(card)&&!v.features.length&&!v.review&&
+        suggestion.model==='clip-style/1'&&validFeatures(suggestion.features)&&suggestion.used>0){
+      v={...item,review:{model:suggestion.model,suggested:suggestion.features,draft:suggestion.features},basis:basis(card)};
+    }
+    if(key==='confirm'){
+      if(!v.role||!v.review?.draft)return item;
+      const {draft,...review}=v.review;
+      return {...v,features:draft,review};
+    }
+    return advance(v,key);
+  }
+  function update(card,edits,v){
+    if(!reviewable(card)||!card.补标原因&&v.role!==card.款式角色)throw Error('已有明确角色的款式无需补标。');
+    if(!v.review&&!v.empty&&v.role===(card.款式角色||'')&&unique(v.features,card.款式特征))edits.delete(card.款号);
+    else edits.set(card.款号,v);
+  }
+  function project(c,edits){
+    const v=edits.get(c.款号);
+    if(!v||!reviewable(c))return c;
+    const verified=v.review&&!v.review.draft&&eligible(c)&&v.basis===basis(c);
+    const f=!v.review||verified?v.features:c.款式特征;
+    return {...c,...(c.补标原因?{款式角色:v.role||null,角色来源:v.role?'人工补标':'待补'}:{}),款式特征:f,
+      特征来源:unique(c.款式特征,f)?c.特征来源:'人工补标',...(verified?{特征复核:v.review}:{}),
+      ...(v.empty&&v.basis===basis(c)?{特征留空:true}:{})};
+  }
+  function counts(cards,edits){
+    let imported=0,marked=0,pending=0,conflicts=0,unknown=0;
+    for(const card of cards){
+      const c=edits?project(card,edits):card;
+      if(c.款式角色){
+        if(c.角色来源==='原表')imported++;else marked++;
+      }else{
+        pending++;
+        if(c.补标原因==='同款角色冲突')conflicts++;
+        if(c.补标原因==='原表角色无法识别')unknown++;
+      }
+    }
+    return {total:cards.length,imported,marked,pending,conflicts,unknown};
+  }
+  const widths=[23,40,16,15,15,25,32,45,32,16,18];
+  const matrix=cards=>[['款号','款式特征','款式角色','角色来源','特征来源','补标原因','原表角色候选','原表标签依据','AI预选特征','特征复核','识别版本'],...cards.map(c=>[
+    c.款号,c.款式特征.join('、'),c.款式角色||'',c.角色来源,c.特征来源,c.补标原因||'',(c.角色候选||[]).join('、'),(c.标签依据||[]).join('、'),
+    c.特征复核?.suggested.join('、')||'',c.特征留空?'留空':verdict(c.特征复核,c.款式特征),c.特征复核?.model||''
+  ])];
+  // 将进度绑定到可复核的普通区来源、款号、原表标签和图片，绝不按上一次的行序套用。
+  async function identify(result,sha,forTagsOnly=false){
+    if(!result.cards.length)return;
+    const spec=result.sources.filter(s=>s.zone==='common').map(s=>[s.part,s.sha256,s.table,s.sheet,s.header,s.map,s.fixed,s.photos]);
+    const list=result.cards.map(c=>[c.款号,c.款式角色,c.款式特征,c.补标原因,c.图片?.length?c.图片.map(p=>[p.角度,p.SHA256]):[]]);
+    result.tagProof=await sha(new TextEncoder().encode(JSON.stringify([format,result.scope,forTagsOnly?'standalone':result.day,spec,list])));
+  }
+  function file(batch,edits,cursor=''){
+    return {format,scope:batch.scope,day:batch.day,proof:batch.tagProof,cursor,
+      changes:[...edits].map(([style,v])=>({style,role:v.role,features:v.features,...(v.review?{review:v.review}:v.empty?{empty:true}:{})}))};
+  }
+  const exact=(v,keys)=>!!v&&Object.getPrototypeOf(v)===Object.prototype&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+  function read(batch,data,existing=new Map(),forTagsOnly=false){
+    if(!exact(data,['format','scope','day','proof','cursor','changes'])||data.format!==format||!batch.tagProof||
+      data.scope!==batch.scope||(!forTagsOnly&&data.day!==batch.day)||typeof data.day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(data.day)||data.proof!==batch.tagProof||!Array.isArray(data.changes)||data.changes.length>batch.cards.length)
+      throw Error('打标进度与本批资料、代号或日期不一致，请使用原批次的文件。');
+    const valid=new Map(batch.cards.filter(reviewable).map(c=>[c.款号,c])),seen=new Set(),merged=new Map(existing);
+    if(data.cursor!==''&&!valid.has(data.cursor))throw Error('打标进度中的停留款号无效。');
+    for(const item of data.changes){
+      if(!exact(item,item?.review?['style','role','features','review']:item?.empty===true?['style','role','features','empty']:['style','role','features'])||!valid.has(item.style)||seen.has(item.style)||
+        !(item.role===''||roles.includes(item.role))||!validFeatures(item.features))throw Error('打标文件含重复款号、未经确认的标签或已有角色的款式。');
+      const c=valid.get(item.style);
+      if(!c.补标原因&&item.role!==c.款式角色)throw Error('打标文件不能更改原表角色。');
+      if(item.empty&&(!eligible(c)||item.features.length))throw Error('留空记录与原表不符。');
+      if(item.review&&(!eligible(c)||!validReview(item.review,!!item.review.draft)||item.review.draft&&item.features.length))
+        throw Error('打标进度中的图片建议或复核状态无效。');
+      const prior=merged.get(item.style);
+      if(prior&&(prior.role!==item.role||!unique(prior.features,item.features)||prior.empty!==item.empty||JSON.stringify(prior.review)!==JSON.stringify(item.review)))
+        throw Error('已有打标与文件不一致，未覆盖本次选择。');
+      seen.add(item.style);update(c,merged,{role:item.role,features:item.features,...(item.review?{review:item.review,basis:basis(c)}:item.empty?{empty:true,basis:basis(c)}:{})});
+    }
+    return merged;
+  }
+  function apply(result,data){
+    if(!data)return result;
+    const edits=read(result,data);
+    return {...result,cards:result.cards.map(c=>project(c,edits))};
+  }
+  return {features,roles,label,columns,extract,collect,fill,base,current,advance,update,project,counts,matrix,identify,file,read,apply,
+    inputs,basis,eligible,reviewable,done,decide,featurePending,featureCounts,widths,validReview,verdict};
+}
+if(typeof module!=='undefined')module.exports={makeStyleTags};

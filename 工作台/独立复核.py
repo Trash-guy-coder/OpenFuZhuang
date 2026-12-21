@@ -1,0 +1,299 @@
+"""用 Python 标准库独立复核本工具生成的 ZIP。可选使用 Frictionless 5.21.0。"""
+from pathlib import Path
+import argparse
+import csv
+import hashlib
+import io
+import json
+import re
+import tempfile
+import zipfile
+from collections import Counter
+
+VIEWS_V1 = ['平铺正面', '平铺反面', '模特上身正面', '模特上身反面']
+VIEWS_V2 = ['正面平铺图', '背面平铺图', '设计细节图', '模特上身正面', '模特上身背面']
+VIEWS_V3 = VIEWS_V2 + ['正反面平铺合图', '模特上身侧面', '模特上身多视角', '平铺图']
+GROUPS = ['平铺图', '模特上身多视角', '设计细节图']
+ORDER_V3 = [VIEWS_V3[i] for i in (5, 0, 1, 8, 7, 3, 6, 4, 2)]
+
+
+def validate_groups(images, version):
+    """同款合图占一张，允许重复的上身和细节图使用同类连续序号。"""
+    count = Counter()
+    flat = set()
+    angles = [im['角度'] for im in images]
+    if version in ('0.7.2', '0.7.3', '0.7.4', '0.7.5'):
+        require(len(angles) <= 6, '同款最多六张')
+        require(angles.count('设计细节图') <= 2, '同款设计细节图最多两张')
+    elif version == '0.7.1':
+        details = angles.count('设计细节图')
+        pair = all(v in angles for v in VIEWS_V3[:2])
+        full = len(angles) == 6 and pair and details == 2 and sum(v.startswith('模特') for v in angles) == 2
+        require(details <= 2 and (len(angles) <= 5 or full), '同款细节超过两张或总张数组合不正确')
+    else:
+        require(len(angles) <= 5, '原版本每款最多五张')
+    require(set(angles).issubset(ORDER_V3) and
+            angles == sorted(angles, key=ORDER_V3.index), '同款图片数、类型或顺序不正确')
+    for im in images:
+        view = im['角度']
+        group = GROUPS[2] if view == '设计细节图' else GROUPS[1] if view.startswith('模特') else GROUPS[0]
+        if group == GROUPS[0]:
+            require(view not in flat, '同一平铺位置重复')
+            flat.add(view)
+        count[group] += 1
+        require(im.get('图片类型') == group and type(im.get('序号')) is int and im['序号'] == count[group],
+                '图片类别与角度不符或同类序号不连续')
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def read_zip(path):
+    with zipfile.ZipFile(path) as z:
+        items = z.infolist()
+        require(len(items) == len(set(z.namelist())) <= 64, '文件个数异常或条目重名')
+        require(sum(x.file_size for x in items) < 512 * 1024 * 1024, '展开后过大，请分批')
+        require(all(not x.is_dir() and not x.flag_bits & 1 for x in items), '不接收目录或加密条目')
+        return {x.filename: z.read(x) for x in items}
+
+
+def lines(b):
+    return [json.loads(row) for row in b.decode('utf-8').split('\n') if row]
+
+
+def originals_audit(images, paths, meta):
+    """大包按 1 MiB 流式检查字节，永不展开到磁盘。"""
+    expected = {x['路径']: x for x in images}
+    seen, seen_volumes = set(), set()
+    for path in paths:
+        with zipfile.ZipFile(path) as z:
+            names = set(z.namelist())
+            require(len(names) == len(z.namelist()) <= 40001, '原图包成员重复或数量异常')
+            manifest = '款式图片索引.json'
+            require(manifest in names and z.getinfo(manifest).file_size <= 64 * 1024**2, '原图索引缺失或异常')
+            index = json.loads(z.read(manifest))
+            volume = index['卷']
+            fmt = 'galaxy-style-photos/' + {'0.7.5': '3', '0.7.4': '3', '0.7.3': '3', '0.7.2': '3', '0.7.1': '3', '0.7.0': '3', '0.6.0': '2'}.get(meta['version'], '1')
+            if fmt.endswith('/3'):
+                require(index.get('图片类型') == GROUPS and index.get('角度代码') == VIEWS_V3, '图片分类或角度代码不符')
+            if fmt.endswith('/2'):
+                require(index.get('图片类型') == VIEWS_V2, '旧版图片类型不符')
+            require(index['格式'] == fmt and index['批次'] == meta['scope']
+                    and index['截止日'] == meta['day'] and volume not in seen_volumes, '图片包版本、批次、日期或卷号不符')
+            seen_volumes.add(volume)
+            ids = {r['路径'] for r in index['原图']}
+            require(len(ids) == len(index['原图']) == len(names) - 1 and names == ids | {manifest}, '原图与本卷清单不符')
+            require(index['分卷数'] == len(meta['photos']['volumes']), '分卷总数不符')
+            for item in index['原图']:
+                key = item['路径']
+                require(key not in seen and expected.get(key) == item, '原图包与业务索引不一致或跨卷重复')
+                require(volume == '合并' or item['卷'] == volume, '分卷归属异常')
+                seen.add(key)
+                require(z.getinfo(key).file_size == item['字节'] <= 32 * 1024**2, '原图大小不符')
+                h = hashlib.sha256()
+                with z.open(key) as source:
+                    for chunk in iter(lambda: source.read(1024**2), b''):
+                        h.update(chunk)
+                require(h.hexdigest() == item['SHA256'], '原图字节不一致')
+    require(seen == set(expected), '缺少图片或分卷')
+
+
+def check_tags(cards, files, meta, trace):
+    require(bool(cards) == ('styleTags' in meta) == ('款式打标.csv' in files), '款式打标清单缺失或多余')
+    if not cards:
+        return
+    kinds = ['基础款', '图案款', '质感款', '结构款']
+    roles = ['引流款', '动销款', '利润款']
+    ids = {x['证据'] for x in trace if x['状态'] in ('可用', '已折叠')}
+    require(len({c['款号'] for c in cards}) == len(cards), '同款重复打标')
+    summary = dict(total=len(cards), imported=0, marked=0, pending=0, conflicts=0, unknown=0)
+    with io.StringIO(files['款式打标.csv'].decode('utf-8-sig'), newline='') as content:
+        reader = csv.reader(content)
+        current = meta['version'] == '0.7.5'
+        extra = ['AI预选特征','特征复核','识别版本'] if current else []
+        require(next(reader) == ['款号','款式特征','款式角色','角色来源','特征来源','补标原因','原表角色候选','原表标签依据'] + extra, '款式打标列不符')
+        for card in cards:
+            role, features, source = card['款式角色'], card['款式特征'], card['角色来源']
+            reason, candidates, refs = card.get('补标原因',''), card.get('角色候选',[]), card.get('标签依据',[])
+            require(features == [k for k in kinds if k in features] and candidates == [k for k in roles if k in candidates], '标签超出约定或重复')
+            require((role is None and source == '待补') or (role in roles and source in ('原表','人工补标')), '款式角色不是单选或来源异常')
+            require(card['特征来源'] in ('','原表','人工补标') and all(k in ids for k in refs), '特征来源或标签证据异常')
+            require(bool(reason) == (source != '原表'), '补标原因不一致')
+            summary[{'原表':'imported','人工补标':'marked','待补':'pending'}[source]] += 1
+            summary['conflicts'] += role is None and reason == '同款角色冲突'
+            summary['unknown'] += role is None and reason == '原表角色无法识别'
+            reviewed = card.get('特征复核')
+            suffix = ['', '', ''] if current else []
+            if '特征留空' in card:
+                require(current and card['特征留空'] is True and reviewed is None and not features and not card['特征来源'], '留空记录异常')
+                suffix = ['', '留空', '']
+            if reviewed is not None:
+                require(current and set(reviewed) == {'model','suggested'} and reviewed['model'] == 'clip-style/1', '复核信息异常或混入未确认草稿')
+                prior = reviewed['suggested']
+                require(type(prior) is list and prior == [k for k in kinds if k in prior], '建议标签异常')
+                require(card['特征来源'] != '原表' and card.get('图片状态') == '已配图' and not card.get('特征待核')
+                        and any(p['图片类型'] in ('平铺图','模特上身多视角') and min(p['宽'],p['高']) >= 96 for p in card.get('图片',[])), '复核缺少整款图或错误覆盖了原值')
+                result = ('确认' if features else '未选') if prior == features else ('修正' if features else '取消')
+                suffix = ['、'.join(prior),result,reviewed['model']]
+            require(next(reader, None) == [card['款号'],'、'.join(features),role or '',source,card['特征来源'],reason,'、'.join(candidates),'、'.join(refs)] + suffix, '款式打标与证据不一致')
+        require(next(reader, None) is None and meta['styleTags'] == summary, '款式打标数量不一致')
+
+
+def audit(path, check_framework=False, originals=None):
+    files = read_zip(path)
+    meta = json.loads(files.pop('批次.json'))
+    require(meta['version'] in ('0.4.0', '0.5.0', '0.6.0', '0.7.0', '0.7.1', '0.7.2', '0.7.3', '0.7.4', '0.7.5'), '版本不匹配')
+    require(set(files) == set(meta['sha256']), '文件清单不一致')
+    for name, content in files.items():
+        require(hashlib.sha256(content).hexdigest() == meta['sha256'][name], '文件摘要不一致')
+    restricted = {'M03': 'finance', 'L03': 'ads', 'qianchuan-L03': 'ads',
+                  'A02': 'ads', 'A03': 'ads', 'X01': 'staff'}
+    zone = meta['zone']
+    require(all(restricted.get(x['table'], 'common') == zone for x in meta['sources']), '分区不一致')
+    stats = meta['stats']
+    require(stats['read'] == sum(stats[c] for c in ['hold', 'dupe', 'ok', 'skip']), '总数不平')
+    trace = lines(files['逐行核对.jsonl'])
+    counts = Counter(x['状态'] for x in trace)
+    for key, status in [('hold', '待核'), ('dupe', '已折叠'), ('ok', '可用'), ('skip', '人工排除')]:
+        require(stats[key] == counts[status], '去向统计不平')
+    require(len(trace) == len({x['证据'] for x in trace}) == stats['read'], '证据重复或丢失')
+    records = lines(files['标准记录.jsonl'])
+    usable = {x['证据'] for x in trace if x['状态'] == '可用'}
+    require(len(records) == len(usable) and usable == {x['证据'] for x in records}, '可用资料和逐行去向不一致')
+    require(all(x['保留行'] in usable for x in trace if x['状态'] == '已折叠'), '重复行没有有效主记录')
+    require(all('修正' not in x or not x['修正'] for x in trace if x['状态'] != '可用'), '未通过的记录不应带出修改内容')
+    if zone == 'common':
+        cards = lines(files['款式证据.jsonl'])
+        if meta['version'] in ('0.7.4', '0.7.5'):
+            check_tags(cards, files, meta, trace)
+        if meta['version'] in ('0.6.0', '0.7.0', '0.7.1', '0.7.2', '0.7.3', '0.7.4', '0.7.5'):
+            bounds=json.loads(files['配款统计.json'])
+            require(bounds==meta.get('binding'), '批次与配款统计不符')
+            bound={r['证据']:r['配款']['款号'] for r in records if r.get('配款')}
+            loose={r['证据'] for r in records if r.get('未配原因')}
+            anchors=[r for r in records if r['表'] in ('B02','D05')]
+            require(not set(bound).intersection(loose), '同时显示配款和未配')
+            require(len(anchors)==bounds['masters'] and len(loose)==bounds['unbound'] and len(bound)==bounds['bound'], '逐条配款统计不符')
+            require(bounds['eligible']==len(bound)+len(loose) and len(records)==bounds['eligible']+len(anchors)+bounds['other'], '绑定率分母有误')
+            require(abs(bounds['rate']-100*len(bound)/bounds['eligible'])<=0.0500001 if bounds['eligible'] else bounds['rate'] is None, '配款比例不符')
+            refs=[(x,c['款号']) for c in cards for ids in c['关联'].values() for x in ids]
+            refs.extend((e['证据'],c['款号'])for c in cards for e in c['评审'])
+            require(Counter(refs)==Counter(bound.items()), '已配行必须且只能回指一个款式')
+            pending=list(csv.DictReader(io.StringIO(files['未配款清单.csv'].decode('utf-8-sig'))))
+            require(Counter(x['证据']for x in pending)==Counter(loose), '未配款清单不一致')
+        evidence = [r['证据'] for c in cards for r in c['评审']]
+        evidence.extend(x['证据'] for x in lines(files['未配款评审.jsonl']))
+        require(Counter(evidence) == Counter(r['证据'] for r in records if r['表'] == 'D01'), '评审次数不平')
+        require(all(e in usable for c in cards for refs in c['关联'].values() for e in refs), '款式引用待核行')
+    else:
+        require('款式打标.csv' not in files and 'styleTags' not in meta, '受限包不应包含款式打标')
+        require(not {'款式证据.jsonl', '未配款评审.jsonl', '评审回顾.json','配款统计.json','未配款清单.csv'}.intersection(files) and 'binding' not in meta, '受限包混入其他资料')
+    photo_keys = {'款式图片.csv', '款式图片.jsonl', '图片待核.csv', '款式图片.schema.json'}
+    if 'photos' in meta:
+        require(zone == 'common' and photo_keys.issubset(files), '图片索引分区异常或缺件')
+        images = lines(files['款式图片.jsonl'])
+        schema = json.loads(files['款式图片.schema.json'])
+        views = {'0.7.5': VIEWS_V3, '0.7.4': VIEWS_V3, '0.7.3': VIEWS_V3, '0.7.2': VIEWS_V3, '0.7.1': VIEWS_V3, '0.7.0': VIEWS_V3, '0.6.0': VIEWS_V2}.get(meta['version'], VIEWS_V1)
+        require(schema['properties']['角度']['enum']==views, '图片类型与当前版本不符')
+        if views == VIEWS_V3:
+            require(schema['properties']['图片类型']['enum'] == GROUPS, '三类图片标准与本机不符')
+        require(all(set(x) == set(schema['required']) for x in images), '图片字段与结构不一致')
+        if check_framework:
+            from jsonschema import Draft202012Validator
+            # 只用本项目随附的已知结构，禁止按外来包内的引用查找网络资源。
+            schema_name = {'0.7.5': '款式图片.schema.json', '0.7.4': '款式图片.schema.json', '0.7.3': '款式图片.schema.json', '0.7.2': '款式图片.schema.json', '0.7.1': '款式图片.v0.7.1.schema.json', '0.7.0': '款式图片.v3.schema.json'}.get(meta['version'], '款式图片.v2.schema.json')
+            local = json.loads(Path(__file__).with_name(schema_name).read_text(encoding='utf8'))
+            if meta['version']=='0.5.0':
+                if '人工指定' in local['properties']['来源']['enum']:
+                    local['properties']['来源']['enum'].remove('人工指定')
+                local['title']='灵策 Galaxy · D05 款式图片索引 v1'
+                local['description']='款式图片.jsonl 每行一张已确定角度的本地图片。图片有无、待核和使用授权须另核。'
+                local['properties']['角度']={'enum':VIEWS_V1,'description':'同款每个角度至多保留一张。'}
+                local['properties']['路径']['pattern']=r'^photos/[0-9]{6}-[1-4]\.(jpg|png|webp)$'
+            require(schema == local, '原图字段标准与本机不符')
+            validator = Draft202012Validator(local)
+            for item in images:
+                validator.validate(item)
+        stats_p = meta['photos']
+        selected=[c for c in cards if '图片' in c]
+        require(len(selected) == stats_p['styles'] == sum(stats_p[k] for k in ['ready', 'review', 'missing']), '配图款数不平')
+        require(len(images) == stats_p['photos'] == len({r['路径'] for r in images}), '路径重复或图片总数不符')
+        require(len(images) == len({r['SHA256'] for r in images}), '同一图片重复充当多个位置')
+        require(sum(r['字节'] for r in images) == stats_p['bytes'], '原图总量不符')
+        flattened=[img for c in selected for img in c['图片']]
+        require(len(flattened)==len(images) and {x['路径']:x for x in flattened}=={x['路径']:x for x in images}, '图片索引与款式不符')
+        require({c['款号'] for c in selected if not c.get('来自款式库')} == {r['记录']['款号'] for r in records if r['表'] in ('B02','D05')}, '款号与可用表不符')
+        for c in selected:
+            angles = [im['角度'] for im in c['图片']]
+            if views == VIEWS_V3:
+                validate_groups(c['图片'], meta['version'])
+            else:
+                require(set(angles).issubset(views) and len(angles) == len(set(angles)) <= len(views)
+                        and angles==sorted(angles,key=views.index), '图片类型或顺序不正确')
+            require(all(im['款号'] == c['款号'] for im in c['图片']), '图片与款号不符')
+            require(bool(angles) if c['图片状态'] == '已配图' else (not angles if c['图片状态'] == '缺图' else True), '配图状态不符')
+        require(all(re.fullmatch(r'photos/\d{6}-'+str(1+views.index(im['角度']))+r'\.(?:jpg|png|webp)', im['路径'])
+                    and re.fullmatch('[a-f0-9]{64}', im['SHA256']) for im in images), '路径或摘要格式异常')
+        if originals:
+            originals_audit(images, originals, meta)
+    else:
+        require(not photo_keys.intersection(files) and not originals, '意外出现图片资料')
+    expected = {name for name in files if name.startswith('tables/')}
+    require(expected == {v['文件'] for v in meta['tables'].values()}, '标准表清单不一致')
+    require(set(meta['tables']) == {r['表'] for r in records}, '记录表种不一致')
+    require(all(re.fullmatch(r'tables/[a-z0-9-]+\.csv', n) for n in expected), '标准表路径不正确')
+    if records:
+        desc = json.loads(files['datapackage.json'])
+        require(desc.get('profile') == 'tabular-data-package', '数据包类型不正确')
+        require({t['path'] for t in desc['resources']} == expected, '资源与文件不一致')
+        safe_resources = []
+        for item in desc['resources']:
+            name = item['path']
+            require(item.get('profile') == 'tabular-data-resource', '资源类型不正确')
+            fields = item['schema']['fields']
+            names = [f['name'] for f in fields]
+            require(len(names) == len(set(names)) and all(isinstance(k, str) for k in names), '列名重复')
+            table = next(k for k, v in meta['tables'].items() if v['文件'] == name)
+            reader = csv.reader(io.StringIO(files[name].decode('utf-8-sig'), newline=''))
+            require(next(reader) == names, '列名不匹配')
+            expected_rows = [r for r in records if r['表'] == table]
+            require(len(expected_rows) == meta['tables'][table]['条数'], '表内条数不平')
+            for row, ref in zip(reader, expected_rows, strict=True):
+                require(row == [ref['记录'][k] or '' for k in names], 'CSV 与 JSONL 字段值不一致')
+            # 仅投影工作台定义的简单字段，避免未知的元数据引用被外部程序解析。
+            schema = {'fields': [{'name': f['name'], 'type': 'string',
+                                  'constraints': {'required': f.get('constraints', {}).get('required') is True}}
+                                 for f in fields], 'missingValues': ['']}
+            if 'primaryKey' in item['schema']:
+                key = item['schema']['primaryKey']
+                require(isinstance(key, list) and set(key).issubset(names), '主键未声明')
+                schema['primaryKey'] = key
+            safe_resources.append({'name': Path(name).stem, 'path': name, 'format': 'csv',
+                                   'profile': 'tabular-data-resource', 'encoding': 'utf-8', 'schema': schema})
+        if check_framework:
+            from frictionless import Package
+            with tempfile.TemporaryDirectory(prefix='galaxy-verify-') as folder:
+                root = Path(folder)
+                (root / 'tables').mkdir()
+                for name in expected:
+                    (root / name).write_bytes(files[name])
+                package = {'name': 'galaxy-check', 'profile': 'tabular-data-package', 'resources': safe_resources}
+                descriptor = root / 'datapackage.json'
+                descriptor.write_text(json.dumps(package, ensure_ascii=False), encoding='utf-8')
+                result = Package(str(descriptor)).validate()
+                require(result.valid and len(result.tasks) == len(expected), 'Frictionless 校验失败')
+    return f"通过  {zone}  读取 {len(trace)}  可用 {len(records)}  表数 {len(expected)}" + (f'  已逐张复核 {len(images)} 张原图' if originals else '')
+
+
+if __name__ == '__main__':
+    cli = argparse.ArgumentParser(description='仅用于企业本机可信的 Galaxy 交付包。摘要仅供比对，不能验证签发者身份。')
+    cli.add_argument('files', nargs='+', type=Path)
+    cli.add_argument('--frictionless', action='store_true', help='使用另装的 frictionless==5.21.0 交叉校验')
+    cli.add_argument('--原图', '--originals', dest='originals', type=Path, action='append', help='核对合并原图包或所有分卷。每卷使用一个 --原图')
+    args = cli.parse_args()
+    if args.originals and len(args.files) != 1:
+        cli.error('核对原图时只指定一个业务资料包。')
+    for source in args.files:
+        print(audit(source, args.frictionless, args.originals))

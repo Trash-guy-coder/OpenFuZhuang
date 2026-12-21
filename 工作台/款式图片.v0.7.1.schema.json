@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "灵策 Galaxy · D05 款式图片索引 v3",
+  "description": "一张原图一条记录，正反合图计一张。同款通常最多 5 张。正背分图、上身 2 张和细节 2 张可同时交 6 张。细节至多 2 张，上身不限定方向。按款号、图片类型、序号定位本次交付，跨批按原图摘要核对。",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "款号": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1200,
+      "description": "原始文本款号。在同一企业、品牌、编号体系和批次内使用。"
+    },
+    "图片类型": {
+      "enum": ["平铺图", "模特上身多视角", "设计细节图"]
+    },
+    "序号": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5,
+      "description": "本批、同款、同类的排列顺序，从 1 起，不限定方向。"
+    },
+    "角度": {
+      "enum": [
+        "正面平铺图",
+        "背面平铺图",
+        "设计细节图",
+        "模特上身正面",
+        "模特上身背面",
+        "正反面平铺合图",
+        "模特上身侧面",
+        "模特上身多视角",
+        "平铺图"
+      ],
+      "description": "保留原表或人工指定的方向及合图信息。未指定方向时沿用图片类型，不从编号推断。"
+    },
+    "路径": {
+      "type": "string",
+      "pattern": "^photos/[0-9]{6}-[1-9]\\.(jpg|png|webp)$",
+      "description": "原图 ZIP 内相对路径。仅在本批次有效。"
+    },
+    "卷": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "独立分卷编号。合并保存时仍保留原分卷编号。"
+    },
+    "SHA256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "原始文件字节的 SHA256 小写十六进制摘要。"
+    },
+    "字节": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 33554432
+    },
+    "宽": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 16384,
+      "description": "文件中编码的像素宽度，未按 EXIF 旋转。"
+    },
+    "高": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 16384,
+      "description": "文件中编码的像素高度，未按 EXIF 旋转。"
+    },
+    "来源": {
+      "enum": [
+        "浮动图",
+        "WPS 单元格图",
+        "Excel 单元格图",
+        "图片命名",
+        "表内文件名",
+        "整批指定类型",
+        "人工指定"
+      ]
+    },
+    "位置": {
+      "type": "string",
+      "minLength": 1,
+      "description": "第一处原表证据编号和列，或独立图片在本批的编号。"
+    },
+    "同图次数": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "本批同款同角度重复引用同一原图的次数，含首次。"
+    },
+    "人工选图": {
+      "type": "boolean",
+      "description": "有多个候选时，经用户确认取舍。该字段不能证明版权、肖像授权或图片内容正确。"
+    }
+  },
+  "required": [
+    "款号",
+    "图片类型",
+    "序号",
+    "角度",
+    "路径",
+    "卷",
+    "SHA256",
+    "字节",
+    "宽",
+    "高",
+    "来源",
+    "位置",
+    "同图次数",
+    "人工选图"
+  ]
+}
