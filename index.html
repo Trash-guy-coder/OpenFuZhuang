@@ -179,7 +179,7 @@ footer{border-top:1px solid var(--line);padding-top:18px;margin:32px 0;gap:12px;
 .gxNotice span{margin:0 12px}
 .gxHeader{background:white;border-bottom:1px solid #161616}
 .gxMast{width:min(1920px,calc(100% - 2 * var(--gutter)));margin:auto;min-height:68px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px}
-.gxMark{text-align:center;font:1000 clamp(32px,2.5vw,44px)/1 "Arial Black",Arial,sans-serif;letter-spacing:-.056em;padding-right:.056em;color:#090909;transform:scaleX(1.07)}
+.gxMark{text-align:center;font:1000 clamp(23px,2.1vw,36px)/1.1 "Arial Black",Arial,sans-serif;letter-spacing:-.067em;padding-right:.067em;color:#090909}
 .gxPages,.gxActions{display:flex;align-items:center;gap:clamp(16px,1.85vw,32px);flex-wrap:nowrap;white-space:nowrap;margin:0;padding:0}
 .gxActions{justify-content:flex-end}
 .gxMast b,.gxMast a,.gxMast button{display:inline-flex;align-items:center;justify-content:center;gap:5px;color:#171717;font:500 14px/1.4 Arial,"Microsoft YaHei UI","PingFang SC",sans-serif;min-height:40px;min-width:0;padding:0;margin:0;background:none;border:0;text-decoration:none;letter-spacing:normal}
@@ -197,14 +197,14 @@ footer{border-top:1px solid var(--line);padding-top:18px;margin:32px 0;gap:12px;
   :root{--gutter:15px}
   .gxNotice{font-size:11px;line-height:28px;letter-spacing:.5px}
   .gxMast{grid-template-columns:auto minmax(0,1fr);gap:0 10px;grid-template-rows:54px 41px}
-  .gxMark{grid-area:1 / 1 / 2 / 2;font-size:26px;justify-self:start;transform-origin:left}
+  .gxMark{grid-area:1 / 1 / 2 / 2;font-size:clamp(19px,5.6vw,26px);justify-self:start}
   .gxPages{grid-area:1 / 2 / 2 / 3;justify-content:flex-end}
   .gxActions{grid-area:2 / 1 / 3 / -1;border-top:1px solid var(--paper-line);justify-content:space-between}
   .gxMast a span{display:none}
 }
 @media(max-width:355px){
   :root{--gutter:11px}
-  .gxMark{font-size:22px}
+  .gxMark{font-size:17px}
   .gxActions,.gxPages{gap:8px}
   .gxMast b,.gxMast a,.gxMast button{font-size:12px}
 }
@@ -214,7 +214,7 @@ footer{border-top:1px solid var(--line);padding-top:18px;margin:32px 0;gap:12px;
 <div class="gxNotice">资料仅在本机处理<span aria-hidden="true">·</span>无需上传或登录</div>
 <header class="gxHeader"><div class="gxMast">
   <nav class="gxPages" aria-label="工作区"><a href="./工作台.html" >清洗工作台</a><b aria-current="page">部门清单</b></nav>
-  <div class="gxMark" aria-label="灵策 Galaxy">GALAXY</div>
+  <div class="gxMark" aria-label="OpenFuZhuang · 灵策 Galaxy">OpenFuZhuang</div>
   <div class="gxActions"><a href="./数据准备/服装企业取数清单.xlsx" download>下载总清单 ↓</a><a href="./数据准备/使用说明.md">使用说明</a></div>
 </div></header>
 <nav class="deptTabs" aria-label="数据准备">

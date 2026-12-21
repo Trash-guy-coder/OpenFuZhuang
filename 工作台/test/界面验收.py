@@ -77,6 +77,7 @@ def audit(play, args):
         unique('libCreate','libImport')
         layout('login')
         click('close')
+        find('#inspectFirst').check()
         click('caseTry')
         find('#tableKind').wait_for()
         unique('check','clear','resources')

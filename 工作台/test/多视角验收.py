@@ -79,6 +79,7 @@ def exercise(play, args, tmp):
     def home():
         page.goto(args.app.resolve().as_uri())
         L('#dropzone').wait_for()
+        L('#inspectFirst').check()
         decoded('.plate img', 5)
 
     def verify_check():

@@ -79,16 +79,32 @@ const picsScript='const GALAXY_CASE='+JSON.stringify({local:localCase,plates})+'
 const studioScript=(await get('library-ui.js'))+'\n'+(await get('matching-ui.js'));
 const tagScript=await uiSources();
 const adapter=await get('tag-adapter.js');
+const quick=await get('quick-start.js');
 const app='const GALAXY_PICS='+JSON.stringify(pics)+';\n'+"const GALAXY_NOTICES="+JSON.stringify([await get('../LICENSE'),...notices]).replace(/</g,'\\u003c')+';\n'+(await get('app.js')).replace('/*PHOTOS*/',()=>picsScript).replace('/*STUDIO*/',()=>studioScript).replace('/*TAGGER*/',()=>tagScript+'\n;\n'+adapter);
 new vm.Script(worker,{filename:'worker.js'});
 new vm.Script(app,{filename:'app.js'});
 if(/<\/script/i.test(app))throw Error('内联脚本结束标记无效');
-const styles=[await get('theme.css'),await get('studio.css'),await get('collection.css'),await get('../数据准备/共用导航.css'),await get('tagger.css')].join('\n');
+const styles=[await get('theme.css'),await get('studio.css'),await get('collection.css'),await get('../数据准备/共用导航.css'),await get('tagger.css'),await get('quick-start.css')].join('\n');
 const html=(await get('页面.html')).replace('/*THEME*/',()=>styles).replace('<!--MASTHEAD-->',()=>masthead('studio'))
-  .replace('__WORKER__',()=>Buffer.from(worker).toString('base64')).replace('/*APP*/',()=>app)
+  .replace('__WORKER__',()=>Buffer.from(worker).toString('base64')).replace('/*APP*/',()=>quick+'\n'+app)
   .replace('<!--WEIGHTS-->',()=>weights.join('\n'))+'\n';
 await writeFile(url('../工作台.html'),html);
 console.log('工作台.html',Buffer.byteLength(html),'bytes',localCase?'本机品牌案例':'公开自绘案例');
+// 单文件入口内置八份部门表及总表，不依赖旁边的 index.html，也不读取网络文件。
+if(process.argv.includes('--standalone')){
+  if(localCase)throw Error('单文件发布只使用公开自绘案例。');
+  const sheets=['设计开发','生产采购','商品运营','客服售后','直播投放','仓储物流','财务','人事行政'];
+  const forms=await Promise.all([...sheets,'全部部门'].map(async (dept,i)=>{
+    const name=i===8?'服装企业取数清单.xlsx':'0'+(i+1)+'_'+dept+'导出清单.xlsx';
+    const bytes=await readFile(url('../数据准备/'+(i===8?'':'部门清单/')+name));
+    return {dept,name,data:bytes.toString('base64')};
+  }));
+  const page=html.replace(masthead('studio'),()=>masthead('standalone'))
+    .replace('<script>'+quick,()=>'<script>const GALAXY_FORMS='+JSON.stringify(forms)+';\n'+quick);
+  if(page.includes('href="./index.html"')||!page.includes('const GALAXY_FORMS=')||!page.includes('data-do="departmentSheets"'))throw Error('单文件部门入口构建失败');
+  await writeFile(url('../OpenFuZhuang.html'),page);
+  console.log('OpenFuZhuang.html',Buffer.byteLength(page),'bytes');
+}
 const tagDemo=[{name:'示例款图.xlsx',data:pics['合图与多视角案例']}];
 for(const name of ['商品色码.xlsx','原图.zip']){
   tagDemo.push({name,data:(await readFile(url('示例/分开交图示例/'+name))).toString('base64')});

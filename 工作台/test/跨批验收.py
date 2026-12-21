@@ -54,6 +54,7 @@ def watch(tab):
     page.set_default_timeout(8500)
     page.goto(args.app.resolve().as_uri(),timeout=30000)
     L('.intro').wait_for()
+    L('#inspectFirst').check()
 def wait():
     L('#view[aria-busy="false"]').wait_for(timeout=240000 if args.capacity else 40000)
 def click(action,css='',expected_error=False):

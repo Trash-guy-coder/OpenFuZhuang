@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="246" height="52" viewBox="0 0 246 52" role="img" aria-labelledby="title">
+  <title id="title">下载单文件工作台</title>
+  <rect x=".5" y=".5" width="245" height="51" rx="3" fill="#111" stroke="#777"/>
+  <g transform="translate(26 14)" fill="none" stroke="white" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8">
+    <path d="M12 2v13m-5-5 5 5 5-5M4 16v5h16v-5"/>
+  </g>
+  <text x="63" y="32" font-family="system-ui,'Microsoft YaHei','PingFang SC',sans-serif" font-size="18" font-weight="600" letter-spacing="1" fill="white">下载单文件工作台</text>
+</svg>

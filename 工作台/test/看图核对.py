@@ -34,6 +34,7 @@ def run(pw, tmp):
     def start():
         page.goto(args.app.resolve().as_uri())
         loc('#dropzone').wait_for()
+        loc('#inspectFirst').check()
 
     def loaded(selector, n):
         page.wait_for_function("""([s,n])=>{const a=[...document.querySelectorAll(s)]

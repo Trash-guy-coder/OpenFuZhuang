@@ -25,6 +25,7 @@ with sync_playwright() as p:
     def go():
         page.goto((root/'工作台.html').as_uri(),wait_until='domcontentloaded',timeout=60000)
         L('.intro').wait_for()
+        L('#inspectFirst').check()
     def shot(name):
         page.screenshot(path=D/(name+'.png'),full_page=True)
     def wait():

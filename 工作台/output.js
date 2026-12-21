@@ -1,7 +1,7 @@
 'use strict';
 function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkbook,notify}){
   const {assert,own,catalog,zoneNames,unsafeValue}=cat;
-  const version='0.7.5';
+  const version='0.8.0';
   const utf=s=>new TextEncoder().encode(s);
   const json=x=>JSON.stringify(x,null,2)+'\n';
   const lines=rows=>rows.length?rows.map(x=>JSON.stringify(x)).join('\n')+'\n':'';
@@ -37,10 +37,12 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
       [errors,...issues.map(x=>errors.map(k=>x[k]))]
     ];
   }
-  function receipt(result,zone,stats){
+  function receipt(result,zone,stats,tables){
     const tags=zone==='common'&&result.cards.length?cat.tags.counts(result.cards):null;
     return [
-      ['灵策 Galaxy',zoneNames[zone]+' · 仅限授权内部复核'],
+      ['OpenFuZhuang · Galaxy',zoneNames[zone]+' · 仅限授权内部复核'],
+      ['先看哪里',stats.hold?'先到「逐行核对」按状态筛选待核，再回原表查证。':'先看下方的明细表。需要找原表行号时，打开「逐行核对」。'],
+      ...Array.from(tables,([id,list])=>['明细表 '+id,catalog[id].title+'　·　'+list.length+' 条可用记录']),
       ['批次代号',result.scope],['截止日',result.day],['时区',db.timezone],
       ['读取',stats.read],['可用',stats.ok],['待核',stats.hold],['已折叠',stats.dupe],['人工排除',stats.skip],
       ['可用含提示',stats.notes],['核对方式','读取 = 可用 + 待核 + 已折叠 + 人工排除'],
@@ -75,7 +77,7 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
   function excel(result,zone,pack){
     const {rows,stats,tables,profiles}=pack||shape(result,zone);
     const {sheet,finish}=createReviewWorkbook(fflate,notify);
-    sheet('使用说明',receipt(result,zone,stats),[22,98]);
+    sheet('使用说明',receipt(result,zone,stats,tables),[24,98]);
     sheet('逐行核对',[['证据','表','状态','核对事项','提示','处理','人工依据','人工修改字段','保留行','冲突组'],
       ...rows.map(r=>[r.id,r.table,label[r.status],r.errors.join(' / '),r.notes.join(' / '),r.steps.join(' / '),r.action||'',r.manual?.join('、')||'',r.duplicateOf||'',r.group||''])],[21,18,14,48,45,38]);
     sheet('字段质量',[['位置','资料','字段','要求','参与统计','未参与','提供','空白','不同值','可用中有值'],
@@ -109,7 +111,7 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
     const files=Object.create(null),resources=[];
     const incomplete=zone==='common'&&result.binding?.unbound;
     const state=(stats.hold?'部分交付，待核行未进入可用数据':stats.ok?'待业务抽查':zone==='common'&&result.photos?'本批只补图片，原款号来自已打开的款式库':'无可用记录')+(incomplete?'，另有 '+incomplete+' 条业务记录尚未绑定款号':'');
-    files['阅读说明.txt']=utf('\uFEFF'+receipt(result,zone,stats).map(x=>x.join('  ')).join('\r\n')+'\r\n'+state+
+    files['阅读说明.txt']=utf('\uFEFF'+receipt(result,zone,stats,tables).map(x=>x.join('  ')).join('\r\n')+'\r\n'+state+
       '\r\n先读 Excel 核对说明。标准表请用导入功能按文本打开，双击 CSV 可能丢失前导零。JSONL 中每一行是一条记录。文件哈希用于核对版本，不能证明数据真实。\r\n');
     files['核对与标准表.xlsx']=excel(result,zone,pack);
     files['逐行核对.jsonl']=utf(lines(rows.map(trace)));

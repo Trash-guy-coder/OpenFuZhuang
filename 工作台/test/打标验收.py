@@ -127,6 +127,7 @@ def exercise(browser, root):
     def load_app(*files):
         p.goto(args.app.resolve().as_uri())
         L('#dropzone').wait_for()
+        L('#inspectFirst').check()
         L('#files').set_input_files([str(f) for f in files])
         L('#tableKind').wait_for()
         action('check')

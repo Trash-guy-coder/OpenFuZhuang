@@ -28,6 +28,8 @@ const today=()=>new Date(Date.now()+28800000).toISOString().slice(0,10);
 const fresh=()=>({step:1,tagEdits:new Map(),tagCursor:'',demo:false,info:[],plans:{},scope:'本地批次',day:today(),part:null,edits:{},rules:[],result:null,attach:{},links:{},saved:false,
   media:{count:0,placements:0,bytes:0},photoChoices:[],bareView:'',requirePhotos:true,photoSearch:'',photoFilter:'',undo:[],redo:[],tab:'hold',filter:'',q:'',page:0,active:null,zone:null,card:0});
 let batch=fresh(),catalog={},zones={},meta,worker,workerSrc,busy=false,timer,waitTimer,draft=[],dirty=false;
+// 只记住本次打开页面时的选择，离开页面不留品牌或表头信息。
+let inspectFirst=false;
 const pageSize=10;
 const hasInput=()=>!!(batch.info.length||batch.media.only);
 const types={all:'全部',hold:'待核',ok:'可用',dupe:'已折叠',skip:'已排除',notes:'有提示',edited:'已处理'};
@@ -123,7 +125,7 @@ async function clear(keep=false){
 function render(){
   reconcileTags();
   clearRowPictures();
-  $('steps').innerHTML=['导入资料','核对字段','处理例外','交付数据'].map((t,i)=>{
+  $('steps').innerHTML=['导入资料','核对字段','检查问题','下载结果'].map((t,i)=>{
     const k=i+1,past=k<batch.step,active=batch.step===k;
     const label=`<i aria-hidden="true">${past?icon('check',14):k}</i>${t}`;
     const cls='step '+(active?'active':past?'past':'next');
@@ -132,9 +134,10 @@ function render(){
       `<span class="${cls}" data-step="${k}" ${active?'aria-current="step"':''}>${label}</span>`;
   }).join('');
   $('clear').hidden=!hasInput();
-  $('clear').textContent=batch.saved?'导入下一批':'清空批次';
+  $('clear').textContent=batch.demo?'退出示例':batch.saved?'导入下一批':'清空批次';
   $('openShelf').hidden=!library&&hasInput();
   document.body.classList.toggle('entrance',batch.step===1);
+  document.body.classList.toggle('exporting',batch.step===4);
   $('batch').textContent=hasInput()?(batch.demo?'模拟数据　/　':'')+batch.scope+'　·　'+batch.day:'';
   $('view').innerHTML=(batch.step>1&&library?libBar():'')+[null,home,mapping,review,deliver][batch.step]();
   if(batch.step===3&&!batch.media.only)drawRows();else mountComparison();
@@ -145,32 +148,40 @@ function go(step){
   batch.step=step;render();window.scrollTo(0,0);
 }
 function askReset(){
+  if(batch.demo&&batch.instant&&!batch.tagEdits.size&&!batch.undo.length&&!batch.redo.length&&!Object.keys(batch.edits).length)return clear();
   modal('清空这批资料？',`<p>这会移除本机页面里的文件、临时修正与对照。已下载的资料包和原文件保留。</p><div class="btns end">${btn('close','保留当前批次')}${btn('yesClear','清空并重新开始','primary')}</div>`);
 }
 function home(){
   return `${library?libBar():''}
   <section class="intro importBand" id="dropzone">
     <div class="importCopy">
-      <h1>导入报表与款图</h1>
-      <p>拖入 Excel、CSV 或图片包，按款号整理。每款最多 ${meta.maxPerStyle} 张，不必填满。</p>
+      <h1>把报表拖到这里</h1>
+      <p>一份 Excel 或 CSV 就能开始。有款图时，可以和报表一起选。</p>
     </div>
     <div class="importActions">
-      ${btn('paste','粘贴表格','big pasteKey')}
       ${btn('pick',icon('plus',19)+'选择文件','primary big chooseKey')}
+      ${btn('paste','粘贴表格 <kbd>Ctrl V</kbd>','big pasteKey')}
     </div>
+    ${library?'<span class="modeHint">已打开款式库，导入后先核对字段。</span>':`<div class="startMode"><label><input type="checkbox" id="inspectFirst" ${inspectFirst?'checked':''}>每次先核对字段</label><span>默认自动整理，拿不准时再问你。</span></div>`}
   </section>
   ${library?`<section class="libraryHome">
     <div class="panel pad pile"><h2>品牌款图</h2><p>正反平铺可分开或合成一张，上身照不限角度。设计细节默认一张，最多两张。</p>
     ${library.styles?`<div class="btns">${btn('folder',icon('folder')+'补图文件夹')}</div>`:'<small>新建库先导入含款号的表格。支持表内嵌图，也可直接选报表和图片包。</small>'}</div>
     ${libraryAside()}</section>`:lookbook()}
-  <div class="prepNotes"><span>${icon('lock',14)}仅导入已授权且已去除个人信息的资料。同一批请使用同一品牌的款号。</span>
-  <span>单个 XLSX 或图片 ZIP ≤ 8 GiB　/　每表 ≤ 12 万行</span></div>`;
+  <div class="prepNotes"><span>${icon('lock',14)}一次只放同一品牌的资料。请先去掉姓名、电话和收货地址。</span>
+  <span>每款最多 ${meta.maxPerStyle} 张图　·　单个 XLSX 或图片 ZIP ≤ 8 GiB　·　每表 ≤ 12 万行</span></div>`;
+}
+function departmentSheets(){
+  if(typeof GALAXY_FORMS==='undefined')return;
+  modal('部门清单',`<p>选一个部门，把 Excel 发给对应同事。用现有软件按清单导出即可，无需重填。</p>
+    <div class="deptFiles">${GALAXY_FORMS.map(({dept},i)=>btn('downloadSheet',esc(dept)+icon('download',16),i===8?'primary':'',`data-i="${i}"`)).join('')}</div>
+    <p class="hint">先试商品运营的商品色码表。需要配置在线连接时，请用完整离线包中的「部门清单」。</p>`);
 }
 function help(){
-  modal('怎样整理一批资料',`<div><h3>1　取一小批已有报表</h3><p>按品牌和编号体系分批，先移除电话、收货信息、私人聊天和无关列。WPS 的 ET 请另存为 XLSX。用公式的报表请复制为值，编号列保留原始文本。</p></div>
-  <div><h3>2　核对表头与范围</h3><p>有历史资料时先打开对应款式库。首次导入请确认模型建议、拆出的规格及店铺口径。同库下次遇到相同表头会复用已确认的列对应。</p></div>
-  <div><h3>3　处理待核与未配</h3><p>待核行先回原表确认。缺配款的业务可以先保存，等商品表到齐后重配，也可根据标题、规格和参考图核实后人工确认。过稿可用已确认的语音转写。</p></div>
-  <div><h3>4　分开交付并备份</h3><p>受限资料分别下载。长期积累时先预览入库变化，确认存入后另存加密备份和高清原图。仅临时清洗可直接交付，关闭即清空。</p></div>
+  modal('第一次用，先整理一份表',`<div><h3>1　选文件，或者直接粘贴</h3><p>没准备资料时，先试首页的示例。有表时，从 WPS 复制表头和明细，在首页按 Ctrl + V。款号、SKU 保留为文本，ET 先另存为 XLSX，公式请复制为值。</p></div>
+  <div><h3>2　只处理提示你的地方</h3><p>列名清楚会自动整理。看见「核对字段」，先看标出的表和列。待核记录不会算进可用行，未配款的记录也不会随意归到某款。要先看每列或复用规则，导入前勾选「每次先核对字段」。</p></div>
+  <div><h3>3　下载 Excel，打开看结果</h3><p>先看「使用说明」，再看明细和「款式打标」。图片只放索引，原图另存。未确认的 AI 预选不算正式特征。关掉页面会清空临时资料。</p></div>
+  <details><summary>想接着上次的资料做</summary><p>先打开对应品牌的款式库，再导入新增资料。检查后预览入库变化，确认存入并另存加密备份。受限资料分开交付。</p></details>
   <div class="btns end">${btn('licenses','项目与第三方许可','link')}</div>`);
 }
 function validBatch(){
@@ -188,11 +199,11 @@ function mapping(){
   const chosen=info.filter(i=>selected(i.id).use);
   const issues=chosen.filter(i=>i.errors.length||i.scope&&i.scope!==batch.scope);
   const fixed=!!result,readOnly=fixed||!!current.locked,freeze=readOnly?'disabled':'';
-  const check=btn(result?'backResults':'check',result?'回到结果 '+icon('arrow'):'开始清洗 '+icon('arrow'),'primary big');
+  const check=btn(result?'backResults':'check',result?'回到结果 '+icon('arrow'):issues.length?'定位待核字段 '+icon('arrow'):!chosen.length?'选择工作表':'开始清洗 '+icon('arrow'),'primary big');
   const groups={};
   for(const item of Object.values(catalog))(groups[item.dept]??=[]).push(item);
-  const title=`<div class="title mapTitle"><div><h1>核对字段</h1><p>已选 ${chosen.length} 张表，共 ${fmt(chosen.reduce((n,x)=>n+x.rows,0))} 条。${issues.length?issues.length+' 张表还需确认。':'未选中的列不会进入标准表。'}</p></div>
-  <div class="btns">${fixed?btn('unlock','修改映射'):btn('apply',icon('tune')+'读取列规则')+(!batch.demo?btn('pick',icon('plus')+'添加文件'):'')}${check}</div></div>`;
+  const title=`<div class="title mapTitle"><div><h1>${issues.length?'还有 '+issues.length+' 张表要确认':'核对字段'}</h1><p>已选 ${chosen.length} 张表，共 ${fmt(chosen.reduce((n,x)=>n+x.rows,0))} 条。${issues.length?'请核对高亮处。拿不准时可以取消「本批使用」。':fixed?'已整理过这批资料。如需改列名对应或补表，先点「调整字段」。':'请看原表示例，未选中的列不会进入标准表。'}</p></div>
+  <div class="btns">${fixed?btn('unlock','调整字段'):btn('apply',icon('tune')+'读取列规则')+(!batch.demo?btn('pick',icon('plus')+'添加文件'):'')}${check}</div></div>`;
   const navigation=`<aside class="sides${info.length===1?' singleSheet':''}">${info.length>1?`<section class="panel sources"><h3>工作表 · ${info.length}</h3>
   ${info.map(i=>{
     const p=selected(i.id),off=!p.use,bad=issues.includes(i);
@@ -207,6 +218,11 @@ function mapping(){
   const fields=`<div class="props"><label class="stack">资料类型<select id="tableKind" ${freeze}>${opt('','请选择资料类型',plan.table)}${Object.entries(groups).map(([g,items])=>`<optgroup label="${esc(g)}">${items.map(t=>opt(t.id,t.title+'  ·  '+t.id,plan.table)).join('')}</optgroup>`).join('')}</select></label>
    <label class="stack">原表表头<select id="header" ${freeze}>${current.choices.map(c=>opt(c.i,c.n?'第 '+c.n+' 行'+(c.hint?'　'+c.hint:''):'连接器原始字段',plan.header)).join('')}</select></label></div>`;
   const cautions=[];
+  const goodsColumn=current.labels.indexOf('货号');
+  const confirmGoods=goodsColumn>=0&&s?.fields.includes('款号')&&!Object.hasOwn(plan.map,'款号');
+  if(confirmGoods){
+    cautions.push('「货号」需要你确认。若同款不同颜色、尺码都用同一个号，请在「款号」一行选「'+colName(goodsColumn+current.offset+1)+' 货号」。若每个色码的号不同，请先找对应的款号。');
+  }
   const split=current.derived;
   const insight=(plan.insight||[]).filter(a=>plan.map[a.k]===a.j);
   if(plan.aiUnavailable)cautions.push('中文模型暂不可用。当前依据表头和内容特征，请逐列核实。');
@@ -226,12 +242,13 @@ function mapping(){
   if(current.format==='XLS')cautions.push('旧版 XLS 仅读单元格文字，含图请另存为 XLSX 或单独提供图片。');
   if(current.pictures&&!['B02','D05'].includes(s?.id))cautions.push('检测到 '+current.pictures+' 处图片。非主表图片不自动归档，业务行可在确认后使用主图查找相似款。');
   const splitRef=current.derived;
+  const problems=current.errors.filter(x=>!x.startsWith('请确认建议')&&!(confirmGoods&&x==='待选 · 款号'));
   const fromSpec=splitRef&&(plan.map.颜色===splitRef.at||plan.map.尺码===splitRef.at+1);
   if(current.tagColumns?.length)cautions.push('已识别款式标签列 '+current.tagColumns.map(x=>colName(x.i+1+current.offset)+' · '+x.field).join('、')+'，按款号汇总。');
   const ignored=current.labels.map((label,i)=>(current.tagColumns?.some(x=>x.i===i)||Object.values(plan.map).includes(i)||plan.photos?.[i]||plan.map.原因===-1&&current.pair?.includes(i)||splitRef&&i>=splitRef.at||fromSpec&&i===splitRef.from)?null:colName(i+1+current.offset)+' · '+(label||'已隔离或未命名')).filter(Boolean);
   const detail=!plan.use?notice('本表已跳过，勾选“本批使用”可恢复。'):`<div>${fields}${s?`<p class="hint">${esc(s.grain)}　·　${esc(s.check)}</p>`:''}</div>
   ${suggest}${cautions.length?notice(cautions.join(' '),true):''}
-  ${current.errors.some(x=>!x.startsWith('请确认建议'))?notice(current.errors.filter(x=>!x.startsWith('请确认建议')).join('　/　'),true):''}
+  ${problems.length?notice(problems.join('　/　'),true):''}
   ${s?`<div class="line"><div class="group">${badge(zones[s.zone],s.zone==='common'?'':'warn')}<span class="tiny">＊ 为必取列${s.either.length?'，款号和开发号至少选一项':''}</span></div>${readOnly?'':btn('guess','重新识别','link')}</div>
   <div class="tablewrap mapping"><table><thead><tr><th>标准字段</th><th>原表列名</th><th id="exampleHeader">首个非空示例</th></tr></thead><tbody>
   ${s.fields.map(k=>{
@@ -251,31 +268,59 @@ async function updatePlan(id,args){
   const x=await rpc('plan',{id,...args});
   batch.plans[id]=x.plan;batch.info=batch.info.map(i=>i.id===id?x.row:i);render();
 }
-async function load(files,demo=false){
+async function load(files,demo=false,example=''){
+  if((batch.demo||demo||example)&&hasInput())return toast('请先退出当前批次。示例和自己的资料需要分开整理。');
+  if((demo||example)&&library)return toast('请先锁定款式库，再试用示例。');
   const add=!!hasInput()&&!demo;
   if(!demo&&!files.length)return;
   const data=await rpc('load',{files:demo?null:fileList(files),demo,add},'正在本机读取表格');
   const n=add?batch.info.length:0;
   if(!add)batch=fresh();
-  Object.assign(batch,data,{demo,step:2});
+  Object.assign(batch,data,{demo:demo||!!example,step:2,instant:false,receipt:null});
   batch.part=data.info.slice(n).find(i=>i.errors.length)?.id||data.info[n]?.id||batch.part||data.info[0]?.id||'';
   const fixedScope=data.info.find(i=>i.scope);
   if(demo){batch.scope='DEMO-A';batch.day='2026-09-30';batch.requirePhotos=false}
+  else if(example){batch.scope=example;batch.day='2026-09-30'}
   else if(library)batch.scope=library.scope;
   else if(fixedScope)batch.scope=fixedScope.scope;
+  if(!add&&!inspectFirst&&!library&&!batch.demo&&!batch.media.placements&&!batch.media.count)
+    batch.requirePhotos=false;
+  const quick=!add&&!inspectFirst&&!library&&!demo&&(!example||example==='DEMO-JK001'&&!GALAXY_CASE.local)&&
+    validBatch()&&canPreviewDirectly(batch.info,batch.plans,catalog,batch.media);
+  if(quick){
+    close();
+    try{return await check(true)}
+    catch(err){
+      if(err?.cancelled)throw err;
+      // 首次试算失败仍保留可编辑的表头，允许用户修正后重试。
+      batch.instant=false;batch.result=null;render();window.scrollTo(0,0);throw err;
+    }
+  }
   close();render();window.scrollTo(0,0);
 }
 function options(extra={}){return {scope:batch.scope,day:batch.day,edits:batch.edits,rules:batch.rules,attach:batch.attach,links:batch.links,photoChoices:batch.photoChoices,bareView:batch.bareView,requirePhotos:batch.requirePhotos,...extra}}
-async function check(){
+function locateField(){
+  const p=selected(batch.part);
+  const pick=!p?.use?$('include'):!p.table?$('tableKind'):
+    document.querySelector('.miss select:not(:disabled),[data-fixed]:invalid')||
+    document.querySelector('[data-do="confirmFields"]')||document.querySelector('[data-fixed]')||
+    document.querySelector('.notice.warn')||$('tableKind');
+  if(!pick)return;
+  if(!pick.matches('input,button,select'))pick.tabIndex=-1;
+  pick.scrollIntoView({block:'center'});pick.focus({preventScroll:true});
+}
+async function check(instant=false){
   if(!validBatch()){
     const first=batch.info.find(i=>selected(i.id).use&&(i.errors.length||i.scope&&i.scope!==batch.scope));
     if(first){batch.part=first.id;render();window.scrollTo(0,0)}
-    return toast(first?'请先完成这张表的字段核对。':'请至少选一张工作表。');
+    locateField();
+    return toast(first?'请核对这张表的列名和示例。':'请勾选至少一张表的「本批使用」。');
   }
   batch.result=await rpc('check',{options:options()},'正在核对编号、口径和重复行');
   batch.tab=batch.result.stats.hold?'hold':batch.result.binding.unbound&&!batch.demo?'unbound':'all';batch.page=0;batch.filter='';batch.q='';batch.active=null;
   batch.zone=Object.keys(batch.result.zones).includes('common')?'common':Object.keys(batch.result.zones)[0];
-  dirty=false;batch.card=0;go(3);
+  dirty=false;batch.card=0;batch.instant=instant;batch.receipt=null;
+  go(instant?nextPreviewStep(batch.result):3);
 }
 async function saveRecipe(){
   const config=await rpc('save',{options:options()});
@@ -336,13 +381,14 @@ function issuePick(){
 function review(){
   if(batch.media.only)return libraryPhotos(true);
   const stats=batch.result.stats;
-  return `<div class="title"><div><h1>处理例外</h1><p>${stats.hold?'待核行可以暂时保留，交付时只列出位置。':'已完成行数核对，交付前请抽查来源与提示。'}</p></div><div class="btns">
+  const left=batch.result.binding.unbound;
+  return `<div class="title"><div><h1>${stats.hold?fmt(stats.hold)+' 条记录需要核对':left?fmt(left)+' 条还没配上款':'检查整理结果'}</h1><p>${stats.hold?'选中一行，对照原表后保存修正。也可以先下载可用记录。':left?'缺少对应关系时可以先留空。确认款号后，再点「找款并确认」。':'可以点开记录核对来源，再下载结果。'}</p></div><div class="btns">
     ${btn('profile',icon('table')+'字段概况')}${batch.rules.length||batch.result.sources.some(x=>meta.lexicon[x.table])?btn('dict',icon('swap')+'批量对照'):''}${btn('delivery','查看交付 '+icon('arrow'),'primary big')}</div></div>
     ${tagEntry()}${bindingPanel()}${photoStrip()}
     <div class="stats">${['all','hold','ok','dupe','skip'].map(t=>btn('tab',`<b>${types[t]}</b><strong>${fmt(t==='all'?stats.read:stats[t])}</strong>`,'stat '+(t==='hold'&&stats.hold?'attn ':'')+(batch.tab===t?'on':''),`data-tab="${t}"`)).join('')}</div>
     <div class="strip">${stats.notes?btn('notes','含提示 '+stats.notes+' 条',batch.tab==='notes'?'soft small':'link'):''}${stats.edited?btn('changes','人工处理 '+stats.edited+' 条',batch.tab==='edited'?'soft small':'link'):''}
     <span class="spacer"></span>${btn('progress',icon('clock',15)+'核对进度','small')}${batch.undo.length?btn('undo',icon('undo',15)+'撤销','small'):''}${batch.redo.length?btn('redo',icon('redo',15)+'恢复','small'):''}</div>
-    ${batch.demo&&stats.hold?`<div class="smallLine">${notice('练习提示　验货原单已确认实检 4 件，其中 3 件可复架。试着把可复架量改成 3，再保存修正。')}</div>`:''}
+    ${batch.scope==='DEMO-A'&&batch.demo&&stats.hold?`<div class="smallLine">${notice('练习提示　验货原单已确认实检 4 件，其中 3 件可复架。试着把可复架量改成 3，再保存修正。')}</div>`:''}
     <div class="work"><section class="panel">
       <div class="filters"><select id="which" ${batch.result.sources.length===1?'hidden':''} aria-label="筛选资料表">${opt('','全部资料表',batch.filter)}${batch.result.sources.map(src=>opt(src.part,src.part+' · '+summaryName(src.table),batch.filter)).join('')}</select>
       <input type="search" id="search" value="${esc(batch.q)}" aria-label="查找记录" placeholder="搜款号、SKU 或问题"></div>
@@ -485,30 +531,35 @@ function deliver(){
     const s=file.stats,source=batch.info.find(f=>f.id===file.part);
     return `<tr><td>${esc(summaryName(file.table))}<br><small>${file.part} · ${esc(source.label)}</small></td><td>${fmt(s.read)}</td><td>${fmt(s.ok)}</td><td>${fmt(s.hold)}</td><td>${fmt(s.dupe+s.skip)}</td></tr>`;
   }).join('');
-  const view=card?`<section class="panel pad pile"><div class="line"><h2>款式证据</h2><span class="tiny">${fmt(r.cards.length)} 款，按款查看</span></div>
+  const view=card?`<section class="panel pad pile styleProof"><div class="line"><h2>${esc(card.款号)}${batch.demo&&batch.scope==='DEMO-JK001'?'　'+caseName:''}</h2><span class="tiny">${fmt(card.色码.length)} 个色码　·　${card.评审.length} 次评审</span></div>
     ${library&&card.来自款式库?btn('libItem','款号来自库内 · 看历史','link','data-style="'+esc(card.款号)+'"'):''}
     ${r.cards.length>1?cardSelector(r.cards):''}${comparisonAvailable()?'<div id="cardImages" class="compareBlock"></div>':''}${card.图片?`<div class="line"><span class="hint">${card.图片状态} · ${card.图片.length} 张</span>${btn('gallery','查看这款图片','small soft','data-i="'+batch.card+'"')}</div>`:''}
-    <div class="story"><div class="line"><h3>${esc(card.款号)}</h3>${badge(card.评审.length+' 次评审')}</div>
-    <div class="group smallLine">${badge(card.款式角色||"角色待补",card.款式角色?"":"warn")}${card.款式特征.map(k=>badge(k,"gray")).join("")}</div>
-    <div class="group smallLine">${card.色码.slice(0,16).map(x=>badge(x.颜色+' / '+x.尺码,'gray')).join('')}${card.色码.length>16?'<span>…</span>':''}</div>
+    <div class="story"><div class="group">${badge(card.款式角色||"角色待补",card.款式角色?"":"warn")}${card.款式特征.map(k=>badge(k,"gray")).join("")}${card.色码.slice(0,16).map(x=>badge(x.颜色+' / '+x.尺码,'gray')).join('')}${card.色码.length>16?'<span>…</span>':''}</div>
+    ${card.评审.length?`<h3>设计评审　${card.评审.length} 次评审</h3>`:''}
     ${card.评审.length?card.评审.slice(0,25).map(x=>`<div class="event"><div class="line">${badge(x.结果,x.结果==='通过'?'':'warn')}<span class="tiny">${esc(x.版次)} · ${esc(x.时间)}</span></div><p>${esc(x.原因||'原因未说明')}</p>${btn('jump',x.证据+'　查看来源','link',`data-row="${x.证据}"`)}</div>`).join(''):'<p class="hint">本批没有匹配到已确认的评审记录。</p>'}</div>
-    <div class="pile">${Object.entries(card.关联).map(([id,refs])=>`<details><summary>${esc(summaryName(id))} · ${refs.length} 条来源</summary><div class="group">${refs.slice(0,15).map(x=>btn('jump',x,'small',`data-row="${x}"`)).join('')}${refs.length>15?'<small>此处仅列前 15 条，资料包保留全部</small>':''}</div></details>`).join('')}</div>
-    <p class="hint">每次评审只记一次。只有开发号或还未配上款的评审保留在单独文件中。零星评审不足以代表品牌长期倾向。</p></section>`:'';
-  return `<div class="title"><div><h1>交付数据</h1><p>下载前核实用途与权限。标准表只收录可用行，原始文件保持不变。</p></div><div class="btns">${btn('save',icon('tune')+'保存列规则')}</div></div>
+    <details class="evidence"><summary>查看来源记录</summary><div class="pile">${Object.entries(card.关联).map(([id,refs])=>`<div><h3>${esc(summaryName(id))} · ${refs.length} 条来源</h3><div class="group">${refs.slice(0,15).map(x=>btn('jump',x,'small',`data-row="${x}"`)).join('')}${refs.length>15?'<small>此处仅列前 15 条，资料包保留全部</small>':''}</div></div>`).join('')}</div>
+    <p class="hint">每次评审只记一次。未配款的评审单独保留。零星评审不足以代表品牌长期倾向。</p></details></section>`:'';
+  const heading=stats.hold?'还有 '+fmt(stats.hold)+' 条待核':!stats.ok?'请查看核对清单':batch.demo?'示例已整理好':'已整理 '+fmt(stats.ok)+' 条可用记录';
+  const compact=common&&batch.instant&&!stats.hold&&!r.binding.unbound&&!r.photos?.issues?.length;
+  const intro=batch.demo?'先看款图和评审，再下载 Excel。点「退出示例」就能换成自己的表。':
+    batch.instant?'已按原表列名整理，原文件没有改动。要修改对应关系，请回到「核对字段」。':'只把可用行写进标准表。请按权限分别保存，原表不会改动。';
+  return `<div class="title exportTitle"><div><h1>${heading}</h1><p>${intro}</p></div><div class="btns">${batch.demo&&batch.instant?'':btn('save',icon('tune')+'保存列规则')}</div></div>
   ${Object.keys(r.zones).length>1?`<div class="scope-buttons">${Object.entries(r.zones).map(([z,c])=>btn('zone',esc(zones[z])+'　'+fmt(c.ok),'small '+(zone===z?'on':''),`data-zone="${z}"`)).join('')}</div>`:''}
-  <div class="deliver"><div class="pile">
-  <section class="panel delivery pile"><div class="line"><h2>${zones[zone]}</h2><span>${esc(batch.scope)}　·　${batch.day}</span></div>
+  <div class="deliver${view?' hasProof':''}"><div class="pile exportActions">
+  <section class="panel delivery pile"><div class="line"><h2>${zones[zone]}</h2><span>${files.length} 张表${common&&r.cards.length?'　/　'+fmt(r.cards.length)+' 款':''}</span></div>
   <div><span class="headcount">${fmt(stats.ok)}</span>　条可用记录<p>读取 ${fmt(stats.read)} 条　·　待核 ${fmt(stats.hold)}　·　折叠 ${fmt(stats.dupe)}　·　排除 ${fmt(stats.skip)}</p></div>
-  <div class="btns">${btn('download',icon('download')+(stats.ok?'下载资料包':'下载核对清单'),'primary big')}${btn('excel',icon('table')+'仅下载 Excel')}</div>
-  <p>${!common?'本区独立交付，请保存在受限目录。':'ZIP 内含 Excel、标准表、来源和核对记录。'}</p></section>
-  ${common?tagEntry()+bindingPanel(true)+storePanel()+photoDelivery():''}
+  <div class="btns">${btn('excel',icon('download')+(stats.ok?'下载 Excel':'下载核对表'),'primary big')}${btn('download',icon('layers')+(stats.ok?'完整资料包 ZIP':'核对清单 ZIP'))}</div>
+  <p>${!common?'本区独立交付，请保存在受限目录。':'日常看表选 Excel。给内部工具用，选 ZIP。'}${common&&r.photos?.stats?.photos?'原图请另存。':''}</p>
+  <div id="downloadReceipt" role="status" hidden></div></section>
+  ${common?tagEntry()+(compact?'':bindingPanel(true))+photoDelivery()+storePanel():''}
   ${stats.hold?notice('有 '+stats.hold+' 条仍待核实。资料包仅包含这些行的位置与问题，不会把它们当成可用数据。',true):''}
-  <section class="panel pad pile"><h2>逐表对账</h2><div class="tablewrap"><table><thead><tr><th>资料</th><th>读取</th><th>可用</th><th>待核</th><th>折叠 / 排除</th></tr></thead><tbody>${lines}</tbody></table></div>
-  <p class="hint">${stats.notes} 条可用记录附有提示。核对文件可按原始行号、取数序号或证据编号定位。</p></section></div>
-  <div class="pile">${view}${reviewDigest()}<section class="panel pad"><h2>资料包怎么用</h2><ul class="legend">
+  <details class="panel pad auditDetails" ${compact?'':'open'}><summary>逐表对账${compact&&r.binding.eligible?'　·　已配款 '+fmt(r.binding.bound)+' / '+fmt(r.binding.eligible)+' 条':''}${stats.notes?'　·　'+fmt(stats.notes)+' 条有提示':''}</summary>
+  <div class="pile">${compact?bindingPanel(true):''}<div class="tablewrap"><table><thead><tr><th>资料</th><th>读取</th><th>可用</th><th>待核</th><th>折叠 / 排除</th></tr></thead><tbody>${lines}</tbody></table></div>
+  <p class="hint">${stats.notes} 条可用记录附有提示。核对文件可按原始行号、取数序号或证据编号定位。</p></div></details></div>
+  <div class="pile proofColumn">${view}${compact&&r.review?.total?`<details class="panel pad auditDetails"><summary>按波段回顾评审</summary>${reviewDigest()}</details>`:reviewDigest()}<details class="panel pad"><summary>资料包怎么用</summary><ul class="legend">
   ${item('table','给业务同事','用 Excel 查看可用数据与逐行核对。用文本方式导入 CSV，保留编号的前导零。')}
   ${item('layers','给内部数据工具','用标准记录 JSONL、字段结构和来源定位复核。缺失值保留为空，切勿直接发送给外部模型。')}
-  ${item('clock','下一次整理','另存列规则，只包含批次代号、表头指纹、列位置和人工词语对照。新一批先导入报表再读取规则。')}</ul></section>
+  ${item('clock','下一次整理','另存列规则，只包含批次代号、表头指纹、列位置和人工词语对照。新一批先勾选「每次先核对字段」，导入报表后再读取规则。')}</ul></details>
   </div></div>`;
 }
 function discard(){
@@ -531,6 +582,13 @@ async function operate(el){
   if(op.startsWith('lib'))return libOperate(op,el);
   if(op.startsWith('match')||op.startsWith('vision'))return matchOperate(op,el);
   switch(op){
+    case 'departmentSheets':return departmentSheets();
+    case 'downloadSheet':{
+      if(typeof GALAXY_FORMS==='undefined')return;
+      const form=GALAXY_FORMS[Number(i)];
+      if(form)download(Uint8Array.from(atob(form.data),c=>c.charCodeAt(0)),form.name,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      return;
+    }
     case 'help':return help();
     case 'resources':return resources('templates');
     case 'resourcesPage':return resources(el.dataset.page);
@@ -542,13 +600,10 @@ async function operate(el){
     case 'demo':return load([],true);
     case 'sample':return download(asXlsx('三表练习'),'Galaxy-三表练习.xlsx');
     case 'pick':return $('files').click();
-    case 'paste':return modal('粘贴一张报表',`<p>从 WPS、飞书或钉钉复制表头和明细。请先删除个人资料与未经授权的列。</p><label class="stack">表格内容<textarea rows="9" id="paste" spellcheck="false" placeholder="从表头开始粘贴，保持列间制表符"></textarea></label><div class="btns end">${btn('close','取消')}${btn('readPaste','核对字段','primary')}</div>`);
-    case 'readPaste':{
-      const data=$('paste').value;
-      if(!data.trim())return;
-      const file=new File([data],data.includes('\t')?'粘贴内容.tsv':'粘贴内容.csv');
-      return load([file]);
-    }
+    case 'paste':
+      modal('粘贴一张报表',`<p>从 WPS、飞书或钉钉复制表头和明细。先删除个人资料与未经授权的列。</p><label class="stack">表格内容<textarea rows="8" id="paste" spellcheck="false" placeholder="从表头开始粘贴，保持列间制表符"></textarea></label><p id="pasteHint" role="status" class="warn"></p><div class="btns end">${btn('close','取消')}${btn('readPaste','导入表格','primary')}</div>`);
+      $('paste').focus();return;
+    case 'readPaste':return readPastedTable($('paste').value);
     case 'source':batch.part=part;render();return;
     case 'guess':return updatePlan(batch.part,{detect:true});
     case 'confirmFields':{
@@ -566,13 +621,19 @@ async function operate(el){
         return modal('重新核对字段？','<p>调整列对应后，逐行修正、配款和本批打标将清空。已确认的词语对照保留。</p><div class="btns end">'+btn('close','取消')+btn('unlockYes','继续调整','primary')+'</div>');
       }
     case 'unlockYes':close();batch.tagEdits=new Map();batch.tagCursor='';batch.photoChoices=[];batch.attach={};batch.links={};batch.saved=false;batch.result=null;batch.undo=[];batch.redo=[];batch.edits={};render();return;
-    case 'backResults':return go(3);
+    case 'backResults':return go(batch.instant?nextPreviewStep(batch.result):3);
     case 'delivery':return go(4);
     case 'zone':batch.zone=zone;render();return;
     case 'download':case 'excel':{
       const x=op==='excel',data=await rpc(x?'excel':'bundle',{zone:batch.zone,tags:batch.zone==='common'?tagFile():undefined},'正在生成交付文件');
-      download(data,'Galaxy-'+batch.scope+'-'+batch.day+'-'+zones[batch.zone]+(batch.result.zones[batch.zone].hold?'-含待核':'')+(x?'.xlsx':'.zip'));
-      return toast('文件已生成，请保存在授权目录。');
+      const filename='Galaxy-'+batch.scope+'-'+batch.day+'-'+zones[batch.zone]+(batch.result.zones[batch.zone].hold?'-含待核':'')+(x?'.xlsx':'.zip');
+      download(data,filename);
+      const hint=$('downloadReceipt');
+      if(hint){
+        hint.hidden=false;
+        hint.textContent='已请求下载 '+filename+'。按 Ctrl + J 查看浏览器下载记录。'+(x?'打开后先看第一张「使用说明」。':'解压后再查看表格。');
+      }else toast('文件已生成。按 Ctrl + J 查看浏览器下载记录。');
+      return;
     }
     case 'tab':case 'notes':case 'changes':
       batch.tab=tab||(op==='changes'?'edited':op==='notes'?'notes':'all');
@@ -599,6 +660,7 @@ async function operate(el){
 async function change(e){
   const el=e.target,id=batch.part;
   if(busy)return;
+  if(el.id==='inspectFirst'){inspectFirst=el.checked;return}
   if(el.id==='queryImg'||el.id==='remLink'||el.id==='selectCue')return matchChange(el);
   if(el.dataset.choice||el.id==='libIndex')return libChange(el);
   if(el.id==='photos'||el.id==='folder')return addPictures(el);
@@ -696,12 +758,29 @@ document.addEventListener('keydown',e=>{
   }
   if(e.key==='Enter'&&e.target.tagName==='TR'&&e.target.dataset.do){e.preventDefault();e.target.click()}
 });
-document.addEventListener('dragover',e=>{e.preventDefault();if(batch.step===1)document.body.classList.add('drag')});
+async function readPastedTable(data){
+  if(!data.trim()||!/\S.*(?:\r\n?|\n)[\s\S]*\S/.test(data)||!/[\t,]/.test(data)){
+    if(!$('paste'))await operate({dataset:{do:'paste'}});
+    const tip=$('pasteHint');
+    if(tip)tip.textContent='请一起复制表头和至少一行明细。也可以关闭后直接选 Excel 文件。';
+    $('paste')?.focus();return;
+  }
+  await load([new File([data],data.includes('\t')?'粘贴内容.tsv':'粘贴内容.csv')]);
+}
+document.addEventListener('paste',e=>{
+  if(busy||batch.step!==1||hasInput()||document.querySelector('dialog[open]')||e.defaultPrevented||
+    e.target.closest('input,textarea,select,[contenteditable]'))return;
+  const data=e.clipboardData?.getData('text/plain');
+  if(!data||!/[\t,\r\n]/.test(data))return;
+  e.preventDefault();readPastedTable(data).catch(error);
+});
+document.addEventListener('dragover',e=>{e.preventDefault();if(batch.step===1&&!$('dialog').open)document.body.classList.add('drag')});
 document.addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('drag')});
 document.addEventListener('drop',async e=>{
   if(e.target.closest('textarea,input')&&!e.dataTransfer.files.length)return;
   e.preventDefault();document.body.classList.remove('drag');
-  if(batch.step!==1||busy||$('dialog').open)return;
+  if(busy||document.querySelector('dialog[open]'))return;
+  if(batch.step!==1&&(batch.step!==2||batch.result||batch.demo))return toast(batch.demo?'请先退出示例，再导入自己的资料。':'这一批已整理。需要补表时，请回到「核对字段」点「调整字段」。');
   try{await load(await dropFiles(e.dataTransfer))}catch(err){error(err)}
 });
 $('dialog').addEventListener('close',()=>{if(!$('dialog').open){releasePhotos();$('dialog').replaceChildren();releaseCompareZoom()}});

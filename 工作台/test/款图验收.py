@@ -70,6 +70,7 @@ def test(play, args, tmp):
     def start():
         page.goto(args.app.resolve().as_uri())
         wait('#dropzone')
+        el('#inspectFirst').check()
 
     def imported(paths):
         el('#files').set_input_files([str(path) for path in paths])
@@ -397,6 +398,7 @@ def test(play, args, tmp):
                 page.evaluate("""async()=>{const text=await document.getElementById('pageFile').files[0].text();
                     document.open();document.write(text);document.close()}""")
                 wait('#dropzone')
+                el('#inspectFirst').check()
                 assert net == [mock], net
                 net.clear()
                 page.evaluate("""async()=>{const dir=await navigator.storage.getDirectory();

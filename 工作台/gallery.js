@@ -37,11 +37,11 @@ let plateIndex=0;
 function lookbook(){
   return `<section class="lookbook" aria-labelledby="lookTitle">
     <div class="lookTop">
-      <div class="lookName"><span class="redFlag">案例</span><h2 id="lookTitle">${caseName}</h2><span class="caseCode">JK001</span></div>
+      <div class="lookName"><span class="redFlag">示例</span><h2 id="lookTitle">${caseName}</h2><span class="caseCode">JK001</span></div>
       <div class="plateFilters" role="group" aria-label="查看案例图片">
         ${['全部',...plateTypes].map((t,i)=>btn('plateFilter',t+'<sup>'+[5,1,2,2][i]+'</sup>','filterKey',`data-i="${i-1}" aria-pressed="${!i}"`)).join('')}
       </div>
-      <div class="caseActions">${btn('caseTry','试用这款 '+icon('arrow',17),'textKey runExample')}</div>
+      <div class="caseActions">${btn('caseTry','用示例试一遍 '+icon('arrow',17),'textKey runExample')}</div>
     </div>
     <div class="plates">
       ${plateData.map(([kind,caption],i)=>`<article class="plate" data-category="${kind}">
@@ -109,7 +109,8 @@ async function addPictures(el){
   if(!batch.result)return load(files);
   close();
   const r=await rpc('addPhotos',{files:fileList(files),options:options()},'正在补充图片，保留表格修正');
-  Object.assign(batch,r,{saved:false});render();
+  Object.assign(batch,r,{saved:false});
+  if(batch.step===4&&nextPreviewStep(batch.result)===3)go(3);else render();
   toast('已补选图片并重新核对。');
 }
 function resources(page='templates'){
@@ -218,8 +219,14 @@ function photoStrip(){
 }
 function photoDelivery(){
   const p=batch.result.photos;
+  if(!p&&batch.instant&&!batch.demo&&batch.result.cards.length&&batch.result.sources.some(x=>x.table==='B02')){
+    return `<section class="panel pad pile"><div class="line"><h2>需要配图时</h2>${btn('photos',icon('plus')+'补图','small')}</div><p>原表没有款图，可以先下载。也可补选图片或 ZIP，按款号匹配。</p></section>`;
+  }
   if(!p)return '';
   const s=p.stats;
+  if(batch.instant&&s.photos&&!p.issues.length)return `<section class="panel pad pile">
+    <div class="line"><h3>${fmt(s.photos)} 张原图　·　${bytesText(s.bytes)}</h3>${btn('photoSave',icon('download')+'另存原图包','small')}</div>
+    <p class="hint">Excel 和 ZIP 只含图片索引。原图保留拍摄信息，请单独保管。</p></section>`;
   return `<section class="panel pad pile"><div class="line"><h2>款式原图</h2>${batch.media.only&&s.styles?btn('gallery','按款看图','link'):''}</div>
     <p>${fmt(s.photos)} 张可交付 · ${bytesText(s.bytes)}。业务资料包和 Excel 内含图片索引，原图单独保存。</p>
     ${p.issues.length?`<div class="line notice warn"><span>缺图 ${s.missing} 款，待核 ${s.review} 款，未配款 ${s.unmatched} 处。</span>${btn('photoIssues','查看明细','link')}</div>`:''}
@@ -357,13 +364,20 @@ async function photoOperate(op,el){
     }
     case 'caseTry':{
       if(library||hasInput())return;
-      await load([asXlsx('合图与多视角案例')]);
-      batch.demo=true;batch.scope='DEMO-JK001';render();return;
+      const files=[asXlsx('合图与多视角案例')];
+      // 案例也走真实的导入与配款流程。逐列练习沿用原先那张图表。
+      if(!inspectFirst&&!GALAXY_CASE.local){
+        const csv=(name,rows)=>new File(['\uFEFF'+rows.join('\r\n')],name+'.csv',{type:'text/csv'});
+        files.push(csv('商品色码',['款号,SKU编码,颜色,尺码',...['S','M','L'].map(size=>'JK001,JK001-BL-'+size+',雾蓝色,'+size)]),
+          csv('设计评审',['款号,开发号,版次,评审时间,结果,原因',
+            'JK001,K17,V1,2026-09-01 14:00,改后再看,口袋条纹错位，穿在外套里显得太花。',
+            'JK001,K17,V2,2026-09-03 10:30,通过,口袋对齐条纹，保留明线，正面更干净。']));
+      }
+      return load(files,false,'DEMO-JK001');
     }
     case 'photoDemo':return download(asXlsx('款图练习'),'Galaxy-款图练习.xlsx');
     case 'exercise':{
-      await load([asXlsx('款图练习')]);
-      batch.demo=true;batch.scope='DEMO-IMG';render();return;
+      return load([asXlsx('款图练习')],false,'DEMO-IMG');
     }
     case 'locatePhotos':{
       const cells=[...$('dialog').querySelectorAll('[data-local]')];

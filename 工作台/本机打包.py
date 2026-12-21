@@ -9,7 +9,14 @@ if not project_license.strip():
 ap=argparse.ArgumentParser()
 ap.add_argument('output',type=Path,help='新的本机发布目录')
 ap.add_argument('--local-case',action='store_true',help='只在试用和品牌交图包放入本机案例。源码包始终使用自绘图。')
+ap.add_argument('--github',action='store_true',help='使用 GitHub 附件名，另附可直接打开的单文件版。只接受公开示例。')
 args=ap.parse_args()
+if args.github and args.local_case:
+    ap.error('公开版不能放入本地品牌案例。')
+if not __debug__:
+    raise SystemExit('打包检查需要启用 Python 断言。')
+version=re.search(r"const version='(\d+\.\d+\.\d+)'",(base/'工作台'/'output.js').read_text(encoding='utf8')).group(1)
+suffix={'试用':'Offline','AI助手':'AI-Assistant','品牌交图':'Photo-Templates','源码':'Source-Offline'}
 dest=args.output.resolve()
 local=base/'工作台'/'本地案例'
 if args.local_case:
@@ -42,6 +49,7 @@ studio.extend('示例/'+n for n in optional)
 studio.extend(['test/界面验收.py','款式图片.v0.7.1.schema.json','款式图片.v3.schema.json','collection.css','款式图片.v2.schema.json','示例/生成多视角案例.py','示例/合图与多视角案例.xlsx',
                '示例/分图模板.xlsx','示例/多视角/原图.zip','示例/多视角/款号清单.csv','test/multiview.test.mjs','test/多视角验收.py'])
 models=json.loads((base/'工作台'/'模型'/'lock.json').read_text(encoding='utf-8'))
+studio.extend(['quick-start.js','quick-start.css','test/quick-start.test.mjs','test/快速上手验收.py'])
 assert set(models)=={'bge.LICENSE','clip.LICENSE','ort.LICENSE','ort.NOTICE','ort-wasm-simd-threaded.mjs','ort-wasm-simd-threaded.wasm',
                     'ort.wasm.min.js','vision.onnx','zh.onnx','vocab.txt','参照.json','款式特征.json'}
 for name,digest in models.items():
@@ -54,7 +62,11 @@ for group,items in [('数据准备',sel),('工作台',studio)]:
         shutil.copyfile(base/group/k,out)
 tmpl=work/'数据准备'/'入口模板.html'
 tmpl.write_text(tmpl.read_text(encoding='utf8').replace('<a href="./galaxy_rfc_v3_6.html">按岗位分工</a>',''),encoding='utf-8',newline='\n')
-intro=(base/'README.md').read_text(encoding='utf-8').split('<details>')[0].strip()
+for name in ['quick-start.md','images/start.png','images/result.png','images/tags.png','images/columns.png','images/download.svg']:
+    path=work/'docs'/name
+    path.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(base/'docs'/name,path)
+intro=(base/'README.md').read_text(encoding='utf-8').split('<!-- 本地附录 -->')[0].strip()
 (work/'README.md').write_text(intro+'\n',encoding='utf-8',newline='\n')
 shutil.copyfile(base/'.gitignore',work/'.gitignore')
 shutil.copyfile(base/'.gitattributes',work/'.gitattributes')
@@ -63,13 +75,19 @@ assistant_files=['AGENTS.md','自动整理.mjs','交给AI整理.txt','LICENSE']
 for name in assistant_files:
     shutil.copyfile(base/name,work/name)
 for task in ['数据准备/build.mjs','工作台/build.mjs']:
-    subprocess.run(['node',task],cwd=work,check=True)
+    flags=['--standalone'] if args.github and task=='工作台/build.mjs' else []
+    subprocess.run(['node',task,*flags],cwd=work,check=True)
+if args.github:
+    # 单文件是独立的下载入口。源码包仍含原有两个离线网页，避免额外复制模型。
+    single=work/'OpenFuZhuang.html'
+    assert single.stat().st_size>100_000_000
+    shutil.move(str(single),str(dest/single.name))
 hint=(base/'工作台'/'先读我.txt').read_text(encoding='utf-8-sig').strip()
 def checkpaths(paths):
     for path in paths:
         content=path.read_text(encoding='utf-8-sig')
         if path.suffix=='.html':links=re.findall(r'<a [^>]*href="([^"]+)"',content)
-        else:links=re.findall(r'\]\((\.[^)]+)\)',content)
+        else:links=re.findall(r'\]\((\.[^)]+)\)',content)+re.findall(r'(?:href|src)="(\.[^"]+)"',content)
         for u in links:
             if u.startswith('.'):
                 # 模板由构建脚本写到压缩包根目录，按最终页面位置解析相对链接。
@@ -81,14 +99,14 @@ def package(folder,kind):
         raise ValueError(kind+'包与项目许可不一致')
     files=sorted(p for p in folder.rglob('*') if p.is_file())
     checkpaths([f for f in files if f.suffix in {'.md','.html'}])
-    zname=dest/('Galaxy_清洗工作台_v0.7.5_'+kind+'.zip')
+    zname=dest/(f'OpenFuZhuang-v{version}-{suffix[kind]}.zip' if args.github else f'Galaxy_清洗工作台_v{version}_{kind}.zip')
     with zipfile.ZipFile(zname,'x',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
         for p in files:
             b=p.read_bytes()
             if p.suffix=='.zip':
                 with zipfile.ZipFile(p) as sub:
                     assert sub.testzip() is None and len(sub.namelist())==(5 if p.parent.name=='多视角' else 6) and all(s.endswith('.png') and '/' not in s for s in sub.namelist())
-            if p.suffix not in {'.xlsx','.pdf','.zip'} and 'vendor' not in p.parts and '模型' not in p.parts and '第三方许可' not in p.parts:
+            if p.suffix not in {'.xlsx','.pdf','.zip','.png'} and 'vendor' not in p.parts and '模型' not in p.parts and '第三方许可' not in p.parts:
                 text=b.decode('utf-8-sig')
                 assert not any(f in text for f in ['\uFFFD', 'C:'+chr(92)+'Users'+chr(92), 'D:'+chr(92)+'Orca'+chr(92),'file:'+'///']),p
             info=zipfile.ZipInfo(p.relative_to(folder).as_posix(),(2026,12,21,0,0,0))
@@ -178,4 +196,6 @@ for name in ['品牌交图说明.pdf','品牌款图模板.xlsx','分图模板.xl
     shutil.copyfile(slim/name,handoff/name)
 include_optional(handoff)
 package(handoff,'品牌交图')
-(dest/'SHA256.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in sorted(dest.glob('*.zip'))),encoding='utf-8')
+attachments=sorted(p for p in dest.iterdir() if p.suffix in ('.zip','.html'))
+assert len(attachments)==(5 if args.github else 4)
+(dest/('SHA256SUMS.txt' if args.github else 'SHA256.txt')).write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in attachments),encoding='utf-8',newline='\n')

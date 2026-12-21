@@ -173,6 +173,7 @@ def check(browser,root):
     print('PASS 锁定原表角色，原表标签齐全不重复询问，空白占位图可留空')
     jump(args.app)
     L('#dropzone').wait_for()
+    L('#inspectFirst').check()
     L('#files').set_input_files([str(photo),str(known)])
     L('#tableKind').wait_for()
     action('check')
