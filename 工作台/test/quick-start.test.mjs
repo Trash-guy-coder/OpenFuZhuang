@@ -33,6 +33,9 @@ test('试算后仍核对待核行、未配款、图片问题及不可直接交�
   const ok={stats:{ok:6},binding:{unbound:0}};
   assert.equal(nextPreviewStep(ok),4);
   assert.equal(nextPreviewStep({...ok,stats:{ok:6,dupe:1}}),4);
+  assert.equal(nextPreviewStep({...ok,photos:{stats:{missing:2},issues:[{},{}]}}),4);
+  assert.equal(nextPreviewStep({...ok,photos:{stats:{missing:1},issues:[{},{}]}}),3);
+  assert.equal(nextPreviewStep({...ok,photos:{stats:{missing:1,unmatched:1},issues:[{}]}}),3);
   for(const x of [{stats:{hold:1,ok:5}},{stats:{ok:0}},{stats:{ok:1,skip:2}},{binding:{unbound:1}},
     {photos:{issues:[{}]}},{photos:{stats:{review:1}}},{photos:{unassigned:1}}])
     assert.equal(nextPreviewStep({...ok,...x}),3);

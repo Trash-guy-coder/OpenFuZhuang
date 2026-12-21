@@ -6,6 +6,23 @@
 .importCopy{grid-row:1/3;align-self:center}
 .intro.importBand h1{font-size:clamp(29px,2.55vw,42px);letter-spacing:-.045em}
 .intro.importBand p{font-size:15px;margin-top:11px}
+.importBand .link.pickBatch{display:inline;vertical-align:baseline;font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:4px;color:inherit;padding:0;min-height:0}
+.intakeList{display:grid;gap:0;max-height:38vh;overflow:auto;border-block:1px solid #dadad6}
+.intakeItem{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;min-width:0;padding:14px 3px;font-weight:550;cursor:pointer}
+.intakeItem + .intakeItem{border-top:1px solid #eee}
+.intakeItem:hover{background:#f6f6f4}
+.intakeItem span{overflow-wrap:anywhere}
+.intakeItem input{width:17px;height:17px;margin:0;accent-color:#111;cursor:pointer}
+.intakeItem small{color:#60605c;font-weight:400}
+#intakeCount{font-size:14px;color:#30302e}
+.jumpStyle{gap:7px;min-width:0}
+.jumpStyle :is(input,select){width:100%;max-width:100%;min-width:0}
+.jumpStyle label{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.jumpStyle small{font-size:12px;line-height:1.55;color:#5b5b56;overflow-wrap:anywhere}
+@media(max-width:540px){
+  .intakeItem{grid-template-columns:auto minmax(0,1fr);gap:5px 11px}
+  .intakeItem small{grid-column:2}
+}
 .importActions{justify-content:end;gap:10px}
 .importActions button{font-size:15px;padding:11px 24px;min-height:49px}
 .importActions kbd{font:12px Arial,sans-serif;background:#f1f1ef;border:1px solid #dbdbd6;padding:3px 6px;white-space:nowrap}

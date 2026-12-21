@@ -2,7 +2,7 @@
 // 交付表使用显式文本单元格。边写行边压缩，避免同时建立几百万个 SheetJS 单元格和一份巨大的 XML 字符串。
 function createReviewWorkbook(fflate,notify=()=>{}){
   const {Zip,ZipDeflate}=fflate;
-  const enc=new TextEncoder(),pieces=[],names=[];
+  const enc=new TextEncoder(),pieces=[],names=[],destinations=[];
   const archive=new Zip((err,b)=>{if(err)throw err;pieces.push(b)});
   const decl='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
   const doc='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -18,10 +18,22 @@ function createReviewWorkbook(fflate,notify=()=>{}){
     archive.add(sink);
     return (s,done=true)=>sink.push(enc.encode(s),done);
   }
-  function sheet(name,rows,widths=[]){
+  // 出口只接受程序生成的表名和行号。只写工作簿内部定位，不创建外链或公式。
+  function sheet(name,rows,widths=[],links=[]){
     const header=rows[0],max=header.length,lead=name==='使用说明';
+    const wrapped=lead||name==='问题汇总';
+    const places=new Map();
+    for(const {row,column=1,target,line=1} of links){
+      if(!Number.isInteger(row)||row<2||row>rows.length||!Number.isInteger(column)||column<1||column>max||
+        !rows[row-1][column-1]||!Number.isInteger(line)||line<1||typeof target!=='string'||
+        !/^[\p{L}\d_.-]{1,31}$/u.test(target))throw Error('核对表中有无效的工作表定位。');
+      const cell=col(column)+row;
+      if(places.has(cell))throw Error('核对表中有重复定位。');
+      places.set(cell,`'${target}'!A${line}`);
+      destinations.push({target,line});
+    }
     const cols=header.map((_,i)=>col(i+1)),range='A1:'+cols.at(-1)+rows.length;
-    names.push(name);
+    names.push({name,count:rows.length});
     const flush=file('xl/worksheets/sheet'+names.length+'.xml');
     let xml=decl+'<worksheet xmlns="'+ns+'"><dimension ref="'+range+'"/><sheetViews><sheetView workbookViewId="0">'+
       (lead?'':'<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>')+'</sheetView></sheetViews>'+
@@ -31,12 +43,20 @@ function createReviewWorkbook(fflate,notify=()=>{}){
       }).join('')+'</cols><sheetData>';
     for(let i=0;i<rows.length;i++){
       const row=rows[i],n=i+1;
-      xml+='<row r="'+n+'"'+(!i?' ht="28" customHeight="1"':'')+'>';
+      let height=0;
+      if(wrapped&&i){
+        const lines=row.reduce((m,v,j)=>{
+          const len=String(v??'').replace(/[^\u0000-\u007f]/g,'XX').length;
+          return Math.max(m,Math.ceil(len/Math.max(8,(widths[j]||21)-4)));
+        },1);
+        height=Math.min(138,lines*18+10);
+      }
+      xml+='<row r="'+n+'"'+(!i?' ht="30" customHeight="1"':height?' ht="'+height+'" customHeight="1"':'')+'>';
       for(let j=0;j<max;j++){
         const v=row[j];
         if(v==null||v==='')continue;
         const addr=cols[j]+n;
-        const style=i?'':' s="1"';
+        const style=!i?' s="1"':places.size&&places.has(addr)?' s="2"':wrapped?' s="3"':'';
         if(typeof v==='number')xml+='<c r="'+addr+'"'+style+'><v>'+v+'</v></c>';
         else xml+='<c r="'+addr+'"'+style+' t="inlineStr"><is><t xml:space="preserve">'+clean(v)+'</t></is></c>';
       }
@@ -46,9 +66,14 @@ function createReviewWorkbook(fflate,notify=()=>{}){
         notify('写入 '+name,n,rows.length);
       }
     }
-    flush(xml+'</sheetData>'+(!lead&&rows.length>1?'<autoFilter ref="'+range+'"/>':'')+'</worksheet>');
+    const anchors=places.size?'<hyperlinks>'+[...places].map(([ref,location])=>
+      '<hyperlink ref="'+ref+'" location="'+clean(location)+'"/>').join('')+'</hyperlinks>':'';
+    flush(xml+'</sheetData>'+(!lead&&rows.length>1?'<autoFilter ref="'+range+'"/>':'')+anchors+'</worksheet>');
   }
   function finish(){
+    const lengths=new Map(names.map(({name,count})=>[name,count]));
+    if(lengths.size!==names.length||destinations.some(({target,line})=>line>(lengths.get(target)||0)))
+      throw Error('核对表定位不完整，未生成文件。');
     file('[Content_Types].xml')(decl+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'+
       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'+
       '<Default Extension="xml" ContentType="application/xml"/>'+
@@ -59,16 +84,19 @@ function createReviewWorkbook(fflate,notify=()=>{}){
       '<Relationship Id="rId'+(i+1)+'" Type="'+doc+'/'+kind+'" Target="'+target+'"/>').join('')+'</Relationships>';
     file('_rels/.rels')(relationships([['officeDocument','xl/workbook.xml']]));
     file('xl/workbook.xml')(decl+'<workbook xmlns="'+ns+'" xmlns:r="'+doc+'"><sheets>'+
-      names.map((name,i)=>'<sheet name="'+clean(name)+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>').join('')+'</sheets></workbook>');
+      names.map(({name},i)=>'<sheet name="'+clean(name)+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>').join('')+'</sheets></workbook>');
     file('xl/_rels/workbook.xml.rels')(relationships([...names.map((n,i)=>['worksheet','worksheets/sheet'+(i+1)+'.xml']),['styles','styles.xml']]));
     file('xl/styles.xml')(decl+'<styleSheet xmlns="'+ns+'">'+
-      '<fonts count="2"><font><sz val="11"/><name val="微软雅黑"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="微软雅黑"/></font></fonts>'+
+      '<fonts count="3"><font><sz val="11"/><name val="微软雅黑"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="微软雅黑"/></font>'+
+      '<font><u/><sz val="11"/><color rgb="FF14567C"/><name val="微软雅黑"/></font></fonts>'+
       '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'+
-      '<fill><patternFill patternType="solid"><fgColor rgb="FF075949"/><bgColor indexed="64"/></patternFill></fill></fills>'+
+      '<fill><patternFill patternType="solid"><fgColor rgb="FF191919"/><bgColor indexed="64"/></patternFill></fill></fills>'+
       '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'+
       '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'+
-      '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'+
-      '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf></cellXfs>'+
+      '<cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'+
+      '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf>'+
+      '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>'+
+      '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf></cellXfs>'+
       '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>');
     archive.end();
     const result=new Uint8Array(pieces.reduce((n,b)=>n+b.length,0));

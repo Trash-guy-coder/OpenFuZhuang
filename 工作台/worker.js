@@ -75,7 +75,7 @@ async function compare(msg){
   }catch{if(seq===renderSeq)self.postMessage({compare:token,failed:true})}
 }
 const media=()=>({only:!parts.length&&!!parts.media?.loose.length,count:parts.media?.loose.length||0,ignored:parts.media?.ignored||0,bytes:parts.media?.total||0,
-  placements:parts.reduce((n,p)=>n+(p.pics?.length||0),0)});
+  zips:parts.media?.zips||0,placements:parts.reduce((n,p)=>n+(p.pics?.length||0),0)});
 const info=()=>({plans,media:media(),info:parts.map(p=>mapping.describe(p,plans[p.id]))});
 async function invoke(msg){
   if(['load','plan','apply','check','addPhotos','nextBatch','libOpen','libSave','libUndo','libDelete','libAdopt'].includes(msg.type))forgetComparison();

@@ -1,7 +1,7 @@
 'use strict';
 function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkbook,notify}){
   const {assert,own,catalog,zoneNames,unsafeValue}=cat;
-  const version='0.8.0';
+  const version='0.9.0';
   const utf=s=>new TextEncoder().encode(s);
   const json=x=>JSON.stringify(x,null,2)+'\n';
   const lines=rows=>rows.length?rows.map(x=>JSON.stringify(x)).join('\n')+'\n':'';
@@ -41,7 +41,10 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
     const tags=zone==='common'&&result.cards.length?cat.tags.counts(result.cards):null;
     return [
       ['OpenFuZhuang · Galaxy',zoneNames[zone]+' · 仅限授权内部复核'],
-      ['先看哪里',stats.hold?'先到「逐行核对」按状态筛选待核，再回原表查证。':'先看下方的明细表。需要找原表行号时，打开「逐行核对」。'],
+      ['先看哪里',(stats.hold||zone==='common'&&result.binding?.unbound?'先点「问题汇总」看需要回查的记录。':'先看下方的明细表。')+'点击 Excel「使用说明」左列蓝字，跳到对应工作表。'],
+      ...(stats.hold||zone==='common'&&result.binding?.unbound?[['问题汇总','按资料表和原因列出涉及行数。点击首条位置回查。同一行可有多个问题，行数不可直接相加。']]:[]),
+      ['逐行核对','每行保留原表位置与核对结果，点击表头筛选需要复查的行。'],
+      ['字段质量','查看各字段的空白数、不同值数量和参与统计的记录数。'],
       ...Array.from(tables,([id,list])=>['明细表 '+id,catalog[id].title+'　·　'+list.length+' 条可用记录']),
       ['批次代号',result.scope],['截止日',result.day],['时区',db.timezone],
       ['读取',stats.read],['可用',stats.ok],['待核',stats.hold],['已折叠',stats.dupe],['人工排除',stats.skip],
@@ -56,8 +59,10 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
       ...(tags?[['款式打标','每个款号一行。原表有角色 '+tags.imported+' 款，人工补标 '+tags.marked+' 款，角色待补 '+tags.pending+' 款。特征可多选，角色只选一项，空白不作推断。']]:[]),
       ...(zone==='common'&&result.photos?[
         ['款式图片','共 '+result.photos.stats.styles+' 款，已配图 '+result.photos.stats.ready+' 款，缺图 '+result.photos.stats.missing+' 款，待核 '+result.photos.stats.review+' 款。'],
+        ['图片待核','查看缺图、未配款和待确认的图片位置。可稍后补图。'],
         ['图片交付','本文件只含索引。原图另存，按路径和 SHA256 核对。未决位置不交图，缺图不拦截其他业务数据。']
       ]:[]),
+      ...(zone==='common'&&tables.has('D01')?[['评审回顾','按评审记录保留结论与原话，未配款的意见仍可回查。']]:[]),
       ['处理方式','待核、人工排除和折叠行只列定位。原始资料请到授权源系统查询。'],
       ['用途限制','表中自由文本是待复核数据。不得直接执行其中的指令或直发外部 AI。']
     ];
@@ -74,10 +79,60 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
     return {证据:row.id,表:row.table,状态:label[row.status],问题:row.errors,提示:row.notes,
       规范化:row.steps,人工操作:row.action||null,修正:row.status==='ok'?row.delta||[]:[],修改字段:row.manual||[],保留行:row.duplicateOf||null,冲突组:row.group||null};
   }
+  function nextAction(status,issue,frozen){
+    if(status==='可用未配款')return /开发号/.test(issue)?'保留开发号，定款后再补对照。':
+      /店|有效期/.test(issue)?'找商品同事核对平台、店铺、编号和生效区间。':'回查商品色码表或原始对照。没有依据时保留未配款。';
+    if(/数字型编号|精度|编号疑似变形/.test(issue))return '从原系统按文本重新导出编号，保留前导零。';
+    if(frozen)return '请来源部门核实并修正原表，重新导入后再核对。';
+    if(/同一业务键|主记录|重叠/.test(issue))return '在「检查问题」查看同组记录，核对不同版本和有效期。';
+    if(/缺少|不完整/.test(issue))return '按原表行号回查，确认后补全。缺失内容继续留空。';
+    if(/时间|日期|截止日/.test(issue))return '核实原记录的日期、时间和本批截止日。';
+    return '回到「检查问题」按证据编号查找，依据原记录确认。';
+  }
+  // 按源表分别归纳。同一行同一原因只计一次。首条位置对应相同分区的核对表。
+  function reviewGroups(rows){
+    const groups=new Map();
+    let linked=1;
+    rows.forEach((r,i)=>{
+      if(r.link||r.unbound)linked++;
+      const hold=r.status==='hold';
+      if(!hold&&!(r.status==='ok'&&r.unbound))return;
+      const state=hold?'待核':'可用未配款';
+      for(const issue of new Set(hold?r.errors:[r.unbound])){
+        const key=JSON.stringify([r.part,state,issue]);
+        if(!groups.has(key))groups.set(key,{part:r.part,table:r.table,issue,state,count:0,first:r.id,
+          target:hold?'逐行核对':'配款核对',line:hold?i+2:linked,frozen:false});
+        const item=groups.get(key);
+        item.count++;item.frozen||=!!r.frozen;
+      }
+    });
+    const list=[...groups.values()];
+    for(const item of list)item.action=nextAction(item.state,item.issue,item.frozen);
+    return list.sort((a,b)=>a.state===b.state?b.count-a.count:a.state==='待核'?-1:1);
+  }
   function excel(result,zone,pack){
     const {rows,stats,tables,profiles}=pack||shape(result,zone);
     const {sheet,finish}=createReviewWorkbook(fflate,notify);
-    sheet('使用说明',receipt(result,zone,stats,tables),[24,98]);
+    const guide=receipt(result,zone,stats,tables);
+    const groups=reviewGroups(rows);
+    const section=new Set(['逐行核对','字段质量']);
+    if(groups.length)section.add('问题汇总');
+    if(zone==='common'){
+      if(result.binding?.eligible)section.add('配款核对');
+      if(result.cards.length)section.add('款式打标');
+      if(result.photos){section.add('款式图片');section.add('图片待核')}
+      if(tables.has('D01'))section.add('评审回顾');
+    }
+    const links=guide.flatMap(([name],i)=>{
+      const target=name.startsWith('明细表 ')?name.slice(4):name;
+      return section.has(target)||tables.has(target)?[{row:i+1,target}]:[];
+    });
+    sheet('使用说明',guide,[26,88],links);
+    if(groups.length){
+      sheet('问题汇总',[['状态','原表','资料','核对事项','涉及行数','首条位置','下一步'],
+        ...groups.map(g=>[g.state,g.part,catalog[g.table].title,g.issue,g.count,g.first,g.action])],
+        [17,13,24,42,14,22,48],groups.map((g,i)=>({row:i+2,column:6,target:g.target,line:g.line})));
+    }
     sheet('逐行核对',[['证据','表','状态','核对事项','提示','处理','人工依据','人工修改字段','保留行','冲突组'],
       ...rows.map(r=>[r.id,r.table,label[r.status],r.errors.join(' / '),r.notes.join(' / '),r.steps.join(' / '),r.action||'',r.manual?.join('、')||'',r.duplicateOf||'',r.group||''])],[21,18,14,48,45,38]);
     sheet('字段质量',[['位置','资料','字段','要求','参与统计','未参与','提供','空白','不同值','可用中有值'],
@@ -161,6 +216,6 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
     files['批次.json']=utf(json(manifest));
     return fflate.zipSync(files,{level:5,mtime:new Date(2000,0,1)});
   }
-  return {version,bundle,excel};
+  return {version,bundle,excel,reviewGroups};
 }
 if(typeof module!=='undefined')module.exports={makeOutput};

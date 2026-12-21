@@ -20,7 +20,8 @@ node 自动整理.mjs --scope BrandA --out "新结果" "商品色码.xlsx" "退�
 
 - 已有经确认的同品牌列规则就附加 `--rules "列规则.json"`。不猜品牌、店铺、财务单位或统计口径。没有代号可省略 `--scope` 临时清洗，明确品牌后再复用规则。未指定截止日采用本机当日，汇报时说明。不补猜原表日期。
 - 省略 `--out` 做内存检查，不写业务文件，此时不要传 `--previews`。用户需要看图且有权在本机留预览时再加 `--previews`。原图独立保管，仅明确要求另存原件时用 `--originals`。
-- 读取标准输出中唯一的 JSON。解析 `status`、`sheets`、`stats`、`binding`、`photos`、`styleTags`、`featureTags`、`warnings`、`ignored`、`files`。不要把退出码 2 当成崩溃反复执行。
+- 读取标准输出中唯一的 JSON。解析 `status`、`sheets`、`stats`、`binding`、`photos`、`styleTags`、`featureTags`、`todo`、`reviewGroups`、`warnings`、`ignored`、`files`。不要把退出码 2 当成崩溃反复执行。
+- 普通业务区优先看 `reviewGroups.items`。每组有表号、原因、涉及行数、首条位置 `first` 和建议核对方法 `action`。最多展示前 12 组，全量组数见 `total`。同一行可有多个原因，不能按组相加代替行数。`restrictedHold` 只报受限待核总数，将获授权的负责人引导至相应分区 Excel，勿回显明细。
 
 |状态|退出码|处理方式|
 |---|---|---|
@@ -30,6 +31,8 @@ node 自动整理.mjs --scope BrandA --out "新结果" "商品色码.xlsx" "退�
 |error|1|核实提示和文件格式。不要改写原件或覆盖旧结果。|
 
 ## 缺角色或待确认特征时交给商品负责人
+
+- 优先用 `todo.styles` 汇报不同款数。`roles` 和 `featureReview` 是两项工作量，`both` 是同时有两项待办的款数。例如同一款既缺角色又要核特征时，负责人只需处理一款。旧版报告再按下方字段计算。
 
 - 完成字段核对后，检查 `styleTags.pending`（待补角色）和 `featureTags.pending`（有图且待核特征）。两者可重叠，合计待办款数为 `styleTags.pending + featureTags.only`，若 `featureTags.enabled` 为 false 只计角色。指定 `--out` 后，有 `styleTags.page` 就给使用者本机页面链接和这两项数量。`ready` 不代表标签齐全。不要让使用者在聊天里逐款重填。
 - 已配整款图时在本机预选缺失的特征。默认按整款预先分析最多 48 张图，较大的批次可加 `--all-features` 全量预选。若有 `deferred` 提醒可在打标页「补看原图」继续。没有启用 `--previews` 时也可临时补看。模型或解码失败时保留人工选择。

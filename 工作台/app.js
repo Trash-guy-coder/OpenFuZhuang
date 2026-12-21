@@ -25,7 +25,7 @@ const empty=(title,desc)=>`<div class="empty">${icon('ok',30)}<strong>${esc(titl
 const notice=(t,w=false)=>`<div class="notice${w?' warn':''}">${esc(t)}</div>`;
 const selected=(id)=>batch.plans[id];
 const today=()=>new Date(Date.now()+28800000).toISOString().slice(0,10);
-const fresh=()=>({step:1,tagEdits:new Map(),tagCursor:'',demo:false,info:[],plans:{},scope:'本地批次',day:today(),part:null,edits:{},rules:[],result:null,attach:{},links:{},saved:false,
+const fresh=()=>({step:1,tagEdits:new Map(),tagCursor:'',demo:false,info:[],plans:{},scope:'本地批次',day:today(),part:null,edits:{},rules:[],result:null,attach:{},links:{},saved:false,kept:new Set(),
   media:{count:0,placements:0,bytes:0},photoChoices:[],bareView:'',requirePhotos:true,photoSearch:'',photoFilter:'',undo:[],redo:[],tab:'hold',filter:'',q:'',page:0,active:null,zone:null,card:0});
 let batch=fresh(),catalog={},zones={},meta,worker,workerSrc,busy=false,timer,waitTimer,draft=[],dirty=false;
 // 只记住本次打开页面时的选择，离开页面不留品牌或表头信息。
@@ -43,6 +43,7 @@ function toast(msg){
   timer=setTimeout(()=>$('toast').hidden=true,4200);
 }
 function modal(title,html){
+  pendingIntake=null;
   const dialog=$('dialog');
   dialog.classList.remove('wideModal','lookModal','resourceModal');
   if(dialog.classList.contains("photoDialog"))releasePhotos();
@@ -50,7 +51,7 @@ function modal(title,html){
   if(!dialog.open)dialog.showModal();
   dialog.scrollTop=0;
 }
-function close(){if($('dialog').open)$('dialog').close()}
+function close(){pendingIntake=null;if($('dialog').open)$('dialog').close()}
 function error(e){
   if(e?.cancelled)return;
   const msg=e?.message||'操作没有完成，请检查文件后重试。';
@@ -149,14 +150,17 @@ function go(step){
 }
 function askReset(){
   if(batch.demo&&batch.instant&&!batch.tagEdits.size&&!batch.undo.length&&!batch.redo.length&&!Object.keys(batch.edits).length)return clear();
-  modal('清空这批资料？',`<p>这会移除本机页面里的文件、临时修正与对照。已下载的资料包和原文件保留。</p><div class="btns end">${btn('close','保留当前批次')}${btn('yesClear','清空并重新开始','primary')}</div>`);
+  const pending=outstandingWork();
+  modal('清空这批资料？',`<p>这会移除本机页面里的文件、临时修正与对照。已下载的资料包和原文件保留。</p>
+    ${pending.length?notice(pending.map(k=>zones[k]).join('、')+'有尚未另存的人工修改。要下次接着做，请先保存进度。',true):''}
+    <div class="btns end">${btn('close','保留当前批次')}${btn('yesClear','清空并重新开始',pending.length?'danger':'primary')}${pending.length?btn('progress','先保存进度','primary'):''}</div>`);
 }
 function home(){
   return `${library?libBar():''}
   <section class="intro importBand" id="dropzone">
     <div class="importCopy">
       <h1>把报表拖到这里</h1>
-      <p>一份 Excel 或 CSV 就能开始。有款图时，可以和报表一起选。</p>
+      <p>一份 Excel 或 CSV 就能开始。报表和款图在一起时，${btn('batchFolder','选择文件夹','link pickBatch')}。</p>
     </div>
     <div class="importActions">
       ${btn('pick',icon('plus',19)+'选择文件','primary big chooseKey')}
@@ -180,8 +184,10 @@ function departmentSheets(){
 function help(){
   modal('第一次用，先整理一份表',`<div><h3>1　选文件，或者直接粘贴</h3><p>没准备资料时，先试首页的示例。有表时，从 WPS 复制表头和明细，在首页按 Ctrl + V。款号、SKU 保留为文本，ET 先另存为 XLSX，公式请复制为值。</p></div>
   <div><h3>2　只处理提示你的地方</h3><p>列名清楚会自动整理。看见「核对字段」，先看标出的表和列。待核记录不会算进可用行，未配款的记录也不会随意归到某款。要先看每列或复用规则，导入前勾选「每次先核对字段」。</p></div>
-  <div><h3>3　下载 Excel，打开看结果</h3><p>先看「使用说明」，再看明细和「款式打标」。图片只放索引，原图另存。未确认的 AI 预选不算正式特征。关掉页面会清空临时资料。</p></div>
-  <details><summary>想接着上次的资料做</summary><p>先打开对应品牌的款式库，再导入新增资料。检查后预览入库变化，确认存入并另存加密备份。受限资料分开交付。</p></details>
+  <div><h3>3　下载 Excel，打开看结果</h3><p>点「使用说明」左列蓝字跳到明细。有问题先看「问题汇总」，点「首条位置」回查。图片只放索引，原图另存。未确认的 AI 预选不算正式特征。</p></div>
+  <details><summary>报表和款图分两次交</summary><p>有表先拖表，有图再拖到结果页。也可以一起选专用文件夹，表和图片 ZIP 放第一层，散图可以放子目录。按款号或 SKU 找到对应款，核对原图。</p></details>
+  <details><summary>这批还没做完</summary><p>关闭页面会清空临时资料。先点「核对进度」保存，按原顺序重新选同一批原表和图片，再读取进度文件。修改原表会让旧进度失效。</p></details>
+  <details><summary>下批还要用这批的款号</summary><p>先打开对应品牌的款式库，再导入新增资料。检查后预览入库变化，确认存入并另存加密备份。受限资料分开交付。</p></details>
   <div class="btns end">${btn('licenses','项目与第三方许可','link')}</div>`);
 }
 function validBatch(){
@@ -336,26 +342,56 @@ async function applyRecipe(file){
   batch.plans=r.plans;batch.info=r.info;batch.rules=r.rules;render();
   modal('已对照表头',`<p>共匹配 ${r.matched.length} 张表。${r.matched.length?'已套用相同表头的字段规则，固定店铺和账号请重新确认。':'未匹配的表继续使用当前映射，请核对列序和列名。'}</p><p>载入 ${r.rules.length} 条人工对照，清洗后可在「批量对照」里复核或移除。</p><div class="btns end">${btn('close','继续核对','primary')}</div>`);
 }
+function reviewZones(){
+  if(!batch.result)return [];
+  return Object.entries(batch.result.zones).filter(([key,s])=>s.edited||key==='common'&&(batch.tagEdits.size||batch.rules.length||batch.result.photos?.stats.confirmed||Object.keys(batch.links).length||Object.keys(batch.attach).length));
+}
+function outstandingWork(){
+  if(batch.demo)return [];
+  return reviewZones().map(([zone])=>zone).filter(zone=>!batch.kept.has(zone));
+}
+function recordOutput(zone){
+  // 草稿和仍待核的手改内容不会写入正式数据，不能用一次普通导出清除提醒。
+  if(zone==='common'&&[...batch.tagEdits.values()].some(v=>v.review?.draft))return;
+  if(batch.result.rows.some(r=>r.zone===zone&&r.action&&r.status==='hold'))return;
+  batch.kept.add(zone);
+}
 function progress(){
-  const available=Object.entries(batch.result.zones).filter(([key,s])=>s.edited||key==='common'&&(batch.tagEdits.size||batch.rules.length||batch.result.photos?.stats.confirmed||Object.keys(batch.links).length||Object.keys(batch.attach).length));
-  const buttons=available.map(([key,s])=>btn('saveProgress',icon('download')+'保存'+zones[key]+'进度 · '+s.edited+' 行','soft',`data-zone="${key}"`)).join('');
+  const available=reviewZones();
+  const buttons=available.map(([key,s])=>{
+    const edits=[s.edited?fmt(s.edited)+' 行修正':'',key==='common'&&batch.tagEdits.size?fmt(batch.tagEdits.size)+' 款打标':''].filter(Boolean);
+    return btn('saveProgress',icon('download')+'保存'+zones[key]+'进度'+(edits.length?' · '+edits.join('、'):''),'soft',`data-zone="${key}"`);
+  }).join('');
   modal('分次核对',`<p>进度文件含人工修正、款式打标、配款编号、已确认的对照和选图摘要，不含原图或整张源表。此文件未加密，请按分区妥善保管，勿对外发送。更改款式库后请重新核对配款。</p>
     ${buttons||notice('打标、逐行修正、配款、词语对照或人工选图后即可保存。')}
-    <hr><div><h3>继续之前的核对</h3><p>按原顺序导入同一批文件和图片，使用同一批次代号、列对应和图片类型，开始清洗后在这里读取进度。按当前截止日重新检查。源表变化时，旧修正不会套用。</p></div>
+    <hr><div><h3>继续之前的核对</h3><p>按原顺序导入同一批文件和图片，使用相同代号、列对应和图片类型，清洗后再读取进度。含打标时须沿用原截止日。原表有变动就不会套用旧修正。</p></div>
     <div class="btns end">${btn('close','取消')}${btn('loadProgress','读取进度文件','primary')}</div>`);
 }
 async function saveProgress(zone){
   const data=await rpc('checkpoint',{options:options(),zone,tags:zone==='common'?tagFile():undefined});
-  download(JSON.stringify(data)+'\n','Galaxy-'+batch.scope+'-'+zones[zone]+'-工作进度.json','application/json');
+  const bytes=new TextEncoder().encode(JSON.stringify(data)+'\n');
+  if(bytes.length>20*1024*1024)throw Error('进度超过 20 MiB，请先导出本批结果，再按批次拆分原表。');
+  download(bytes,'Galaxy-'+batch.scope+'-'+zones[zone]+'-'+batch.day+'-工作进度.json','application/json');
+  batch.kept.add(zone);
   close();toast('进度文件已生成，请将它与对应的原表分开妥善保管。');
 }
 async function loadProgress(file){
   if(file.size>20*1024*1024)throw Error('进度文件过大，请检查来源。');
   let data;
   try{data=JSON.parse((await file.text()).replace(/^\uFEFF/,''))}catch{throw Error('进度文件无法读取，请选择工作台生成的进度 JSON。')}
-  const change=await rpc('restore',{options:options(),file:data,tags:data.zone==='common'?tagFile():undefined},'正在核对原表与进度');
+  let day=batch.day;
+  if(data?.styleTags&&data.zone==='common'&&data.scope===batch.scope&&typeof data.day==='string'&&data.day!==day&&/^\d{4}-\d{2}-\d{2}$/.test(data.day)){
+    if(reviewZones().length||Object.keys(batch.result.zones).length!==1||library)
+      throw Error('打标进度使用 '+data.day+' 作为截止日。请先保存当前进度，用相同的原表和原截止日重新核对。');
+    if(!window.confirm('打标进度的截止日是 '+data.day+'，本批为 '+day+'。按原截止日重新核对这批资料并读取进度吗？'))return;
+    day=data.day;
+  }
+  const change=await rpc('restore',{options:options({day}),file:data,tags:data?.zone==='common'?tagFile():undefined},'正在核对原表与进度');
+  const prior=reviewZones().some(([key])=>key===data.zone);
+  if(day!==batch.day)change.day=day;
   await commit(change);
-  toast('已恢复'+zones[data.zone]+'进度，按当前截止日复核。可撤销。');
+  if(!prior)batch.kept.add(data.zone);
+  toast('已恢复'+zones[data.zone]+'进度，按 '+batch.day+' 复核。可撤销。');
 }
 function profile(part=batch.result.sources[0].part){
   const profiles=batch.result.profiles, p=profiles.find(x=>x.part===part);
@@ -368,15 +404,18 @@ function profile(part=batch.result.sources[0].part){
   `);
 }
 function issuePick(){
+  if(!['hold','notes','unbound'].includes(batch.tab)){batch.issue='';return ''}
   const agg=new Map();
   for(const row of batch.result.rows){
-    if(batch.tab==='hold'&&row.status==='hold'||batch.tab==='notes'&&row.status==='ok'){
-      for(const msg of batch.tab==='notes'?row.notes:row.errors)agg.set(msg,(agg.get(msg)||0)+1);
-    }
+    if(batch.filter&&row.part!==batch.filter)continue;
+    const reasons=batch.tab==='unbound'&&row.unbound?[row.unbound]:
+      batch.tab==='hold'&&row.status==='hold'?row.errors:batch.tab==='notes'&&row.status==='ok'?row.notes:null;
+    if(reasons)for(const msg of reasons)agg.set(msg,(agg.get(msg)||0)+1);
   }
   if(!agg.has(batch.issue))batch.issue='';
   if(agg.size<2){batch.issue='';return '';}
-  return `<div class="filters" style="padding-top:0"><select id="issue" style="max-width:100%;width:100%" aria-label="按问题筛选">${opt('','按问题筛选 · '+agg.size+' 类',batch.issue)}${[...agg.entries()].sort((a,b)=>b[1]-a[1]).map(([msg,n])=>opt(msg,n+' 条 · '+msg,batch.issue)).join('')}</select></div>`;
+  const title=batch.tab==='unbound'?'按未配款原因筛选':'按问题筛选';
+  return `<div class="filters" style="padding-top:0"><select id="issue" style="max-width:100%;width:100%" aria-label="${title}">${opt('',title+' · '+agg.size+' 类',batch.issue)}${[...agg.entries()].sort((a,b)=>b[1]-a[1]).map(([msg,n])=>opt(msg,n+' 条 · '+msg,batch.issue)).join('')}</select></div>`;
 }
 function review(){
   if(batch.media.only)return libraryPhotos(true);
@@ -392,14 +431,14 @@ function review(){
     <div class="work"><section class="panel">
       <div class="filters"><select id="which" ${batch.result.sources.length===1?'hidden':''} aria-label="筛选资料表">${opt('','全部资料表',batch.filter)}${batch.result.sources.map(src=>opt(src.part,src.part+' · '+summaryName(src.table),batch.filter)).join('')}</select>
       <input type="search" id="search" value="${esc(batch.q)}" aria-label="查找记录" placeholder="搜款号、SKU 或问题"></div>
-      ${issuePick()}<div class="records" id="records"></div><div id="pager" class="line pager"></div></section>
+      <div id="issuePick">${issuePick()}</div><div class="records" id="records"></div><div id="pager" class="line pager"></div></section>
       <aside class="panel pad pile selectedRow" id="detail"></aside></div>`;
 }
 function filtered(){
   const q=batch.q.trim().toLowerCase();
   return batch.result.rows.filter(r=>(!batch.filter||r.part===batch.filter)&&
     (batch.tab==='all'||batch.tab==='unbound'&&r.unbound||batch.tab==='bound'&&r.link||batch.tab==='chosen'&&r.chosen||batch.tab==='edited'&&r.action||batch.tab==='notes'&&r.status==='ok'&&r.notes.length||r.status===batch.tab)&&
-    (!batch.issue||r.errors.includes(batch.issue)||r.notes.includes(batch.issue))&&
+    (!batch.issue||(batch.tab==='unbound'?r.unbound===batch.issue:batch.tab==='hold'?r.errors.includes(batch.issue):r.notes.includes(batch.issue)))&&
     (!q||[r.id,r.table,r.link?.款号,...Object.values(r.values),...r.errors,...r.notes].join(' ').toLowerCase().includes(q)));
 }
 function drawRows(){
@@ -414,7 +453,7 @@ function drawRows(){
   $('records').innerHTML=page.length?`<table class="${withPhotos?'withPhotos':''}"><thead><tr>${withPhotos?'<th class="coverCell">款图</th>':''}<th>资料 / 位置</th><th>原始编号</th><th>核对事项</th><th>状态</th></tr></thead><tbody>${page.map(r=>{
     const key=catalog[r.table].keys;
     const identifiers=r.redacted||r.upstream?[]:[r.values.款号||r.values.开发号,r.values.SKU编码,...key.map(k=>r.values[k])].filter(Boolean);
-    const cue=r.errors.join(' · ')||r.notes.join(' · ')||r.action||r.steps.join(' · ')||(r.duplicateOf?'保留 '+r.duplicateOf:'已通过规则');
+    const cue=r.errors.join(' · ')||r.unbound||r.notes.join(' · ')||r.action||r.steps.join(' · ')||(r.duplicateOf?'保留 '+r.duplicateOf:'已通过规则');
     return `<tr data-do="select" data-row="${r.id}" tabindex="0" class="${r===current?'active':''}" aria-selected="${r===current}">
       ${withPhotos?`<td class="coverCell"><span data-cover="${r.id}">—</span></td>`:''}
       <td><strong>${esc(summaryName(r.table))}</strong><small class="mono">${r.id}</small></td>
@@ -455,7 +494,7 @@ function detail(r){
     ${!viewOnly?`<label class="stack">处理依据<select id="reason">${meta.reasons.map(t=>opt(t,t,action?.reason||meta.reasons[0])).join('')}</select></label>
     <div class="line">${btn('skip','排除这行','danger small')}${btn('edit','保存修正','primary')}</div><small>只修改本批副本，原表仍在原处。未说明的原因可以留空。</small>`:''}`;
 }
-function snapshot(){return {tagEdits:batch.tagEdits,tagCursor:batch.tagCursor,edits:batch.edits,rules:batch.rules,photoChoices:batch.photoChoices,attach:batch.attach,links:batch.links}}
+function snapshot(){return {day:batch.day,tagEdits:batch.tagEdits,tagCursor:batch.tagCursor,edits:batch.edits,rules:batch.rules,photoChoices:batch.photoChoices,attach:batch.attach,links:batch.links}}
 async function commit(change,kind='action'){
   const before=snapshot();
   const {tagEdits,tagCursor,...other}=change;
@@ -463,7 +502,14 @@ async function commit(change,kind='action'){
   if(kind==='action'){batch.undo.push(before);batch.redo=[];if(batch.undo.length>60)batch.undo.shift()}
   if(kind==='undo'){batch.undo.pop();batch.redo.push(before)}
   if(kind==='redo'){batch.redo.pop();batch.undo.push(before)}
-  Object.assign(batch,change,{result:r,card:0,saved:false});
+  const current=batch.result.cards[batch.card]?.款号;
+  if(change.edits&&change.edits!==before.edits){
+    for(const row of r.rows)if(change.edits[row.id]!==before.edits[row.id])batch.kept.delete(row.zone);
+  }
+  for(const k of ['rules','attach','links','photoChoices','tagEdits','day'])
+    if(change[k]!==undefined&&change[k]!==before[k])batch.kept.delete('common');
+  const card=Math.max(0,r.cards.findIndex(x=>x.款号===current));
+  Object.assign(batch,change,{result:r,card,saved:false});
   if(batch.tab==='unbound'&&!r.binding.unbound){batch.tab='all';batch.page=0}
   const active=r.rows.find(x=>x.id===batch.active);
   if(batch.tab==='hold'&&r.stats.hold===0){batch.tab='all';batch.page=0}
@@ -543,7 +589,7 @@ function deliver(){
   const compact=common&&batch.instant&&!stats.hold&&!r.binding.unbound&&!r.photos?.issues?.length;
   const intro=batch.demo?'先看款图和评审，再下载 Excel。点「退出示例」就能换成自己的表。':
     batch.instant?'已按原表列名整理，原文件没有改动。要修改对应关系，请回到「核对字段」。':'只把可用行写进标准表。请按权限分别保存，原表不会改动。';
-  return `<div class="title exportTitle"><div><h1>${heading}</h1><p>${intro}</p></div><div class="btns">${batch.demo&&batch.instant?'':btn('save',icon('tune')+'保存列规则')}</div></div>
+  return `<div class="title exportTitle"><div><h1>${heading}</h1><p>${intro}</p></div><div class="btns">${batch.demo?'':btn('progress',icon('clock')+'核对进度')}${batch.demo&&batch.instant?'':btn('save',icon('tune')+'保存列规则')}</div></div>
   ${Object.keys(r.zones).length>1?`<div class="scope-buttons">${Object.entries(r.zones).map(([z,c])=>btn('zone',esc(zones[z])+'　'+fmt(c.ok),'small '+(zone===z?'on':''),`data-zone="${z}"`)).join('')}</div>`:''}
   <div class="deliver${view?' hasProof':''}"><div class="pile exportActions">
   <section class="panel delivery pile"><div class="line"><h2>${zones[zone]}</h2><span>${files.length} 张表${common&&r.cards.length?'　/　'+fmt(r.cards.length)+' 款':''}</span></div>
@@ -571,6 +617,7 @@ async function operate(el){
   const {do:op,row,tab,step,part,zone,i}=el.dataset;
   if(op==='cancel'){
     if(indexing){worker.postMessage({type:'pauseVision'});$('waiting').textContent='正在完成当前图片';return}
+    if((dirty||outstandingWork().length)&&!window.confirm('取消将清空整个临时批次，未另存的修改会丢失。仍然取消吗？'))return;
     abortJob?.();await Promise.resolve();return clear();
   }
   if(busy)return;
@@ -600,6 +647,8 @@ async function operate(el){
     case 'demo':return load([],true);
     case 'sample':return download(asXlsx('三表练习'),'Galaxy-三表练习.xlsx');
     case 'pick':return $('files').click();
+    case 'batchFolder':return $('batchFolder').click();
+    case 'acceptIntake':return acceptIntake();
     case 'paste':
       modal('粘贴一张报表',`<p>从 WPS、飞书或钉钉复制表头和明细。先删除个人资料与未经授权的列。</p><label class="stack">表格内容<textarea rows="8" id="paste" spellcheck="false" placeholder="从表头开始粘贴，保持列间制表符"></textarea></label><p id="pasteHint" role="status" class="warn"></p><div class="btns end">${btn('close','取消')}${btn('readPaste','导入表格','primary')}</div>`);
       $('paste').focus();return;
@@ -617,10 +666,11 @@ async function operate(el){
     case 'check':return check();
     case 'styleTags':return startTags();
     case 'unlock':
-      if(batch.tagEdits.size||batch.undo.length||batch.redo.length||Object.keys(batch.edits).length){
-        return modal('重新核对字段？','<p>调整列对应后，逐行修正、配款和本批打标将清空。已确认的词语对照保留。</p><div class="btns end">'+btn('close','取消')+btn('unlockYes','继续调整','primary')+'</div>');
+      if(batch.tagEdits.size||batch.undo.length||batch.redo.length||Object.keys(batch.edits).length||batch.photoChoices.length||Object.keys(batch.attach).length||Object.keys(batch.links).length){
+        const warn=outstandingWork().length>0;
+        return modal('重新核对字段？','<p>调整列对应后，逐行修正、配款、选图和打标将清空。已确认的词语对照保留。原进度只能用于原来的表格和列对应。</p><div class="btns end">'+btn('close','取消')+btn('unlockYes','继续调整',warn?'danger':'primary')+(warn?btn('progress','先保存进度','primary'):'')+'</div>');
       }
-    case 'unlockYes':close();batch.tagEdits=new Map();batch.tagCursor='';batch.photoChoices=[];batch.attach={};batch.links={};batch.saved=false;batch.result=null;batch.undo=[];batch.redo=[];batch.edits={};render();return;
+    case 'unlockYes':close();batch.kept.clear();batch.tagEdits=new Map();batch.tagCursor='';batch.photoChoices=[];batch.attach={};batch.links={};batch.saved=false;batch.result=null;batch.undo=[];batch.redo=[];batch.edits={};render();return;
     case 'backResults':return go(batch.instant?nextPreviewStep(batch.result):3);
     case 'delivery':return go(4);
     case 'zone':batch.zone=zone;render();return;
@@ -628,16 +678,17 @@ async function operate(el){
       const x=op==='excel',data=await rpc(x?'excel':'bundle',{zone:batch.zone,tags:batch.zone==='common'?tagFile():undefined},'正在生成交付文件');
       const filename='Galaxy-'+batch.scope+'-'+batch.day+'-'+zones[batch.zone]+(batch.result.zones[batch.zone].hold?'-含待核':'')+(x?'.xlsx':'.zip');
       download(data,filename);
+      recordOutput(batch.zone);
       const hint=$('downloadReceipt');
       if(hint){
         hint.hidden=false;
-        hint.textContent='已请求下载 '+filename+'。按 Ctrl + J 查看浏览器下载记录。'+(x?'打开后先看第一张「使用说明」。':'解压后再查看表格。');
+        hint.textContent='已请求下载 '+filename+'。按 Ctrl + J 查看浏览器下载记录。'+(x?'打开后先看第一张「使用说明」。点击左列蓝字跳到明细。':'解压后再查看表格。');
       }else toast('文件已生成。按 Ctrl + J 查看浏览器下载记录。');
       return;
     }
     case 'tab':case 'notes':case 'changes':
       batch.tab=tab||(op==='changes'?'edited':op==='notes'?'notes':'all');
-      batch.filter='';batch.q='';batch.active=null;batch.page=0;render();return;
+      batch.filter='';batch.issue='';batch.q='';batch.active=null;batch.page=0;render();return;
     case 'prev':case 'next':batch.page+=op==='next'?1:-1;batch.active=null;drawRows();return;
     case 'select':batch.active=row;drawRows();if(innerWidth<=860)$('detail').scrollIntoView({block:'start'});return;
     case 'jump':batch.tab='all';batch.filter='';batch.q='';batch.active=row;batch.page=Math.floor(batch.result.rows.findIndex(r=>r.id===row)/pageSize);go(3);$('detail').scrollIntoView({block:'nearest'});return;
@@ -668,11 +719,15 @@ async function change(e){
     if(!batch.result){batch.bareView=el.value;return}
     const view=el.value;close();
     const result=await rpc('check',{options:options({bareView:view})},'正在按已选类型重新配图');
-    batch.result=result;batch.bareView=view;batch.saved=false;render();return;
+    batch.result=result;batch.bareView=view;batch.saved=false;batch.kept.delete('common');render();return;
   }
   if(el.id==='requirePhotos'){batch.requirePhotos=el.checked;return}
   if(el.id==='photoFilter'){batch.photoFilter=el.value;return showAlbum()}
-  if(el.id==='files'){const files=[...el.files];el.value='';return load(files)}
+  if(el.id==='files'||el.id==='batchFolder'){
+    const files=[...el.files];el.value='';return receiveFiles(files);
+  }
+  if(el.id==='extraReport'){const files=[...el.files];el.value='';return attachReport(files)}
+  if(el.dataset.pickFile||el.id==='batchImages')return countIntake();
   if(el.id==='progress'){const file=el.files[0];el.value='';if(file)return loadProgress(file);return}
   if(el.id==='recipe'){const file=el.files[0];el.value='';if(file)return applyRecipe(file);return}
   if(el.id==='prof'){profile(el.value);return}
@@ -680,11 +735,11 @@ async function change(e){
     if(!discard()){el.value=batch.issue||'';return}
     batch.issue=el.value;batch.page=0;batch.active=null;drawRows();return
   }
-  if(el.id==='card'){batch.card=+el.value;render();return}
+  if(el.id==='card'){if(el.value!=='')chooseStyle(+el.value);return}
   if(el.id==='dictKey'){dictValues();return}
   if(el.id==='which'){
     if(!discard()){el.value=batch.filter;return}
-    batch.filter=el.value;batch.page=0;batch.active=null;drawRows();return;
+    batch.filter=el.value;batch.page=0;batch.active=null;$('issuePick').innerHTML=issuePick();drawRows();return;
   }
   if(batch.step!==2||batch.result)return;
   const p=structuredClone(batch.plans[id]);
@@ -731,7 +786,7 @@ document.addEventListener('click',async e=>{
 document.addEventListener('change',e=>change(e).catch(error));
 document.addEventListener('input',e=>{
   const el=e.target;
-  if(el.id==='photoSearch'){batch.photoSearch=el.value;return drawAlbum()}
+  if(el.id==='photoSearch'){batch.photoSearch=el.value;albumIndex=-1;candidatePage=0;return drawAlbum()}
   if(el.id==='styleSearch')return filterCards(el.value);
   if(el.id==='search'){
     if(!discard()){el.value=batch.q;return}
@@ -747,6 +802,9 @@ document.addEventListener('input',e=>{
   }
 });
 document.addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&!e.isComposing&&e.target.id==='styleSearch'&&!busy){
+    e.preventDefault();return filterCards(e.target.value,true);
+  }
   if($('dialog').open&&$('compareViewer')&&['ArrowLeft','ArrowRight'].includes(e.key)){
     e.preventDefault();turnCompare(e.key==='ArrowRight'?1:-1);return;
   }
@@ -769,7 +827,7 @@ async function readPastedTable(data){
 }
 document.addEventListener('paste',e=>{
   if(busy||batch.step!==1||hasInput()||document.querySelector('dialog[open]')||e.defaultPrevented||
-    e.target.closest('input,textarea,select,[contenteditable]'))return;
+    e.target.closest?.('input,textarea,select,[contenteditable]'))return;
   const data=e.clipboardData?.getData('text/plain');
   if(!data||!/[\t,\r\n]/.test(data))return;
   e.preventDefault();readPastedTable(data).catch(error);
@@ -777,13 +835,18 @@ document.addEventListener('paste',e=>{
 document.addEventListener('dragover',e=>{e.preventDefault();if(batch.step===1&&!$('dialog').open)document.body.classList.add('drag')});
 document.addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('drag')});
 document.addEventListener('drop',async e=>{
-  if(e.target.closest('textarea,input')&&!e.dataTransfer.files.length)return;
+  if(!e.dataTransfer||e.target.closest?.('textarea,input')&&!e.dataTransfer.files.length)return;
   e.preventDefault();document.body.classList.remove('drag');
-  if(busy||document.querySelector('dialog[open]'))return;
-  if(batch.step!==1&&(batch.step!==2||batch.result||batch.demo))return toast(batch.demo?'请先退出示例，再导入自己的资料。':'这一批已整理。需要补表时，请回到「核对字段」点「调整字段」。');
-  try{await load(await dropFiles(e.dataTransfer))}catch(err){error(err)}
+  if(busy)return toast('工作台还在整理，完成后请重新拖入。');
+  if(document.querySelector('dialog[open]'))return;
+  if(batch.demo)return toast('请先退出示例，再导入自己的资料。');
+  try{await acceptDrop(e.dataTransfer)}catch(err){error(err)}
 });
-$('dialog').addEventListener('close',()=>{if(!$('dialog').open){releasePhotos();$('dialog').replaceChildren();releaseCompareZoom()}});
+$('dialog').addEventListener('close',()=>{if(!$('dialog').open){pendingIntake=null;releasePhotos();$('dialog').replaceChildren();releaseCompareZoom()}});
+window.addEventListener('beforeunload',e=>{
+  if(batch.demo||!dirty&&!outstandingWork().length)return;
+  e.preventDefault();e.returnValue='';
+});
 window.addEventListener('pagehide',()=>{clearRowPictures();releasePhotos();plateURLs.forEach(url=>URL.revokeObjectURL(url));worker?.terminate();if(workerSrc)URL.revokeObjectURL(workerSrc)});
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 init().catch(error);

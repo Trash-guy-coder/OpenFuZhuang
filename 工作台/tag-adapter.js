@@ -49,7 +49,7 @@ function startTags(){
   document.body.append(room);
   batch.tagEdits=new Map(batch.tagEdits);
   tagEditor=mountStyleTagger(room,batch.result,{
-    edits:batch.tagEdits,worker,change:()=>{batch.saved=false},cursor:batch.tagCursor,cursorChanged:code=>batch.tagCursor=code,
+    edits:batch.tagEdits,worker,change:()=>{batch.saved=false;batch.kept.delete('common')},cursor:batch.tagCursor,cursorChanged:code=>batch.tagCursor=code,
     close:()=>room.close()
   });
   room.showModal();room.scrollTop=0;

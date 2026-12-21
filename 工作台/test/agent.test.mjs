@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import {studio as st,sha,unzip} from '../node.mjs';
 import {runAgent as run} from '../agent.mjs';
+import {collect} from '../../数据准备/collect.mjs';
 import {assistantModels,splitFrames} from '../agent-inference.mjs';
 const cli=fileURLToPath(new URL('../../自动整理.mjs',import.meta.url));
 const scope=['--scope','云雀','--day','2026-12-21'];
@@ -32,9 +33,18 @@ test('工具自述、演练和失败均只有一条 JSON，退出码区分待核
     assert.equal(p.status,code,p.stderr);
     assert.equal(p.stdout.trim().split('\n').length,1);
     const r=JSON.parse(p.stdout);assert.equal(r.protocol,'galaxy-assistant/1');
+    if(args.includes('--describe')){
+      assert.ok(r.flags['--out']&&r.flags['--photo-dir']);
+      assert.match(r.summary.todo,/styles/);
+    }
     if(args.includes('--demo')){
       assert.equal(r.stats.read,13);assert.equal(r.stats.hold,1);assert.equal(r.photos.photos,5);
       assert.equal(r.binding.unbound,2);assert.equal(r.issueCount,3);assert.equal(r.written,false);
+      assert.equal(r.todo.styles,r.styleTags.pending+r.featureTags.only);
+      assert.equal(r.todo.both,r.featureTags.pending-r.featureTags.only);
+      assert.equal(r.todo.styles,r.todo.roles+r.todo.featureReview-r.todo.both);
+      assert.ok(r.reviewGroups.total>=2);
+      assert.match(r.next,/已去重/);
     }
   }
 });
@@ -46,6 +56,7 @@ test('有图只有特征缺失时，禁用模型保留原角色、不生成 AI �
   assert.equal(r.styleTags.imported,1);
   assert.equal(r.styleTags.pending,0);
   assert.equal(r.featureTags.enabled,false);
+  assert.deepEqual(r.todo,{styles:0,roles:0,featureReview:0,both:0,featureOnly:0});
   assert.equal(r.featureTags.analyzed,0);
   assert.equal(r.models.vision,'disabled');
   const files=await readdir(sub('手动'));
@@ -194,6 +205,48 @@ test('同一主图文件跨款引用不猜归属，受限数据不进入助手�
   for(const name of ['待核.jsonl','识别报告.json','列规则.json']){
     assert.doesNotMatch(await readFile(sub('核对',name),'utf8'),/87242|87241|SecretBiz|IMG_01/);
   }
+});
+test('助手按普通区来源和原因合并，只报告受限问题数量，不回显原值或文件名',async t=>{
+  const {call}=await setup(t,{
+    '01-隐去文件名.csv':'款号,SKU编码,颜色,尺码\nAAA1,AA01,雾蓝,S\nAAA1,AA02,雾蓝,\nAAA1,AA03,浅蓝,',
+    '02-经营表.csv':'主体代号,渠道,期间,款号,版次,统计口径,净收入,成本,渠道费\nSecretBiz,天猫,2026-09,00127,1,结算,87242.85,缺金额,43.10'
+  });
+  const {report:r,code}=await call(null,'--no-model');
+  assert.equal(code,2);
+  assert.equal(r.reviewGroups.restrictedHold,1);
+  assert.deepEqual(r.reviewGroups.items,[{part:'F01S01',table:'B02',state:'待核',issue:'缺少 尺码',count:2,first:'F01S01-3',action:'按原表行号回查，确认后补全。缺失内容继续留空。'}]);
+  assert.doesNotMatch(JSON.stringify(r.reviewGroups),/隐去文件名|AAA1|AA03|SecretBiz|87242|缺金额|经营表|成本/);
+  assert.equal(r.todo.styles,1);assert.equal(r.todo.featureReview,0);
+  assert.match(r.next,/受限问题/);
+});
+test('同一目录显式指定的取数 JSON 不再提示遗漏，其余 JSON 及子目录仍按默认范围跳过',async t=>{
+  const folder=fileURLToPath(new URL('../../数据准备/示例/',import.meta.url));
+  const data=await collect(await json(join(folder,'从本地读评审.json')),{folder});
+  const {input}=await setup(t,{'取数结果.json':JSON.stringify(data)});
+  const args=['--input',input,join(input,'取数结果.json'),'--no-model','--day','2026-12-21'];
+  const a=await run(args);
+  assert.equal(a.report.stats.read,data.run.read);
+  assert.equal(a.report.ignored.unsupported,0);
+  assert.deepEqual(a.report.warnings,[]);
+  await writeFile(join(input,'其他配置.json'),'bad json');
+  await mkdir(join(input,'历史资料'));
+  const b=await run(args);
+  assert.equal(b.report.stats.read,data.run.read);
+  assert.equal(b.report.ignored.unsupported,1);
+  assert.equal(b.report.ignored.folders,1);
+  assert.match(b.report.warnings.join(' '),/1 份 JSON/);
+  assert.match(b.report.warnings.join(' '),/--photo-dir/);
+  assert.doesNotMatch(JSON.stringify(b.report),/其他配置|历史资料/);
+});
+test('只有 ET 和部分 ET 时都说明如何另存，不出现源文件名',async t=>{
+  const {call,input}=await setup(t,{'旧商品表.et':'unsupported'});
+  await assert.rejects(call(null,'--no-model'),/WPS.*无宏 XLSX/);
+  await writeFile(join(input,'商品.csv'),'款号,SKU编码,颜色,尺码\nA,S01,白,S');
+  const a=await call(null,'--no-model');
+  assert.equal(a.code,2);
+  assert.equal(a.report.stats.ok,1);
+  assert.match(a.report.warnings.join(' '),/1 份 ET.*无宏 XLSX/);
+  assert.doesNotMatch(JSON.stringify(a.report),/旧商品表/);
 });
 test('组内图像逐项核对下标、长度和数量，不允许错误回包错配下一款',()=>{
   const packet=Buffer.alloc(16);packet.writeUInt32LE(1,8);

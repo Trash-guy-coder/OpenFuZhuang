@@ -5,6 +5,8 @@ import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 import vm from 'node:vm';
 import {standaloneTagPage,uiSources} from './tag-page.mjs';
+if(process.argv.includes('--local-case')&&process.argv.includes('--standalone'))
+  throw Error('单文件发布只使用公开自绘案例。');
 const url=n=>new URL(n,import.meta.url);
 const get=async n=>(await readFile(url(n),'utf8')).replace(/^\uFEFF/,'').replace(/\r\n/g,'\n').trimEnd();
 const lock=JSON.parse(await get('vendor/lock.json'));
@@ -75,11 +77,12 @@ const plates=['正反面平铺合图','模特上身多视角01','模特上身多
 });
 for(const name of ['01_商品评审与款图','02_验货与商品日报'])pics[name]=(await readFile(url('示例/跨批练习/'+name+'.xlsx'))).toString('base64');
 const compareUI=await get('compare-ui.js');
-const picsScript='const GALAXY_CASE='+JSON.stringify({local:localCase,plates})+';\n'+(await get('gallery.js'))+'\n'+compareUI;
+const picsScript='const GALAXY_CASE='+JSON.stringify({local:localCase,plates})+';\n'+(await get('batch-ui.js'))+'\n'+(await get('gallery.js'))+'\n'+compareUI;
 const studioScript=(await get('library-ui.js'))+'\n'+(await get('matching-ui.js'));
 const tagScript=await uiSources();
 const adapter=await get('tag-adapter.js');
-const quick=await get('quick-start.js');
+const quick=(await get('quick-start.js'))+'\n'+(await get('batch-tools.js'));
+new vm.Script(quick,{filename:'quick-start.js'});
 const app='const GALAXY_PICS='+JSON.stringify(pics)+';\n'+"const GALAXY_NOTICES="+JSON.stringify([await get('../LICENSE'),...notices]).replace(/</g,'\\u003c')+';\n'+(await get('app.js')).replace('/*PHOTOS*/',()=>picsScript).replace('/*STUDIO*/',()=>studioScript).replace('/*TAGGER*/',()=>tagScript+'\n;\n'+adapter);
 new vm.Script(worker,{filename:'worker.js'});
 new vm.Script(app,{filename:'app.js'});
@@ -92,7 +95,6 @@ await writeFile(url('../工作台.html'),html);
 console.log('工作台.html',Buffer.byteLength(html),'bytes',localCase?'本机品牌案例':'公开自绘案例');
 // 单文件入口内置八份部门表及总表，不依赖旁边的 index.html，也不读取网络文件。
 if(process.argv.includes('--standalone')){
-  if(localCase)throw Error('单文件发布只使用公开自绘案例。');
   const sheets=['设计开发','生产采购','商品运营','客服售后','直播投放','仓储物流','财务','人事行政'];
   const forms=await Promise.all([...sheets,'全部部门'].map(async (dept,i)=>{
     const name=i===8?'服装企业取数清单.xlsx':'0'+(i+1)+'_'+dept+'导出清单.xlsx';

@@ -22,7 +22,9 @@ function canPreviewDirectly(info, plans, tables, media) {
 }
 function nextPreviewStep(r) {
   const photo=r.photos;
-  return r.stats.hold||r.stats.skip||!r.stats.ok||r.binding.unbound||photo?.issues?.length||
+  // 每款「缺图」恰有一条占位。保留其明细供补图，只有额外的配图问题需要停下核对。
+  const extraIssues=(photo?.issues?.length||0)>(photo?.stats?.missing||0);
+  return r.stats.hold||r.stats.skip||!r.stats.ok||r.binding.unbound||extraIssues||
     photo?.stats?.review||photo?.stats?.unmatched||photo?.unassigned ? 3 : 4;
 }
 if(typeof module!=='undefined')module.exports={canPreviewDirectly,nextPreviewStep};

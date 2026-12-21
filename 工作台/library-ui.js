@@ -200,7 +200,7 @@ async function libOperate(op,el){
         if(!current.changed)return previewStore();
       }
       library=await rpc('libSave',{expected:libPinned,tags:tagFile(),choice:libChoice},'核对后加密写入款式库');
-      batch.saved=true;render();
+      batch.saved=true;recordOutput('common');render();
       return modal('已存入 '+library.scope,`<p>当前有 ${fmt(library.styles)} 款，${fmt(library.count)} 条有效记录，${fmt(library.binding?.unbound||0)} 条未配款。当前批次 ${esc(library.latest)}。</p>
         <p class="hint">清理浏览器数据可能会移除本机库。请在「款式库 → 备份与管理」另存加密备份，高清原图和当批资料也要单独保存。</p>`);
     }

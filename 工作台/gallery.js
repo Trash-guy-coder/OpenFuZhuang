@@ -79,26 +79,30 @@ function imageTitle(type,number,view){
   return type+' '+photoNo(number)+(hint?' · '+hint:'');
 }
 async function dropFiles(dt){
-  const plain=[...dt.files],roots=[...dt.items].map(x=>x.webkitGetAsEntry?.()).filter(Boolean);
-  if(!roots.some(x=>x.isDirectory))return plain;
+  const plain=[...dt.files],roots=[...(dt.items||[])].filter(x=>x.kind==='file').map(x=>x.webkitGetAsEntry?.());
+  if(!roots.some(x=>x?.isDirectory))return plain;
+  if(roots.some(x=>!x))throw Error('有文件无法读取，请重新选择本批文件夹。');
   const files=[];
   async function walk(entry,deep=0){
-    if(!entry||deep>12)throw Error('目录层级太深，请只选择本批图片所在的文件夹。');
+    if(!entry||deep>12)throw Error('目录层级太深，请只选择本批资料所在的文件夹。');
     if(entry.isDirectory){
       const reader=entry.createReader();
       for(;;){
         const entries=await new Promise((ok,fail)=>reader.readEntries(ok,fail));
         if(!entries.length)break;
-        for(const child of entries)if(!child.name.startsWith('.'))await walk(child,deep+1);
+        for(const child of entries){
+          if(child.isDirectory&&/^(?:\.|~\$|__MACOSX$)/i.test(child.name))continue;
+          await walk(child,deep+1);
+        }
       }
-    }else if(entry.isFile&&(!deep||imageName(entry.name))){
-      const blob=await new Promise((ok,fail)=>entry.file(ok,fail));
-      files.push({blob,path:entry.fullPath.replace(/^\//,''),name:entry.name});
+    }else if(entry.isFile){
+      // 这里只列名称。历史表、临时文件和用户取消勾选的文件均不访问文件内容。
+      files.push({entry,path:entry.fullPath.replace(/^\//,''),name:entry.name});
       if(files.length>40036)throw Error('文件过多，请按品牌或波段分批。');
     }
   }
   for(const entry of roots)await walk(entry);
-  if(!files.length)throw Error('请把报表与图片文件夹一同拖入。文件夹只读取 JPG、PNG、WebP。');
+  if(!files.length)throw Error('文件夹里没有可选文件，请选择本批资料所在的目录。');
   return files;
 }
 async function addPictures(el){
@@ -107,9 +111,14 @@ async function addPictures(el){
   el.value='';
   if(!files.length)return toast('没有选中可用的 JPG、PNG 或 WebP。');
   if(!batch.result)return load(files);
+  return supplementPictures(files);
+}
+async function supplementPictures(files){
+  if(!files.length||!batch.result||batch.demo)return;
   close();
   const r=await rpc('addPhotos',{files:fileList(files),options:options()},'正在补充图片，保留表格修正');
   Object.assign(batch,r,{saved:false});
+  batch.kept.delete('common');
   if(batch.step===4&&nextPreviewStep(batch.result)===3)go(3);else render();
   toast('已补选图片并重新核对。');
 }
@@ -220,7 +229,7 @@ function photoStrip(){
 function photoDelivery(){
   const p=batch.result.photos;
   if(!p&&batch.instant&&!batch.demo&&batch.result.cards.length&&batch.result.sources.some(x=>x.table==='B02')){
-    return `<section class="panel pad pile"><div class="line"><h2>需要配图时</h2>${btn('photos',icon('plus')+'补图','small')}</div><p>原表没有款图，可以先下载。也可补选图片或 ZIP，按款号匹配。</p></section>`;
+    return `<section class="panel pad pile"><div class="line"><h2>需要配图时</h2>${btn('photos',icon('plus')+'补图','small')}</div><p>可先下载报表。直接拖入款图、图片文件夹或图片 ZIP，按款号匹配。</p></section>`;
   }
   if(!p)return '';
   const s=p.stats;
@@ -234,17 +243,44 @@ function photoDelivery(){
 }
 const cardLabel=card=>card.款号+(card.色码.length?'　/　'+card.色码.length+' 个色码':card.图片?'　/　'+card.图片.length+' 张图':'');
 function cardSelector(cards){
-  const list=cards.length<=150?cards.map((x,i)=>i):[batch.card,...Array.from({length:100},(_,i)=>i).filter(i=>i!==batch.card)];
-  return `<label class="stack">款号${cards.length>150?'<input id="styleSearch" type="search" placeholder="按款号搜索，列出前 100 项">':''}
-    <select id="card">${list.map(i=>opt(i,cardLabel(cards[i]),batch.card)).join('')}</select></label>`;
+  return `<div class="stack jumpStyle">
+    <label for="styleSearch">查找款式 <small>本批 ${fmt(cards.length)} 款</small></label>
+    <input id="styleSearch" type="search" placeholder="输入款号或 SKU 编码，按回车定位" autocomplete="off" aria-describedby="styleHint">
+    <select id="card" aria-label="选择款号">${styleOptions(cards)}</select>
+    <small id="styleHint" role="status" ${cards.length<=150?'hidden':''}>先列出前 100 款，可搜索全部款式。</small></div>`;
 }
-function filterCards(q){
-  const opts=[];
-  batch.result.cards.some((x,i)=>{
-    if(x.款号.includes(q.trim()))opts.push(opt(i,cardLabel(x),batch.card));
-    return opts.length>=100;
-  });
-  $('card').innerHTML=opt('','选择匹配款号','',true)+opts.join('');
+function styleOptions(cards){
+  const list=Array.from({length:cards.length<=150?cards.length:100},(_,i)=>i);
+  if(!list.includes(batch.card))list.unshift(batch.card);
+  return list.map(i=>opt(i,cardLabel(cards[i]),batch.card)).join('');
+}
+function chooseStyle(index){
+  const card=batch.result.cards[index];
+  if(!card)return;
+  batch.card=index;
+  if(styleTags.reviewable(card))batch.tagCursor=card.款号;
+  render();
+  $('styleSearch')?.focus({preventScroll:true});
+}
+function filterCards(q,jump=false){
+  const cards=batch.result.cards,select=$('card'),hint=$('styleHint');
+  if(!q.trim()){
+    select.innerHTML=styleOptions(cards);select.disabled=false;
+    hint.hidden=cards.length<=150;hint.textContent='先列出前 100 款，可搜索全部款式。';
+    return;
+  }
+  const {positions,target}=findStyleCards(cards,q);
+  if(jump&&target!==null)return chooseStyle(target);
+  const n=positions.length;
+  select.disabled=!n;
+  select.innerHTML=opt('',n?'选择匹配款号':'没有匹配的款号','',true)+
+    positions.slice(0,100).map(i=>opt(i,cardLabel(cards[i]),'')).join('');
+  hint.hidden=false;
+  const current='当前仍显示 '+cards[batch.card].款号+'。';
+  hint.textContent=!n?'本批未找到这个款号或 SKU。'+current:
+    (target!==null?'按回车查看 '+cards[target].款号+'。':fmt(n)+' 款匹配，请从列表选择。')+
+    (n>100?'只列前 100 款，可输入更完整的编号。':'')+current;
+  if(jump&&n)select.focus();
 }
 let thumbToken=0,thumbUrls=new Map(),albumIndex=0,candidatePage=0,issuePage=0;
 function revokeThumbs(){
@@ -270,7 +306,7 @@ function showAlbum(start,focusPath,page=0){
     batch.photoFilter='';batch.photoSearch='';albumIndex=start;candidatePage=page;
   }
   const {stats,issues}=batch.result.photos;
-  modal('款式图片',`${stats.styles>1?`<div class="albumFilters"><input id="photoSearch" type="search" value="${esc(batch.photoSearch)}" aria-label="搜索款号" placeholder="搜索款号">
+  modal('款式图片',`${stats.styles>1?`<div class="albumFilters"><input id="photoSearch" type="search" value="${esc(batch.photoSearch)}" aria-label="搜索款号或 SKU" placeholder="搜索款号或 SKU">
     <select id="photoFilter" aria-label="按配图状态筛选">${['','已配图','缺图','待核'].map(t=>opt(t,t||'全部款式',batch.photoFilter)).join('')}</select>
     ${issues.length?btn('photoIssues','图片问题 '+fmt(issues.length),'small'):''}</div>`:''}
     <div id="albumReview" class="pile"></div>`);
@@ -280,14 +316,9 @@ function showAlbum(start,focusPath,page=0){
 }
 function drawAlbum(){
   revokeThumbs();
-  const box=$('albumReview'),r=batch.result,ids=[],positions=[];
-  const q=batch.photoSearch.trim().toLowerCase();
-  for(let i=0;i<r.cards.length;i++){
-    const c=r.cards[i];
-    if(!c.图片)continue;
-    if((!q||c.款号.toLowerCase().includes(q))&&(!batch.photoFilter||c.图片状态===batch.photoFilter))positions.push(i);
-  }
-  if(!positions.length){box.innerHTML=empty('没有匹配的款式','更换款号或配图状态后重试。');return}
+  const box=$('albumReview'),r=batch.result,ids=[];
+  const {positions}=findStyleCards(r.cards,batch.photoSearch,{album:true,filter:batch.photoFilter});
+  if(!positions.length){box.innerHTML=empty('没有匹配的款式','更换款号、SKU 或配图状态后重试。');return}
   const n=Math.max(0,positions.indexOf(albumIndex));albumIndex=positions[n];
   const card=r.cards[albumIndex],s=card.款号,pics=r.photos;
   const problems=pics.issues.filter(x=>x.款号===s);

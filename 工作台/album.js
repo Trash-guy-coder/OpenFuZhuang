@@ -113,7 +113,8 @@ function makeAlbum(cat,engine,{zip,sha,notify=()=>{}},streams,imageCheck){
       const entry={款号:style||'',角度:view||'',位置:location,问题:why};
       if(!style)stats.unmatched++;
       else styles.get(style)?.issues.push(entry);
-      if(issues.length<100000)issues.push(entry);
+      // 缺图是本批可暂缺的款号清单，不占用独立图片异常的额度。
+      if(issues.length-stats.missing<100000)issues.push(entry);
       else throw Error('待核图片超过 10 万条，请按波段分批处理。');
     }
     function enqueue(style,view,asset,location,kind){

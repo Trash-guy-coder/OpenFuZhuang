@@ -134,22 +134,26 @@ function makeIntake(db,kit,cat,deps,streams,xlsxReader){
         }},'P'+(media.loose.length+1));
         continue;
       }
-      assert(blob.size&&blob.size<=limits.bytes,'单文件不超过 8 GiB，不接受空文件。');
       if(ext==='zip'){
         assert(++media.zips<=limits.files,'每批最多选择 18 个图片 ZIP。');
-        const id='Z'+seq(media.zips),z=await archive(blob,false,id);
-        let index=0;
-        for(const [path,e] of z.entries){
-          if(!isPhoto(path)||/(^|\/)(__MACOSX\/|[.])/.test(path)){media.ignored++;continue}
-          loose(z.image(path),id+'-'+(++index));
-        }
-        assert(index,'图片 ZIP 内未找到 JPG、PNG 或 WebP，请将报表单独选择。');
+        const id='Z'+seq(media.zips);
+        try{
+          assert(blob.size&&blob.size<=limits.bytes,'单文件不超过 8 GiB，不接受空文件。');
+          const z=await archive(blob,false,id);
+          let index=0;
+          for(const [path] of z.entries){
+            if(!isPhoto(path)||/(^|\/)(__MACOSX\/|[.])/.test(path)){media.ignored++;continue}
+            loose(z.image(path),id+'-'+(++index));
+          }
+          assert(index,'图片 ZIP 内未找到 JPG、PNG 或 WebP，请将报表单独选择。');
+        }catch(e){throw new Error(id+' · '+(e.message&&/[\u4e00-\u9fff]/.test(e.message)?e.message:'未能读取图片包，请重新打包 ZIP。'))}
         continue;
       }
       const code='F'+seq(++media.count);
       assert(media.count<=limits.files,'每批最多 18 个报表文件。');
       let parts,skipped=[],digest;
       try{
+        assert(blob.size&&blob.size<=limits.bytes,'单文件不超过 8 GiB，不接受空文件。');
         if(['csv','tsv','xlsx'].includes(ext)){
           digest=await streams.digest(blob,code);
           if(ext==='xlsx')({parts,skipped}=await readXlsx(blob,code));

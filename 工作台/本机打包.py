@@ -1,7 +1,14 @@
 """从白名单打包本地试用版、AI 助手包、源码和品牌交图材料。只在新的输出目录内生成文件。"""
 from pathlib import Path
 import re,json,hashlib,zipfile,subprocess,shutil,tempfile,argparse
+import atexit
+from contextlib import ExitStack
 from urllib.parse import unquote
+staging=ExitStack()
+atexit.register(staging.close)
+def staging_dir(prefix):
+    # 只回收本次新建的临时副本。发布目录和项目原件不在回收范围。
+    return Path(staging.enter_context(tempfile.TemporaryDirectory(prefix=prefix,ignore_cleanup_errors=True)))
 base=Path(__file__).resolve().parents[1]
 project_license=(base/'LICENSE').read_bytes()
 if not project_license.strip():
@@ -23,7 +30,7 @@ if args.local_case:
     for name in ['合图与多视角案例.xlsx','品牌交图说明.pdf','多视角/原图.zip','多视角/款号清单.csv']:
         if not (local/name).is_file():raise SystemExit('缺少本地案例 '+name)
 dest.mkdir(exist_ok=False)
-work=Path(tempfile.mkdtemp(prefix='galaxy-release-'))
+work=staging_dir('galaxy-release-')
 sel=['build.mjs','navigation.mjs','共用导航.css','core.js','feishu.mjs','run.mjs','test.mjs','入口模板.html','使用说明.md','服装企业取数清单.xlsx','标准.json','清单生成.py','飞书批次示例.json','示例/商品色码.csv','示例/飞书评审.csv','示例/批次.json']
 sel.extend(["choose.mjs","collect.mjs","commerce.mjs","connectors.test.mjs","office.mjs","ReadData.cmd","transport.mjs","xlsx_reader.py","连接器说明.md","示例/从本地读评审.json","示例/抖店商品日表.csv","示例/抖店商品日表.json","示例/淘系商品日表.csv","示例/淘系商品日表.json","部门清单/01_设计开发导出清单.xlsx","部门清单/02_生产采购导出清单.xlsx","部门清单/03_商品运营导出清单.xlsx","部门清单/04_客服售后导出清单.xlsx","部门清单/05_直播投放导出清单.xlsx","部门清单/06_仓储物流导出清单.xlsx","部门清单/07_财务导出清单.xlsx","部门清单/08_人事行政导出清单.xlsx"])
 sel.extend(["reports.js","reports.test.mjs","metrics.mjs","watch.mjs","经营报表.md","示例/sycm-M02.csv","示例/sycm-M02.json","示例/compass-M02.csv","示例/compass-M02.json","示例/compass-L01.csv","示例/compass-L01.json","示例/qianchuan-L03.csv","示例/qianchuan-L03.json"])
@@ -37,6 +44,7 @@ studio.extend(['款式图片.schema.json','streams.js','xlsx-images.js','xlsx-ou
         'test/photos.test.mjs','test/款图验收.py','test/大文件样本.py','示例/分开交图示例/商品色码.xlsx','示例/分开交图示例/原图.zip',
         'vendor/zip-native.js','vendor/zipjs.LICENSE','vendor/sax.js','vendor/sax.LICENSE','vendor/noble-hashes.js','vendor/noble-hashes.LICENSE'])
 pair=['01_商品评审与款图.xlsx','02_验货与商品日报.xlsx']
+studio.append('test/发布验收.py')
 studio.extend(['inference.js','understand.js','linkage.js','registry.js','vault.js','vision.js','session.js','library-ui.js','matching-ui.js','studio.css',
         'test/跨批验收.py','test/learning.test.mjs','test/vault.test.mjs','先读我.txt','款式库上手指南.pdf','生成款式库指南.py','示例/生成跨批练习.py',
         '模型/README.md','模型/lock.json','模型/准备参照.py'])
@@ -50,6 +58,8 @@ studio.extend(['test/界面验收.py','款式图片.v0.7.1.schema.json','款式�
                '示例/分图模板.xlsx','示例/多视角/原图.zip','示例/多视角/款号清单.csv','test/multiview.test.mjs','test/多视角验收.py'])
 models=json.loads((base/'工作台'/'模型'/'lock.json').read_text(encoding='utf-8'))
 studio.extend(['quick-start.js','quick-start.css','test/quick-start.test.mjs','test/快速上手验收.py'])
+studio.extend(['batch-tools.js','batch-ui.js','test/batch-tools.test.mjs','test/整批导入验收.py'])
+studio.append('test/大批量核对验收.py')
 assert set(models)=={'bge.LICENSE','clip.LICENSE','ort.LICENSE','ort.NOTICE','ort-wasm-simd-threaded.mjs','ort-wasm-simd-threaded.wasm',
                     'ort.wasm.min.js','vision.onnx','zh.onnx','vocab.txt','参照.json','款式特征.json'}
 for name,digest in models.items():
@@ -62,7 +72,7 @@ for group,items in [('数据准备',sel),('工作台',studio)]:
         shutil.copyfile(base/group/k,out)
 tmpl=work/'数据准备'/'入口模板.html'
 tmpl.write_text(tmpl.read_text(encoding='utf8').replace('<a href="./galaxy_rfc_v3_6.html">按岗位分工</a>',''),encoding='utf-8',newline='\n')
-for name in ['quick-start.md','images/start.png','images/result.png','images/tags.png','images/columns.png','images/download.svg']:
+for name in ['quick-start.md','images/start.png','images/result.png','images/tags.png','images/columns.png','images/folder.png','images/download.svg']:
     path=work/'docs'/name
     path.parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(base/'docs'/name,path)
@@ -127,7 +137,7 @@ if args.local_case:
         assert hashes(private).isdisjoint(hashes(public))
 package(work,'源码')
 # 单独的助手包不重复嵌入 HTML 里的模型，只带本机命令、模拟数据、依赖及许可。
-agent=Path(tempfile.mkdtemp(prefix='galaxy-assistant-'))
+agent=staging_dir('galaxy-assistant-')
 for name in assistant_files:
     shutil.copyfile(work/name,agent/name)
 for name in ['标准.json','core.js']:
@@ -145,7 +155,7 @@ for name in studio:
 smoke=subprocess.run(['node','自动整理.mjs','--demo'],cwd=agent,capture_output=True)
 assert smoke.returncode==2 and json.loads(smoke.stdout)['stats']['read']==13,smoke.stderr[:300]
 package(agent,'AI助手')
-slim=Path(tempfile.mkdtemp(prefix='galaxy-offline-'))
+slim=staging_dir('galaxy-offline-')
 shutil.copyfile(work/'LICENSE',slim/'LICENSE')
 (slim/'先读我.txt').write_text(hint+'\n',encoding='utf-8-sig',newline='\r\n')
 if args.local_case:
@@ -190,7 +200,7 @@ for k in sel:
     shutil.copyfile(work/'数据准备'/k,out)
 package(slim,'试用')
 # 品牌仅收交图资料和项目许可。交接时不带模型、脚本或其他部门的清单。
-handoff=Path(tempfile.mkdtemp(prefix='galaxy-photos-'))
+handoff=staging_dir('galaxy-photos-')
 shutil.copyfile(work/'LICENSE',handoff/'LICENSE')
 for name in ['品牌交图说明.pdf','品牌款图模板.xlsx','分图模板.xlsx','合图与多视角案例.xlsx']:
     shutil.copyfile(slim/name,handoff/name)
