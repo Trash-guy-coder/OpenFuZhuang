@@ -31,7 +31,7 @@
 <div id="tables"></div>
 <button type="button" id="add" class="add">＋ 添加一张表</button>
 <div id="access"></div>
-<div class="bar"><p>先读取所选子表的列名和字段类型。<br>看过列名并确认后，才会读取记录。</p><button class="primary" id="headers">识别列名 →</button></div>
+<div class="bar"><p id="firstStep" role="status"></p><button class="primary" id="headers" aria-describedby="firstStep">识别列名 →</button></div>
 </section>
 <section id="confirm" hidden>
 <div id="columns"></div>
@@ -47,9 +47,12 @@
 </section>
 <section id="done" hidden>
 <div class="totals" id="totals"></div>
-<div class="output"><h2>本批文件</h2><div id="sheets"></div>
-<p id="binding"></p><p class="quiet" id="todo"></p></div>
-<div class="bar"><p class="path" id="folder"></p><button class="primary" id="openDir">打开结果文件夹 ↗</button></div>
+<div class="output"><p id="binding"></p><div id="issues"></div>
+<p class="quiet" id="todo"></p></div>
+<div class="bar results"><button class="primary" id="openBook">打开核对表 ↗</button>
+<button id="openTags" hidden>补款式角色 ↗</button><button class="text" id="openDir">打开结果文件夹 ↗</button></div>
+<details id="more"><summary>查看各表行数和保存位置</summary><div id="sheets"></div>
+<p class="path" id="folder"></p><p class="quiet">需要配图时，在完整工作台选择这个批次文件夹，再补充原图。演练资料和企业资料请分开。</p></details>
 </section>
 <footer><div><strong>仅取选定表格</strong><p>只读，不改原表。聊天记录、附件、财务、人事和投放明细不在本次范围内。助手只收到进度与统计。</p></div>
 <div><strong>保存在这台电脑</strong><p class="path" id="root"></p><p>15 分钟无操作会关闭本次确认。结束本批不会退出平台账号。</p></div></footer>

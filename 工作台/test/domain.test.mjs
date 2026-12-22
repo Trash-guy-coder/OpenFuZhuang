@@ -78,6 +78,18 @@ test('上游待核记录维持隔离，不信任附带原文，批次不可混�
   z.run.read=2;
   await assert.rejects(()=>loadBatch([json(z)]),/行数不平/);
 });
+test('核对摘要只保留标准错误，缺少多项分开计数，任意原文、商品和备注不回显',async()=>{
+  const held=['缺 款号、尺码，同一业务编号重复，请核对版本和统计口径','缺 可疑自由文本','颜色请核数值与单位，外部内容','缺 尺码','实退、实检和可复架量不符'];
+  const z={run:{read:5,kept:0,held:5,source:'file',report:'B02',scope:'Brand1'},rows:[],origin:[],
+    held:held.map((原因,i)=>({序号:i+1,原因,商品:{颜色:'私密原值'}}))};
+  const p=await loadBatch([json(z)]);
+  const r=st.clean(p,defaults(p),{...ctx,scope:'Brand1'});
+  assert.equal(r.stats.hold,5);
+  assert.ok(r.rows.every(row=>row.frozen&&row.upstream));
+  assert.deepEqual(r.rows[0].errors,['取数待核 · 缺少款号','取数待核 · 缺少尺码','取数待核 · 同一业务编号重复，请核对版本和统计口径']);
+  assert.doesNotMatch(JSON.stringify(r),/可疑自由文本|私密原值|外部内容|实退、实检|颜色请核数值/);
+  assert.equal(st.reviewGroups(r.rows).find(g=>g.issue.includes('缺少尺码')).count,2);
+});
 test('同键一行缺尺码，另一行也不得溜过，允许人工逐条修正、排除、撤回',async()=>{
   const p=await source(b02+'01,A,黑,\n01,A,黑,L\n01,B,灰,M');
   const pl=defaults(p),before=st.clean(p,pl,ctx);

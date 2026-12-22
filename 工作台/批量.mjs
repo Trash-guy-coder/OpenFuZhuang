@@ -71,7 +71,7 @@ export async function writeBatch({result:r,volume},v){
   const summary=[];
   for(const [z,s] of Object.entries(r.zones)){
     const file=z+'.zip';
-    const bytes=await st.bundle(r,z);
+    const bytes=await st.bundle(r,z,v.onWorkbook);
     await writeFile(join(out,file),bytes,{flag:'wx',mode:0o600});
     summary.push({zone:z,file,stats:s});
   }

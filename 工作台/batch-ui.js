@@ -49,14 +49,18 @@ function showIntake(plan){
   if(!tables.length&&!archives.length&&!pictures.length)throw Error(note||'没有可读的报表或图片，请重新选择。');
   if(supplement&&!archives.length&&!pictures.length)throw Error('这批资料已整理。这里只能补充图片或图片 ZIP，未加入其他报表。');
   const options=(list,type)=>list.map((f,i)=>{
-    const title=selectionTitle(f,i),report=type==='sheet';
+    const [,source,kind]=plan.office?f.name.split('_'):[];
+    const title=plan.office?({feishu:'飞书',dingtalk:'钉钉',wecom:'企业微信'}[source]+'　'+summaryName(kind)):selectionTitle(f,i),report=type==='sheet';
     const checked=plan.checked?.has(f)??(report?!/^Galaxy-.*-\d{4}-\d{2}-\d{2}-/i.test(f.name):
       !plan.folder||/图|款照|照片|photo|image/i.test(f.name));
     const size=f.size??f.blob?.size;
-    return `<label class="intakeItem"><input type="checkbox" data-pick-file="${type}" data-position="${i}" ${checked?'checked':''}><span>${esc(title)}</span><small>${report?'报表':'图片 ZIP'}${size==null?'':' · '+bytesText(size)}</small></label>`;
+    return `<label class="intakeItem"><input type="checkbox" data-pick-file="${type}" data-position="${i}" ${checked?'checked':''} ${plan.office?'disabled':''}><span>${esc(title)}</span><small>${report?'报表':'图片 ZIP'}${size==null?'':' · '+bytesText(size)}</small></label>`;
   }).join('');
   const media=pictures.length?`<label class="intakeItem"><input type="checkbox" id="batchImages" ${plan.keepPictures===false?'':'checked'}><span>${fmt(pictures.length)} 张图片</span><small>${plan.folder?'含子目录':''}</small></label>`:'';
-  modal(supplement?'只给当前批次补图':'核对这批资料',`${plan.problem?notice(plan.problem,true):''}<p>${supplement?'保留表格和已核对的修正。换图后请重新确认受影响的图片特征。':'只选同一品牌的资料。请先去除个人信息，无需改文件名。'}${plan.folder?' 文件夹只读取第一层的报表和图片 ZIP，子目录只取图片。':''}</p>
+  const noteText=plan.office?'按原批次顺序核对以下表格，保留品牌和截止日。不会重复导入 Excel、压缩包或其他文件。':
+    (supplement?'保留表格和已核对的修正。换图后请重新确认受影响的图片特征。':'只选同一品牌的资料。请先去除个人信息，无需改文件名。')+
+      (plan.folder?' 文件夹只读取第一层的报表和图片 ZIP，子目录只取图片。':'');
+  modal(plan.office?'确认办公取数批次':supplement?'只给当前批次补图':'核对这批资料',`${plan.problem?notice(plan.problem,true):''}<p>${noteText}</p>
     ${supplement&&tables.length?notice('找到 '+tables.length+' 份报表，本次只补图，报表不会加入。',true):''}
     <div class="intakeList">${supplement?'':options(tables,'sheet')}${media}${options(archives,'archive')}</div>
     ${archives.length?'<small>ZIP 只用于原图。包内的报表请解压后单独选。</small>':''}
@@ -72,7 +76,7 @@ async function acceptIntake(){
   if(!tables.length&&!library?.styles&&!hasInput())return $('extraReport').click();
   if(!tables.length&&!media.length)return;
   const plan=pendingIntake;
-  const waiting=[...tables,...media].filter(f=>f.entry&&!f.blob);
+  const waiting=[...tables,...media,...(plan.office?[plan.office.marker]:[])].filter(f=>f.entry&&!f.blob);
   if(waiting.length){
     const controls=$('dialog').querySelectorAll('input,[data-do="acceptIntake"]');
     for(const control of controls)control.disabled=true;
@@ -90,10 +94,25 @@ async function acceptIntake(){
       const failed=results.findIndex(x=>x.status==='rejected');
       if(failed>=0){
         const file=group[failed],n=plan.tables.indexOf(file),a=plan.archives.indexOf(file);
-        const item=n>=0?selectionTitle(file,n):a>=0?selectionTitle(file,a):'图片';
+        const item=plan.office?'办公取数文件':n>=0?selectionTitle(file,n):a>=0?selectionTitle(file,a):'图片';
+        if(plan.office)return showIntake({...plan,problem:'本批文件无法读取，请检查文件是否完整下载到本机。'});
         const problem=`${item} 无法读取。请检查文件是否已下载到本机，或取消勾选后再试。`;
         return showIntake({...plan,problem,checked:new Set([...tables,...media]),keepPictures:!!$('batchImages')?.checked});
       }
+    }
+  }
+  if(plan.office){
+    const control=$('dialog').querySelector('[data-do="acceptIntake"]');
+    control.disabled=true;$('intakeCount').textContent='正在本机核对批次和行数…';
+    try{
+      const sha=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+      const receipt=await verifyOfficeBatch(plan.office.marker,tables,sha);
+      if(plan!==pendingIntake||!$('dialog').open)return;
+      if(receipt.demo&&library)throw Error('请先锁定款式库，再打开办公取数演练。');
+      plan.receipt=receipt;
+    }catch(e){
+      if(plan===pendingIntake&&$('dialog').open)showIntake({...plan,problem:e.message});
+      return;
     }
   }
   close();
@@ -103,7 +122,7 @@ async function trySelection(plan,tables,media,ordered){
   const prior=batch,step=batch.step;
   try{
     if(plan.supplement)return await supplementPictures(ordered||media);
-    return await load(ordered||[...tables,...media]);
+    return await load(ordered||[...tables,...media],false,'',plan.receipt);
   }catch(e){
     // 只重试尚未进入工作线程的那批选择。成功读取后的试算错误由字段核对页接手。
     if(e.cancelled||batch!==prior||batch.step!==step||!plan.folder&&tables.length+media.length<2)throw e;
@@ -112,7 +131,7 @@ async function trySelection(plan,tables,media,ordered){
     const skip=zip?(batch.media.zips||0):batch.info.reduce((max,i)=>Math.max(max,Number(i.id.slice(1,3))),0);
     const at=match?Number(match[2])-skip-1:-1;
     const title=chosen[at]?selectionTitle(chosen[at],at)+'　':'';
-    const problem=title+(e.message||'未能读取。')+' 本次没有加入新资料。可取消勾选有问题的文件再试。';
+    const problem=title+(e.message||'未能读取。')+' 本次没有加入新资料。'+(plan.office?'请选回完整办公批次。':'可取消勾选有问题的文件再试。');
     showIntake({...plan,problem,checked:new Set([...tables,...media]),keepPictures:plan.pictures.some(f=>media.includes(f))});
   }
 }
@@ -136,6 +155,7 @@ async function receiveFiles(files){
   if(!files.length)return;
   if(batch.demo)return toast('请先退出示例，再导入自己的资料。');
   const plan=planIntake(files);
+  if(plan.office&&hasInput())return toast('一份办公取数批次需要单独打开，请先保存并结束当前批次。');
   const supplement=!!batch.result;
   if(supplement){
     if(!canAddPictures())return;

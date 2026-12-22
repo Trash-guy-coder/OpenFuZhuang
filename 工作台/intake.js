@@ -6,6 +6,36 @@ function makeIntake(db,kit,cat,deps,streams,xlsxReader){
   const {assert,plain,own,codeOk,safeLabel,unsafeValue,catalog}=cat;
   const fail=msg=>{throw new Error(msg)};
   const seq=n=>String(n).padStart(2,'0');
+  // 隔离行没有可信明细。只重建本项目已定义的核对用语，不把上游任意文本带进报表和摘要。
+  function reasonReader(spec){
+    const known=new Set();
+    const specific={D01:'评审词未登记',M01:'负库存待核',C03:'实退、实检和可复架量不符',
+      S03:'单耗需单位及含损标记',P01:'商家编码为空，禁止猜配',L02:'过款结束应晚于开始'};
+    if(specific[spec.id])known.add(specific[spec.id]);
+    if(spec.id==='D01'){
+      known.add('通过和未过原因同时有值');known.add('评审结论与原因所在列不一致');
+    }
+    for(const name of spec.fields)for(const msg of ['须用原始编号','格式或精度不符','请核数值与单位'])known.add(name+msg);
+    const required=[...spec.req];
+    if(spec.either?.length)required.push(spec.either.join('或'));
+    const duplicate='同一业务编号重复，请核对版本和统计口径';
+    return value=>{
+      if(typeof value!=='string'||value.length>1200)return [];
+      if(value===duplicate)return [duplicate];
+      const repeated=value.endsWith('，'+duplicate);
+      const reasons=[];
+      for(const issue of (repeated?value.slice(0,-duplicate.length-1):value).split('，')){
+        if(known.has(issue))reasons.push(issue);
+        else if(issue.startsWith('缺 ')){
+          const keys=issue.slice(2).split('、');
+          if(!keys.every(k=>required.includes(k)))return [];
+          for(const key of keys)reasons.push('缺少'+key);
+        }else return [];
+      }
+      if(repeated)reasons.push(duplicate);
+      return [...new Set(reasons)];
+    };
+  }
   function timeText(cell,mode1904){
     const d=XLSX.SSF.parse_date_code(cell.v,{date1904:mode1904});
     if(!d||d.y<1900||d.y>9999||d.u>0.00001||!d.d)return {bad:'Excel 日期或时间精度异常'};
@@ -79,8 +109,20 @@ function makeIntake(db,kit,cat,deps,streams,xlsxReader){
       const {run,rows,origin,held}=z;
       const t=own(catalog,run.report)?run.report:'';
       const channel=db.connectors.some(c=>c.id===run.source&&c.kind==='渠道');
-      const s=catalog[channel&&own(catalog,run.source+'-'+t)?run.source+'-'+t:t];
+      let s=catalog[channel&&own(catalog,run.source+'-'+t)?run.source+'-'+t:t];
       assert(s&&db.connectors.some(c=>c.id===run.source)&&(!channel||s.source===run.source),'未知的上游报告或来源。');
+      if(own(run,'extraFields')){
+        const extras=run.extraFields;
+        assert(s.zone==='common'&&['feishu','dingtalk','wecom'].includes(run.source)&&plain(extras)&&
+          Object.keys(extras).every(k=>cat.tags.label(k)===k||s.id==='D01'&&cat.reasonLabel(k)===k),'附加列超出办公取数范围。');
+        const labels=Object.keys(extras).filter(k=>cat.tags.label(k));
+        for(const key of labels){
+          const allowed=key==='款式角色'?cat.tags.roles:cat.tags.features;
+          assert(rows.every(r=>typeof r?.[key]==='string'&&r[key].length<=80&&(!r[key]||
+            r[key].split('、').every(x=>x==='未识别'||allowed.includes(x)))),'款式标签与标准不符，请回到取数环节核对。');
+        }
+        s={...s,fields:[...s.fields,...labels]};
+      }
       assert(Array.isArray(held)&&Array.isArray(origin)&&origin.length===rows.length&&integer(run.read)&&run.read===rows.length+held.length&&run.kept===rows.length&&run.held===held.length,'上游行数不平，请回到取数工具核对。');
       const part=start(s,run.scope,run.source),numbers=new Set();
       const position=p=>{
@@ -90,7 +132,8 @@ function makeIntake(db,kit,cat,deps,streams,xlsxReader){
         return n;
       };
       rows.forEach((v,i)=>part.data.push({n:position(origin[i]),c:toCells(s,v)}));
-      for(const p of held)part.data.push({n:position(p),c:[],upstreamHold:true});
+      const reasons=reasonReader(s);
+      for(const p of held)part.data.push({n:position(p),c:[],upstreamHold:true,reasons:reasons(p.原因)});
       part.data=[part.data[0],...part.data.slice(1).sort((a,b)=>a.n-b.n)];
     }else if(plain(z?.manifest?.stats)&&plain(z?.tables)){
       for(const id of ['B02','D01']){

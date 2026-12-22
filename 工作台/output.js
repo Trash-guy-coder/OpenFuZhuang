@@ -1,7 +1,7 @@
 'use strict';
 function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkbook,notify}){
   const {assert,own,catalog,zoneNames,unsafeValue}=cat;
-  const version='0.11.0';
+  const version='0.12.0';
   const utf=s=>new TextEncoder().encode(s);
   const json=x=>JSON.stringify(x,null,2)+'\n';
   const lines=rows=>rows.length?rows.map(x=>JSON.stringify(x)).join('\n')+'\n':'';
@@ -82,7 +82,17 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
   function nextAction(status,issue,frozen){
     if(status==='可用未配款')return /开发号/.test(issue)?'保留开发号，定款后再补对照。':
       /店|有效期/.test(issue)?'找商品同事核对平台、店铺、编号和生效区间。':'回查商品色码表或原始对照。没有依据时保留未配款。';
-    if(/数字型编号|精度|编号疑似变形/.test(issue))return '从原系统按文本重新导出编号，保留前导零。';
+    if(issue.startsWith('取数待核 · ')){
+      if(issue.includes('可复架量'))return '回查验货记录。可复架量不能大于实检量，实检量不能大于实退量。';
+      if(issue.includes('评审词'))return '请设计同事核对原表的评审结果，评审理由保留原话。';
+      if(issue.includes('原因'))return '核对这一版的评审结论和原话，确认理由填在对应的通过或未过列。';
+      if(issue.includes('过款结束'))return '核对过款起止时间，跨午夜时确认结束日期。';
+      if(issue.includes('同一业务编号'))return '核对重复编号、版本和统计口径，确认原表后重新读取。';
+      if(issue.includes('格式或精度'))return '核对原表日期，时间字段需要保留时分。修正后重新读取。';
+      if(issue.includes('负库存'))return '请仓库核对库存快照时间和出入库记录，不能直接改成零。';
+      if(issue.includes('单耗需'))return '请跟单核对单位和是否含损，再从原表读取。';
+    }
+    if(/数字型编号|精度|编号疑似变形|须用原始编号/.test(issue))return '从原系统按文本重新导出编号，保留前导零。';
     if(frozen)return '请来源部门核实并修正原表，重新导入后再核对。';
     if(/同一业务键|主记录|重叠/.test(issue))return '在「检查问题」查看同组记录，核对不同版本和有效期。';
     if(/缺少|不完整/.test(issue))return '按原表行号回查，确认后补全。缺失内容继续留空。';
@@ -161,7 +171,7 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
     const useKey=s.id!=='D01'&&s.keys.every(k=>s.req.includes(k));
     return {fields,missingValues:[''],...(useKey?{primaryKey:s.keys}:{})};
   }
-  async function bundle(result,zone){
+  async function bundle(result,zone,onWorkbook){
     const pack=shape(result,zone),{sources,stats,ok,rows,tables,pending}=pack;
     const files=Object.create(null),resources=[];
     const incomplete=zone==='common'&&result.binding?.unbound;
@@ -169,6 +179,7 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
     files['阅读说明.txt']=utf('\uFEFF'+receipt(result,zone,stats,tables).map(x=>x.join('  ')).join('\r\n')+'\r\n'+state+
       '\r\n先读 Excel 核对说明。标准表请用导入功能按文本打开，双击 CSV 可能丢失前导零。JSONL 中每一行是一条记录。文件哈希用于核对版本，不能证明数据真实。\r\n');
     files['核对与标准表.xlsx']=excel(result,zone,pack);
+    if(zone==='common'&&onWorkbook)await onWorkbook(files['核对与标准表.xlsx']);
     files['逐行核对.jsonl']=utf(lines(rows.map(trace)));
     files['字段质量.json']=utf(json({范围:'按表统计清理后的值。未参与包括整行隐去、上游待查和人工排除。可用中有值只计算已通过行。',资料:pack.profiles}));
     files['待核位置.csv']=csv([['证据','表','问题','冲突组'],...pending.map(r=>[r.id,r.table,r.errors.join(' / '),r.group||''])]);

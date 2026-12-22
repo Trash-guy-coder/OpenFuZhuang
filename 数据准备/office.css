@@ -38,8 +38,8 @@ h2{font-size:19px;letter-spacing:-.03em}
 .slot{padding:16px 0 22px;border-bottom:1px solid var(--edge)}
 .subhead{margin-bottom:10px;font-weight:bold}
 .subhead button{font-size:13px;font-weight:400}
-.form{display:grid;grid-template-columns:1fr 1.18fr 1.7fr;gap:12px}
-.form.split{grid-template-columns:1.07fr 1.1fr 1.4fr .94fr}
+.form{display:grid;grid-template-columns:minmax(148px,1fr) 3fr;gap:12px}
+.form.split{grid-template-columns:minmax(148px,1fr) 2fr 1.1fr}
 .form label,.mapping label{display:flex;flex-direction:column;gap:6px;font-size:13px;min-width:0}
 .form select,.form input,.mapping select{font-size:14px;padding:8px}
 .meta{margin-top:10px;overflow-wrap:anywhere}
@@ -78,6 +78,14 @@ footer p{margin-top:5px}
 .totals b{display:block;color:#111;font-size:clamp(26px,3vw,42px);line-height:1.25}
 .totals .flag b{color:var(--warn)}
 .output{margin-top:26px}
+#issues h2{margin:24px 0 10px}
+.issue{padding:14px 18px;background:#f6f6f4;border-left:2px solid #111;margin:8px 0;overflow-wrap:anywhere}
+.issue p{margin-top:4px;font-size:14px}
+.issue .meta{margin-top:4px}
+.results{justify-content:flex-start;flex-wrap:wrap}
+.results .text{margin-left:auto}
+#more{margin-top:24px;font-size:14px}
+#more summary{cursor:pointer;color:var(--muted)}
 #sheets{margin:8px 0 14px}
 #sheets div{padding:11px 0;display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--edge)}
 #todo{margin-top:8px}
@@ -96,5 +104,11 @@ footer p{margin-top:5px}
 .sheet details[open] summary:after{content:" −"}
 .sheet:has(.empty) .check{color:var(--warn);font-weight:600}
 .sheet details[open] .mapping{padding:18px 15px;background:#f7f7f6}
+.report-choice{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:14px;margin-top:16px}
+.report-choice select{width:min(100%,280px)}
+.ambiguity{color:var(--warn);margin-top:12px;font-size:14px;font-weight:600}
+.uncertain .report-choice select{border-color:var(--warn)}
+.sheet .available summary{position:static;margin-top:12px}
+.uncertain .subhead{padding-right:0}
 .consent:not(:has(label:not([hidden]))){display:none}
 @media(max-width:620px){.sheet .subhead{display:block;padding-right:80px}.sheet .check{display:block;text-align:left}.sheet .fields{font-size:14px}.sheet details[open] .mapping{padding:10px}}

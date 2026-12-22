@@ -3,14 +3,15 @@ import {readFileSync} from 'node:fs';
 import {cell} from './office.mjs';
 import {createKit} from './core.js';
 import {makeCatalog} from '../工作台/catalog.js';
+import {officeReports} from '../工作台/batch-tools.js';
 import {target as baseTarget} from './feishu.mjs';
 import {validate,reviewRows} from './collect.mjs';
 import {check,IntakeError} from './transport.mjs';
 import {platforms} from './office-cli.mjs';
 
 const db=JSON.parse(readFileSync(new URL('./标准.json',import.meta.url),'utf8'));
-const {catalog,fold,safeLabel,unsafeValue,conflict}=makeCatalog(db,createKit(db));
-const allowedIds=new Set(['B02','D01','B01','B03','B04','D02','D03','D04','S01','S02.order','S02.receipt','S03','S04','M01','M02','M04','C01','C02','C03','C04','L01','L02','L04']);
+const {catalog,fold,safeLabel,unsafeValue,conflict,tags,reasonLabel}=makeCatalog(db,createKit(db));
+const allowedIds=new Set(officeReports);
 export const reports=db.sources.filter(t=>allowedIds.has(t.id)).map(({id,name,group,required,optional,oneOf=[]})=>({id,name,group,required,optional,oneOf}));
 const plain=o=>o&&typeof o==='object'&&!Array.isArray(o);
 export const only=(o,keys)=>plain(o)&&Object.keys(o).every(k=>keys.includes(k));
@@ -21,8 +22,9 @@ const mismatch='表头、权限或查询结果与确认范围不一致。请重�
 const paging='无法确认所有页均已读完，请缩小范围并从头重读。';
 export const limits={tables:8,rows:20000,batch:80000,fields:500,ttl:15*60*1000};
 export function locate(input){
-  check(only(input,['source','report','address','sheet'])&&typeof input.source==='string'&&Object.hasOwn(platforms,input.source)&&allowedIds.has(input.report),invalid);
-  const {source,report,address,sheet=''}=input;
+  check(only(input,['source','report','address','sheet'])&&typeof input.source==='string'&&Object.hasOwn(platforms,input.source)&&
+    (input.report===undefined||input.report==='auto'||allowedIds.has(input.report)),invalid);
+  const {source,report='auto',address,sheet=''}=input;
   check(text(address,2048)&&typeof sheet==='string',invalid);
   let where;
   if(source==='feishu'){
@@ -171,6 +173,16 @@ export async function headers(t,driver,opts){
   check(new Set(fields.map(f=>f.name)).size===fields.length,'表中有重名列，请先在子表里明确列名。');
   return fields;
 }
+// 只在原表有明确标签或分开的评审理由时显示附加列，不改变业务表本来的必需项。
+export function extraColumns(report,fields){
+  const extras={};
+  if(!allowedIds.has(report))return extras;
+  for(const {name} of fields){
+    const key=tags.label(name)||(report==='D01'?reasonLabel(name):null);
+    if(key)(extras[key]??=[]).push(name);
+  }
+  return extras;
+}
 export function suggest(report,fields){
   const s=reports.find(r=>r.id===report);
   check(s,invalid);
@@ -178,9 +190,31 @@ export function suggest(report,fields){
   for(const k of [...s.required,...s.optional]){
     const spec=catalog[s.id],names=spec.aliases[k]||[fold(k)];
     const choices=fields.filter(f=>names.includes(fold(f.name))&&!conflict(k,f.name,spec));
+    if(s.id==='D01'&&k==='原因'&&choices.some(f=>reasonLabel(f.name)))continue;
     if(choices.length===1&&!used.has(choices[0].name)){result[k]=choices[0].name;used.add(choices[0].name)}
   }
+  for(const [key,choices] of Object.entries(extraColumns(report,fields))){
+    if(choices.length!==1||used.has(choices[0]))continue;
+    if(reasonLabel(key)&&fields.some(f=>catalog.D01.aliases.原因.includes(fold(f.name))&&!reasonLabel(f.name)))continue;
+    result[key]=choices[0];used.add(choices[0]);
+  }
   return result;
+}
+// 只在唯一一种表的每个必需字段都有唯一对应时预选。排序只用于给人展示候选。
+export function identify(fields){
+  const matches=[];
+  for(const s of reports){
+    const map=suggest(s.id,fields);
+    const missing=s.required.filter(k=>!map[k]);
+    if(s.oneOf.length&&!s.oneOf.some(k=>map[k]))missing.push(s.oneOf.join('或'));
+    const total=s.required.length+Number(!!s.oneOf.length);
+    const found=total-missing.length;
+    if(found>=2)matches.push({report:s.id,found,missing,map});
+  }
+  const complete=matches.filter(m=>m.missing.length===0);
+  if(complete.length===1)return {report:complete[0].report,proposed:complete[0].map,candidates:[]};
+  const choices=complete.length?complete:matches.sort((a,b)=>a.missing.length-b.missing.length||b.found-a.found).slice(0,3);
+  return {report:'auto',proposed:{},candidates:choices.map(({report,found,missing})=>({report,found,missing}))};
 }
 function record(t,row,selection){
   check(plain(row),mismatch);
@@ -200,7 +234,23 @@ function record(t,row,selection){
   return {id:row.recordId??row.record_id??row.id,values};
 }
 export function selectionFor(scope,t,fields,map){
-  const config={scope,source:t.source,report:t.report,fields:map};
+  check(allowedIds.has(t.report),'请先确定每张表的资料类型。');
+  const options=extraColumns(t.report,fields),extras={},normal={};
+  const s=reports.find(x=>x.id===t.report);
+  check(only(map,[...s.required,...s.optional,...Object.keys(options)]),mismatch);
+  const names=Object.values(map);
+  check(new Set(names).size===names.length,'同一列不能重复使用。');
+  for(const [k,name] of Object.entries(map)){
+    if(options[k]){
+      check(options[k].includes(name),mismatch);
+      extras[k]=name;
+    }else{
+      check(!tags.label(name)&&(!reasonLabel(name)||k==='原因'),mismatch);
+      normal[k]=name;
+    }
+  }
+  check(!normal.原因||!extras.通过原因&&!extras.未过原因,'请只选择统一的评审原因，或分别选择通过与未过原因。');
+  const config={scope,source:t.source,report:t.report,fields:normal};
   validate(config);
   const selection=Object.entries(map).map(([key,name])=>{
     check(safeLabel(name)&&!badColumn.test(fold(name)),mismatch);
@@ -209,23 +259,50 @@ export function selectionFor(scope,t,fields,map){
     return fields.find(f=>f.name===name);
   });
   check(selection.every(Boolean),mismatch);
-  return {config,selection};
+  return {config,selection,extras};
+}
+// 单选、多选只提取纯文本选项，陌生值留作待核标记，不保留原文。
+function readTag(field,raw){
+  const choices=Array.isArray(raw)?raw:[raw];
+  check(choices.length<=64,mismatch);
+  const value=choices.map(x=>{
+    if(only(x,['id','name','color'])&&typeof x.name==='string')return x.name;
+    if(only(x,['id','text','style','type'])&&typeof x.text==='string')return x.text;
+    return cell('文本',x);
+  }).join('、');
+  check(value.length<=800&&!unsafeValue(value),'标签含可疑内容，请先在原表核实。');
+  const parsed=tags.extract([{field,i:0}],[value]);
+  if(field==='款式角色')return [...new Set([...parsed.roles,...(parsed.invalid?['未识别']:[])])].join('、');
+  return [...new Set(parsed.features)].join('、')||(parsed.hasFeature?'未识别':'');
 }
 export async function fetchApproved(scope,t,displayed,map,driver,opts={}){
-  const {config,selection}=selectionFor(scope,t,displayed,map);
+  const {config,selection,extras}=selectionFor(scope,t,displayed,map);
   const current=await headers(t,driver,opts);
   check(selection.every(f=>current.some(c=>c.id===f.id&&c.name===f.name&&c.kind===f.kind)),mismatch);
   const records=await pages(t,driver,selection,opts);
-  const rows=records.map(({id,values:v})=>({ref:id,values:Object.fromEntries(Object.entries(map).map(([k,name])=>{
-    let x=v[name];
-    if(t.source==='dingtalk'&&plain(x)&&only(x,['value','type','fieldId'])&&Object.hasOwn(x,'value'))x=x.value;
-    if(t.source==='dingtalk'&&selection.some(f=>f.name===name&&f.kind==='singleSelect')&&
-      only(x,['id','name','color'])&&typeof x.name==='string')x=x.name;
-    const type=db.fields[k].type;
-    if(type==='日期'&&typeof x==='string'&&x.endsWith(' 00:00:00'))x=x.slice(0,10);
-    const value=cell(type,x);
-    check(!unsafeValue(value,type==='标识文本'),'发现疑似隐私、链接或公式，请先在原表脱敏再读取。');
-    return [k,value];
-  }))}));
-  return reviewRows(config,rows);
+  const rows=records.map(({id,values:v})=>{
+    const values={},labels={},reasons={};
+    for(const [k,name] of Object.entries(map)){
+      let x=v[name];
+      if(t.source==='dingtalk'&&plain(x)&&only(x,['value','type','fieldId'])&&Object.hasOwn(x,'value'))x=x.value;
+      if(tags.label(k)){labels[k]=readTag(k,x);continue}
+      if(t.source==='dingtalk'&&selection.some(f=>f.name===name&&f.kind==='singleSelect')&&
+        only(x,['id','name','color'])&&typeof x.name==='string')x=x.name;
+      const type=db.fields[reasonLabel(k)?'原因':k].type;
+      if(type==='日期'&&typeof x==='string'&&x.endsWith(' 00:00:00'))x=x.slice(0,10);
+      const value=cell(type,x);
+      check(!unsafeValue(value,type==='标识文本'),'发现疑似隐私、链接或公式，请先在原表脱敏再读取。');
+      const reason=t.report==='D01'?reasonLabel(name):null;
+      if(reason)reasons[reason]=value;else values[k]=value;
+    }
+    const {通过原因:yes,未过原因:no}=reasons;
+    if(yes!=null||no!=null)values.原因=yes||no||'';
+    return {ref:id,values,labels,reasonSide:yes&&no?'both':yes?'yes':no?'no':''};
+  });
+  const result=reviewRows(config,rows);
+  if(Object.keys(extras).length){
+    result.run.extraFields=extras;
+    result.rows.forEach((r,i)=>Object.assign(r,rows[result.origin[i].序号-1].labels));
+  }
+  return result;
 }

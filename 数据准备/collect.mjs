@@ -116,6 +116,11 @@ function inspect(s,entry,index,issues){
   }
   if(s.required.some(k=>!r[k])||s.oneOf&&!s.oneOf.some(k=>r[k]))why.push('缺 '+[...s.required.filter(k=>!r[k]),...(s.oneOf&&!s.oneOf.some(k=>r[k])?[s.oneOf.join('或')]:[])].join('、'));
   if(s.id==='D01'&&r.结果&&!Object.hasOwn(db.results,r.结果))why.push('评审词未登记');
+  if(s.id==='D01'&&entry.reasonSide){
+    if(entry.reasonSide==='both')why.push('通过和未过原因同时有值');
+    else if(entry.reasonSide==='yes'&&db.results[r.结果]==='不通过'||entry.reasonSide==='no'&&db.results[r.结果]==='通过')
+      why.push('评审结论与原因所在列不一致');
+  }
   if(s.id==='M01'&&Number(r.库存量)<0)why.push('负库存待核');
   if(s.id==='C03'&&(+r.可复架量>+r.实检量||+r.实检量>+r.实退量))why.push('实退、实检和可复架量不符');
   if(s.id==='S03'&&r.单耗&&(!r.单位||!r.含损标记))why.push('单耗需单位及含损标记');

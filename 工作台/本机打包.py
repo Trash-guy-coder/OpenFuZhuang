@@ -34,7 +34,8 @@ work=staging_dir('galaxy-release-')
 sel=['build.mjs','navigation.mjs','共用导航.css','core.js','feishu.mjs','run.mjs','test.mjs','入口模板.html','使用说明.md','服装企业取数清单.xlsx','标准.json','清单生成.py','飞书批次示例.json','示例/商品色码.csv','示例/飞书评审.csv','示例/批次.json']
 sel.extend(["choose.mjs","collect.mjs","commerce.mjs","connectors.test.mjs","office.mjs","ReadData.cmd","transport.mjs","xlsx_reader.py","连接器说明.md","示例/从本地读评审.json","示例/抖店商品日表.csv","示例/抖店商品日表.json","示例/淘系商品日表.csv","示例/淘系商品日表.json","部门清单/01_设计开发导出清单.xlsx","部门清单/02_生产采购导出清单.xlsx","部门清单/03_商品运营导出清单.xlsx","部门清单/04_客服售后导出清单.xlsx","部门清单/05_直播投放导出清单.xlsx","部门清单/06_仓储物流导出清单.xlsx","部门清单/07_财务导出清单.xlsx","部门清单/08_人事行政导出清单.xlsx"])
 office_runtime=['office-cli.mjs','office-records.mjs','office-batch.mjs','office-service.mjs','office-ui.js','office.css','office.html','办公取数.md']
-office_files=office_runtime+['office.test.mjs','办公取数压力.mjs','办公取数验收.py']
+office_runtime.extend(['三表试读/01_飞书_商品色码.xlsx','三表试读/02_钉钉_设计评审.xlsx','三表试读/03_企微_退回验货.xlsx'])
+office_files=office_runtime+['office.test.mjs','办公取数压力.mjs','办公取数验收.py','生成试读表.mjs']
 sel.extend(office_files)
 sel.extend(["reports.js","reports.test.mjs","metrics.mjs","watch.mjs","经营报表.md","示例/sycm-M02.csv","示例/sycm-M02.json","示例/compass-M02.csv","示例/compass-M02.json","示例/compass-L01.csv","示例/compass-L01.json","示例/qianchuan-L03.csv","示例/qianchuan-L03.json"])
 
@@ -76,7 +77,7 @@ for group,items in [('数据准备',sel),('工作台',studio)]:
         shutil.copyfile(base/group/k,out)
 tmpl=work/'数据准备'/'入口模板.html'
 tmpl.write_text(tmpl.read_text(encoding='utf8').replace('<a href="./galaxy_rfc_v3_6.html">按岗位分工</a>',''),encoding='utf-8',newline='\n')
-for name in ['quick-start.md','images/office.png','images/start.png','images/result.png','images/assistant.png','images/tags.png','images/columns.png','images/folder.png','images/download.svg']:
+for name in ['quick-start.md','images/office.png','images/office-result.png','images/start.png','images/result.png','images/assistant.png','images/tags.png','images/columns.png','images/folder.png','images/download.svg']:
     path=work/'docs'/name
     path.parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(base/'docs'/name,path)
@@ -147,12 +148,12 @@ agent=staging_dir('galaxy-assistant-')
 for name in assistant_files:
     shutil.copyfile(work/name,agent/name)
 for name in office_runtime+['标准.json','core.js','reports.js','feishu.mjs','collect.mjs','commerce.mjs','office.mjs','metrics.mjs','transport.mjs']:
-    (agent/'数据准备').mkdir(exist_ok=True)
+    (agent/'数据准备'/name).parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(work/'数据准备'/name,agent/'数据准备'/name)
 allowed={'agent.mjs','agent-columns.mjs','agent-inference.mjs','agent-review.mjs','agent-pixels.mjs','助手预览.py','助手操作说明.md','批量.mjs',
          'node.mjs','local-file.mjs','xlsx-output.js','xlsx-images.js','album.js','catalog.js','clean.js','comparison.js','image-check.js',
          'inference.js','intake.js','linkage.js','assistant.js','output.js','registry.js','rules.js','streams.js','understand.js','vault.js',
-         '款式图片.schema.json','示例/三表练习.xlsx'}
+         '款式图片.schema.json','示例/三表练习.xlsx','batch-tools.js'}
 for name in studio:
     if name in allowed or name in tagging or name.startswith('vendor/') or name.startswith('模型/') and (name[3:] in models or name=='模型/lock.json'):
         target=agent/'工作台'/name
@@ -177,7 +178,9 @@ guide=guide.replace('已有本机原表就直接按下文整理。','原表和�
     'OpenFuZhuang · 办公取数\n\n'
     '1. 整包解压到本机，使用前读 LICENSE。需要 Node.js 22。\n'
     '2. Windows 双击「打开办公取数.cmd」。先用三张模拟表试一遍，无需账号。\n'
-    '3. 真实表需要对应的官方工具和企业授权。由本人登录、选择表格、核对范围和列。\n'
+    '3. 真实表需要对应的官方工具和企业授权。本人登录后，每行粘贴一条链接，识别列名并确认范围。\n'
+    '4. 直接看核对表。需配图时，将一个已完成的真实批次文件夹拖进完整离线工作台。\n'
+    '首次测试可用「数据准备/三表试读」的 3 份虚构表，共 303 行，预期可用 302 行、待核 1 行。\n'
     '接入助手请看「数据准备」目录里的「办公取数.md」。登录链接、密钥和原表请勿发给助手。\n',
     encoding='utf-8-sig',newline='\r\n')
 def check_office(folder):

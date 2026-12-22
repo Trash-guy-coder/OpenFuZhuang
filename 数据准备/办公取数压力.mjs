@@ -40,7 +40,10 @@ try{
   const start=Date.now(),plan=await prepare({scope:'DemoTest',tables},driver);
   assert.equal(pages,0);
   const {summary:s,folder}=await receive(plan,{id:plan.id,confirm:true,remember:false,maps:plan.tables.map(t=>t.proposed)},driver,{root,demo:true,day:'2026-09-30'});
-  assert.deepEqual(JSON.parse(await readFile(join(folder,'本批完成.json'),'utf8')),s);
+  const {format,inputs,...receipt}=JSON.parse(await readFile(join(folder,'本批完成.json'),'utf8'));
+  assert.deepEqual(receipt,s);
+  assert.equal(format,'ofz-office/1');
+  assert.equal(inputs.length,8);
   console.log('读取',s.read,'可用',s.kept,'待核',s.held,'配款',s.bound,'未配',s.unbound,'页数',pages,'秒',(Date.now()-start)/1000);
   assert.equal(pages,800);
   assert.deepEqual([s.sheets.length,s.read,s.kept,s.held,s.bound,s.unbound,s.roles],[8,80000,80000,0,40000,0,40000]);

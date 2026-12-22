@@ -1,10 +1,11 @@
 import {mkdir,writeFile,readFile,lstat,rename,realpath,rm} from 'node:fs/promises';
 import {resolve,join,relative,isAbsolute,dirname} from 'node:path';
-import {randomBytes} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import {homedir} from 'node:os';
 import {fileURLToPath} from 'node:url';
-import {locate,headers,suggest,selectionFor,fetchApproved,limits,only,sameTable} from './office-records.mjs';
+import {locate,headers,suggest,identify,extraColumns,selectionFor,fetchApproved,limits,only,sameTable} from './office-records.mjs';
 import {check} from './transport.mjs';
+import {officeFilename} from '../工作台/batch-tools.js';
 
 export const home=()=>join(homedir(),'OpenFuZhuang-Data','办公取数');
 const project=fileURLToPath(new URL('../',import.meta.url));
@@ -25,21 +26,50 @@ function canonical(t){
   if(source==='feishu')return {source,report,address:'https://'+w.host+'/base/'+w.app+'?table='+w.table+'&view='+w.view};
   return {source,report,address:w.docid||w.base,sheet:w.sheet_title||w.table};
 }
-export async function prepare(input,driver,{signal,clock=Date.now,onStep=()=>{}}={}){
+const digest=data=>createHash('sha256').update(data).digest('hex');
+const fingerprint=f=>digest(JSON.stringify([f.id,f.name,f.kind]));
+function restore(t,fields,history){
+  if(!history)return;
+  const index=history.tables.findIndex(o=>JSON.stringify(o)===JSON.stringify(canonical(t)));
+  if(index<0)return;
+  // 只沿用上次主动选过的列。即使本次出现新的同义列，也不能扩大选择。
+  const proposed={},changed=[],marks=history.marks?.[index];
+  for(const [key,name] of Object.entries(history.maps[index])){
+    const f=fields.find(f=>f.name===name);
+    if(f&&(!marks||marks[key]===fingerprint(f)))proposed[key]=name;
+    else changed.push(key);
+  }
+  return {proposed,restored:true,changed,legacy:!marks};
+}
+export async function prepare(input,driver,{signal,clock=Date.now,onStep=()=>{},history}={}){
   const plan=checkPlan(input);
   const tables=[];
   for(const t of plan.tables){
     signal?.throwIfAborted();
     onStep({index:tables.length,rows:0});
     const fields=await headers(t,driver,{signal});
-    tables.push({...t,fields,proposed:suggest(t.report,fields)});
+    const result=t.report==='auto'?{...identify(fields),automatic:true}:
+      (restore(t,fields,history?.scope===plan.scope?history:null)??{proposed:suggest(t.report,fields)});
+    tables.push({...t,fields,...result});
   }
   return {id:identifier(),scope:plan.scope,tables,expiry:clock()+limits.ttl};
 }
 export function present(plan){
   return {id:plan.id,scope:plan.scope,expiry:plan.expiry,tables:plan.tables.map(t=>({
-    ...canonical(t),columns:t.fields.map(f=>f.name),proposed:t.proposed
+    ...canonical(t),columns:t.fields.map(f=>f.name),proposed:t.proposed,extras:extraColumns(t.report,t.fields),
+    ...(t.automatic?{automatic:true,candidates:t.candidates}:{}),
+    ...(t.restored?{restored:true,changed:t.changed,legacy:t.legacy}:{})
   }))};
+}
+// 改资料类型只重用本次已展示的表头。旧确认立即失效，原到期时间不延长。
+export function changeType(plan,request,clock=Date.now){
+  check(plan&&clock()<plan.expiry&&only(request,['id','index','report'])&&request.id===plan.id&&
+    Number.isInteger(request.index)&&request.index>=0&&request.index<plan.tables.length,planError);
+  const {index,report}=request;
+  const tables=plan.tables.slice();
+  const {source,where,fields}=tables[index];
+  tables[index]={source,where,fields,report,proposed:suggest(report,fields)};
+  return {...plan,id:identifier(),tables};
 }
 function confirm(plan,answer,clock){
   check(plan&&clock()<plan.expiry&&only(answer,['id','maps','confirm','remember'])&&answer.id===plan.id&&answer.confirm===true&&
@@ -77,16 +107,21 @@ export async function previous(root){
     const data=JSON.parse(await readFile(file,'utf8'));
     const safe=checkPlan({scope:data.scope,tables:data.tables});
     if(data.maps?.length!==safe.tables.length)return null;
-    return {scope:safe.scope,tables:safe.tables.map(canonical),maps:data.maps.map((m,i)=>{
+    if(data.marks&&(!Array.isArray(data.marks)||data.marks.length!==safe.tables.length))return null;
+    return {scope:safe.scope,tables:safe.tables.map(canonical),marks:data.marks,maps:data.maps.map((m,i)=>{
       const names=Object.values(m);
       selectionFor(safe.scope,safe.tables[i],names.map(name=>({name})),m);
+      if(data.marks)check(only(data.marks[i],Object.keys(m))&&Object.keys(m).every(k=>
+        typeof data.marks[i][k]==='string'&&/^[a-f0-9]{64}$/.test(data.marks[i][k])),planError);
       return m;
     })};
   }catch{return null}
 }
 export async function remember(root,plan,maps){
   const dest=await rootDir(root);
-  const data=plan?{scope:plan.scope,tables:plan.tables.map(canonical),maps}:null;
+  const data=plan?{scope:plan.scope,tables:plan.tables.map(canonical),maps,
+    marks:maps.map((m,i)=>Object.fromEntries(Object.entries(m).map(([k,n])=>
+      [k,fingerprint(plan.tables[i].fields.find(f=>f.name===n))])))}:null;
   const tmp=join(dest,'.'+identifier()+'.local.json');
   await write(tmp,json(data));
   await rename(tmp,join(dest,savedName));
@@ -108,6 +143,23 @@ export async function collectBatch(plan,answer,driver,{signal,clock=Date.now,onS
   }
   return collected;
 }
+const outputs={workbook:'核对与标准表.xlsx',tags:join('整理结果','款式打标.html')};
+const changedFile='本批文件已移动或内容发生变化，请在结果文件夹核对。';
+// 仅打开本次进程亲自生成并核对过的普通文件。浏览器不能传入文件路径。
+export async function verifiedTarget(output,kind){
+  const {folder,proof}=output;
+  check(typeof kind==='string'&&Object.hasOwn(proof,kind)&&(kind==='folder'||Object.hasOwn(outputs,kind)),changedFile);
+  try{
+    const dir=await lstat(folder);
+    check(dir.isDirectory()&&!dir.isSymbolicLink()&&await realpath(folder)===folder&&safeDir(folder),changedFile);
+    const path=join(folder,kind==='folder'?'本批完成.json':outputs[kind]);
+    const stat=await lstat(path);
+    check(stat.isFile()&&!stat.isSymbolicLink()&&stat.size===proof[kind].size&&await realpath(path)===path,changedFile);
+    check(digest(await readFile(path))===proof[kind].sha,changedFile);
+    return kind==='folder'?folder:path;
+  }catch{check(false,changedFile)}
+}
+const stamp=data=>({sha:digest(data),size:Buffer.byteLength(data)});
 // 所有平台完整读完才进入写盘阶段。对外的结果目录仅在清洗和对账均完成后出现。
 export async function deliver(results,{root=home(),signal,demo=false,day}={}){
   signal?.throwIfAborted();
@@ -118,30 +170,44 @@ export async function deliver(results,{root=home(),signal,demo=false,day}={}){
   const tmp=join(dir,'.未完成_'+name);
   await mkdir(tmp,{mode:0o700});
   try{
-    const paths=[],sheets=[];
+    const paths=[],sheets=[],inputs=[];
     for(const [i,r] of results.entries()){
       signal?.throwIfAborted();
       const {source,report,read,kept,held}=r.run;
-      const path=join(tmp,String(i+1).padStart(2,'0')+'_'+source+'_'+report+'_核对.json');
+      const name=officeFilename(i,source,report);
+      check(name,'不支持该办公资料类型。');
+      const path=join(tmp,name);
       const body=JSON.stringify(r);
       check(Buffer.byteLength(body)<32*1024*1024,'单表核对文件过大，请按波段拆分。');
       await write(path,body+'\n');
+      inputs.push(stamp(body+'\n'));
       paths.push(path);
       sheets.push({source,report,read,kept,held});
     }
     signal?.throwIfAborted();
-    const {report:r}=await runAgent(['--scope',scope,'--out',join(tmp,'整理结果'),'--no-model',...(day?['--day',day]:[]),...paths]);
+    const proof={};
+    const onWorkbook=async bytes=>{
+      await write(join(tmp,outputs.workbook),bytes);
+      proof.workbook=stamp(bytes);
+    };
+    const {report:r}=await runAgent(['--scope',scope,'--out',join(tmp,'整理结果'),'--no-model',...(day?['--day',day]:[]),...paths],{onWorkbook});
     signal?.throwIfAborted();
+    check(proof.workbook,'未生成本批核对表，请核对表格范围。');
+    if(r.styleTags?.page==='款式打标.html')proof.tags=stamp(await readFile(join(tmp,outputs.tags)));
     const read=sheets.reduce((sum,t)=>sum+t.read,0);
     check(r.stats&&read===r.stats.read&&read===r.stats.ok+r.stats.dupe+r.stats.hold+r.stats.skip,'整理后数量未对上，请核对表格范围。');
     const summary={demo,day:r.day,sheets,status:r.status,
       read,kept:r.stats.ok,held:r.stats.hold,folded:r.stats.dupe,skipped:r.stats.skip,
-      bound:r.binding.bound,unbound:r.binding.unbound,roles:r.todo?.roles||0};
+      bound:r.binding.bound,unbound:r.binding.unbound,roles:r.todo?.roles||0,
+      rolesImported:r.styleTags?.imported||0,styles:r.styleTags?.total||0};
+    check(summary.rolesImported+summary.roles===summary.styles,'款式角色数量未对上，请回查商品色码表。');
     const folder=join(dir,name);
-    await write(join(tmp,'本批完成.json'),json(summary));
+    const marker=json({...summary,format:'ofz-office/1',inputs});
+    await write(join(tmp,'本批完成.json'),marker);
+    proof.folder=stamp(marker);
     signal?.throwIfAborted();
     await rename(tmp,folder);
-    return {summary,folder};
+    return {summary,folder,proof,review:r.reviewGroups};
   }catch(e){
     // 仅清理本次独占创建的临时批次。已交付的目录和原件不在此范围。
     try{

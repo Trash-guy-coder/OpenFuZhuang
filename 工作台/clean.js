@@ -320,7 +320,10 @@ function makeCleaner(db,kit,cat) {
         }
         rows.push(r);
         if(row.upstreamHold){
-          r.upstream=true;r.frozen=true;add(r,'上游已隔离，请在取数环节回查');continue;
+          r.upstream=true;r.frozen=true;
+          if(row.reasons?.length)for(const reason of row.reasons)add(r,'取数待核 · '+reason);
+          else add(r,'上游已隔离，请在取数环节回查');
+          continue;
         }
         if(row.c.length!==labels.length){
           add(r,'明细列数与表头不符，请检查原表');r.frozen=true;r.redacted=true;

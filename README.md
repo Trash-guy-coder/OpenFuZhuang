@@ -6,12 +6,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.11.0/OpenFuZhuang.html"><img src="./docs/images/download.svg" width="246" height="52" alt="下载单文件工作台 OpenFuZhuang.html"></a><br>
-  <sub>v0.11.0　·　约 164 MB，含本机模型　·　下载后用电脑上的 Chrome 或 Edge 打开</sub>
+  <a href="https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.12.0/OpenFuZhuang.html"><img src="./docs/images/download.svg" width="246" height="52" alt="下载单文件工作台 OpenFuZhuang.html"></a><br>
+  <sub>v0.12.0　·　约 164 MB，含本机模型　·　下载后用电脑上的 Chrome 或 Edge 打开</sub>
 </p>
 
 <p align="center">
-  <a href="./docs/quick-start.md">图文教程</a>　 ·　 <a href="#直接读取办公表">办公表取数</a>　 ·　 <a href="#交给-ai-助手">交给 AI 助手</a>　 ·　 <a href="#按部门分工">部门清单</a>　 ·　 <a href="https://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/v0.11.0">其他下载</a>
+  <a href="./docs/quick-start.md">图文教程</a>　 ·　 <a href="#直接读取办公表">办公表取数</a>　 ·　 <a href="#交给-ai-助手">交给 AI 助手</a>　 ·　 <a href="#按部门分工">部门清单</a>　 ·　 <a href="https://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/v0.12.0">其他下载</a>
 </p>
 
 ![工作台首页。输入一句要求、拖入文件或直接粘贴表格。可用自绘衬衫的五张图练习](./docs/images/start.png)
@@ -55,7 +55,7 @@
 - **图片晚点到**　问「哪些款还没图」，点「下载补图表」。把收到的图片拖到结果页即可。
 - **一批做不完**　中途点「核对进度」保存。下次按原顺序选同批文件再读取进度。Excel 的「问题汇总」可以按原因回查首条记录。
 
-[看「货号」怎么选、图片怎么交、结果在哪找](./docs/quick-start.md)　·　[下载品牌交图模板](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.11.0/OpenFuZhuang-v0.11.0-Photo-Templates.zip)
+[看「货号」怎么选、图片怎么交、结果在哪找](./docs/quick-start.md)　·　[下载品牌交图模板](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.12.0/OpenFuZhuang-v0.12.0-Photo-Templates.zip)
 
 ## 看图打标
 
@@ -71,23 +71,26 @@
 
 ## 直接读取办公表
 
-企业已经把资料放在飞书、钉钉或企业微信，可以省掉逐张导出。先下载 [办公取数轻量包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.11.0/OpenFuZhuang-v0.11.0-Office-MCP.zip) 并解压。电脑需有 Node.js 22。完整 AI 助手包已含此功能，二选一即可。单文件网页仍然离线。
+企业已经把资料放在飞书、钉钉或企业微信，可以省掉逐张导出。先下载 [办公取数轻量包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.12.0/OpenFuZhuang-v0.12.0-Office-MCP.zip) 并解压。电脑需有 Node.js 22。完整 AI 助手包已含此功能，二选一即可。单文件网页仍然离线。
 
 1. Windows 双击 **打开办公取数.cmd**。先点「用三张模拟表试一遍」，无需账号。接好 MCP 后也可以直接跟助手说下面这句话。
-2. 第一次使用真实表格，按提示安装所用平台的官方工具，在平台登录或扫码。标明品牌，粘贴表格链接或编号，只在本机页面填写。
-3. 点「识别列名」，核对每张表的范围和列。确认后批量读取、配款并生成待核清单。下次可沿用选表。
+2. 首次取真实资料时，按提示安装所用平台的官方工具，本人登录或扫码。填品牌代号，**每行粘贴一条链接**，可混合三个平台。企微补子表名，钉钉链接没写数据表 ID 时补一次。
+3. 点「识别列名」。23 类资料按表头预选，拿不准时再由你判断。核对表格和列，确认读取。原表已写的款式角色、多选特征和评审理由都会按选列处理。
+4. **直接打开核对表**，看哪些记录需要回查。下次可沿用选表和列，每批由你确认。要补款图，直接拖一个已完成的批次文件夹到离线工作台。
 
 > 用 OpenFuZhuang 读飞书商品色码、钉钉设计评审和企微退回验货。按款号和 SKU 整理，只报数量。选表和授权我自己来。
 
-![三张模拟表的列名确认页，商品、设计和仓库的资料一次核对](./docs/images/office.png)
+![模拟取数结果，三表共六行，退回验货有一行需回查，直接打开核对表或补款式角色](./docs/images/office-result.png)
 
 **取数范围**　飞书按指定视图。钉钉和企微按当前身份可读的整张子表，界面筛掉的行也可能读到。单批最多 8 张表、8 万行，每表最多 2 万行。助手通过 MCP 只收到进度和计数。已验证模拟流程和官方命令参数，真实租户仍需小表试读。
+
+轻量包内有 **三表试读**。3 份虚构 Excel 各 101 行，可以先离线演练，再按企业权限核验平台是否漏读第二页。
 
 [平台授权、安装和 Codex 接入](./数据准备/办公取数.md)　·　[先用已有的文件](#换成自己的报表)
 
 ## 交给 AI 助手
 
-下载 [AI 助手包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.11.0/OpenFuZhuang-v0.11.0-AI-Assistant.zip) 并解压。让能在本机运行 **Node.js 22** 的助手打开项目，复制下面这段话，把文件夹改成你授权的本批资料位置。
+下载 [AI 助手包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.12.0/OpenFuZhuang-v0.12.0-AI-Assistant.zip) 并解压。让能在本机运行 **Node.js 22** 的助手打开项目，复制下面这段话，把文件夹改成你授权的本批资料位置。
 
 > 请先读 AGENTS.md，只在本机整理「本批资料」中的报表和款图。原件不动，结果放新目录。按款号和 SKU 配款，生成带图核对页。货号含义不明或有重名列时，优先给我本机列名确认页。其余问题按原因合并，想补图时给我补图清单。缺角色或有特征待确认时，给我打开款式打标页。不要外传资料。
 
@@ -111,7 +114,7 @@
 <details>
 <summary><strong>完整离线包、款式库和大批量交图</strong></summary>
 
-下载 [完整离线包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.11.0/OpenFuZhuang-v0.11.0-Offline.zip) 并全部解压。打开 `工作台.html` 整理资料，`款式打标.html` 可单独打标，`index.html` 可查部门清单和连接配置。
+下载 [完整离线包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.12.0/OpenFuZhuang-v0.12.0-Offline.zip) 并全部解压。打开 `工作台.html` 整理资料，`款式打标.html` 可单独打标，`index.html` 可查部门清单和连接配置。
 
 - 第一次想存历史，先新建品牌款式库。以后打开同一个库，只交新增资料。清理浏览器或换电脑前请另存加密备份，口令和原图分开保管。
 - 每款最多 6 张图，正反平铺可合可分，模特上身角度不限，细节图默认 1 张、最多 2 张。支持带图 XLSX 或商品表加图片 ZIP。
@@ -148,7 +151,7 @@ node 自动整理.mjs --demo
 
 维护者可用 `python 工作台/test/发布验收.py` 在本机跑回归。加 `--stress` 可覆盖 12 万行表格、4 万张小图、带图 Excel 和跨批恢复。[验收环境与步骤](./工作台/使用说明.md#维护者本机验收)
 
-[含离线网页的源码包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.11.0/OpenFuZhuang-v0.11.0-Source-Offline.zip) · [校验值](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.11.0/SHA256SUMS.txt) · [验收记录](./工作台/验收记录.md) · [技术选型](./工作台/研究/开源选型与源码研究.md) · [试点方案](./工作台/方案.md)
+[含离线网页的源码包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.12.0/OpenFuZhuang-v0.12.0-Source-Offline.zip) · [校验值](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.12.0/SHA256SUMS.txt) · [验收记录](./工作台/验收记录.md) · [技术选型](./工作台/研究/开源选型与源码研究.md) · [试点方案](./工作台/方案.md)
 
 </details>
 

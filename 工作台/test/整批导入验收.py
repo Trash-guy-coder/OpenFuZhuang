@@ -5,6 +5,7 @@ from zipfile import ZipFile
 import argparse
 import base64
 import json
+import subprocess
 from io import BytesIO
 from openpyxl import load_workbook
 from playwright.sync_api import sync_playwright
@@ -158,6 +159,29 @@ def run(pw,work):
     try:
         tab.goto(args.app.resolve().as_uri(),timeout=65000)
         q('#dropzone').wait_for()
+        seed="import {demoBatch} from './数据准备/office-batch.mjs'; await demoBatch({root:process.argv[1]});"
+        subprocess.run(['node','--input-type=module','-e',seed,str(work)],cwd=ROOT,check=True)
+        office=next(work.glob('模拟_*'))
+        source=office/'01_feishu_B02_核对.json'
+        original=source.read_bytes()
+        source.write_bytes(original.replace(b'00127',b'00456'))
+        q('#batchFolder').set_input_files(office)
+        q('#intakeCount').wait_for()
+        assert q('[data-pick-file=sheet]:disabled').count()==3
+        assert '退回验货' in q('#dialog').inner_text() and '核对与标准表.xlsx' not in q('#dialog').inner_text()
+        click('acceptIntake')
+        q('#dialog').get_by_text('办公批次不完整',exact=False).wait_for()
+        tab.keyboard.press('Escape')
+        q('dialog[open]').wait_for(state='detached')
+        source.write_bytes(original)
+        q('#batchFolder').set_input_files(office)
+        q('#intakeCount').wait_for()
+        click('acceptIntake')
+        stage(3)
+        assert '2026-09-30' in q('#batch').inner_text() and '模拟' in q('#batch').inner_text()
+        assert '可复架量' in q('#view').inner_text() and '1 条记录需要核对' in q('#view').inner_text()
+        assert 'F03S01-2' in q('#view').inner_text() and '缺图 1 款' not in q('#view').inner_text()
+        reset()
         with tab.expect_file_chooser() as fc:click('batchFolder')
         fc.value.set_files(folder)
         q('#intakeCount').wait_for()

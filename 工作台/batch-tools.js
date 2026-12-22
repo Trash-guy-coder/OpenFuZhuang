@@ -1,4 +1,55 @@
 'use strict';
+// 这份清单同时约束办公取数、助手和浏览器。只接受固定文件名，不解析清单提供的路径。
+const officeReports=['B02','D01','B01','B03','B04','D02','D03','D04','S01','S02.order','S02.receipt','S03','S04','M01','M02','M04','C01','C02','C03','C04','L01','L02','L04'];
+function officeFilename(index,source,report){
+  if(!['feishu','dingtalk','wecom'].includes(source)||!officeReports.includes(report))return '';
+  return String(index+1).padStart(2,'0')+'_'+source+'_'+report+'_核对.json';
+}
+function officeSelection(files){
+  const markers=files.filter(f=>f.name==='本批完成.json');
+  const sheets=files.filter(f=>/^\d+_(?:feishu|dingtalk|wecom)_.+_核对\.json$/.test(f.name));
+  if(!markers.length&&!sheets.length&&!files.some(f=>f.name==='核对与标准表.xlsx'))return null;
+  if(markers.length!==1||!sheets.length||sheets.length>8)
+    throw Error('请选择一份完整的办公取数批次，保留「本批完成.json」和原来的核对文件。');
+  sheets.sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
+  for(const [i,file] of sheets.entries()){
+    const [,source,report]=file.name.split('_');
+    if(file.name!==officeFilename(i,source,report))throw Error('办公取数的核对文件缺失、重名或顺序不完整，请选回原批次。');
+  }
+  return {marker:markers[0],tables:sheets};
+}
+async function verifyOfficeBatch(marker,tables,sha){
+  const fail=()=>{throw Error('办公批次不完整或内容已经改变，请选回原来的整批目录。')};
+  const decode=bytes=>{
+    try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))}
+    catch{fail()}
+  };
+  const file=marker.blob||marker;
+  if(!file.size||file.size>65536)fail();
+  const receipt=decode(await file.arrayBuffer());
+  if(!Array.isArray(receipt?.sheets)||receipt.sheets.length!==tables.length||!tables.length||tables.length>8||
+    typeof receipt.demo!=='boolean'||typeof receipt.day!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(receipt.day)||
+    !Number.isFinite(Date.parse(receipt.day))||new Date(receipt.day).toISOString().slice(0,10)!==receipt.day||
+    !['read','held','kept','folded','skipped'].every(k=>Number.isSafeInteger(receipt[k])&&receipt[k]>=0)||
+    receipt.read>80000||receipt.read!==receipt.held+receipt.kept+receipt.folded+receipt.skipped)fail();
+  const legacy=!Object.hasOwn(receipt,'format')&&!Object.hasOwn(receipt,'inputs');
+  if(!legacy&&(receipt.format!=='ofz-office/1'||!Array.isArray(receipt.inputs)||receipt.inputs.length!==tables.length))fail();
+  let count=0,scope='';
+  for(const [i,t] of tables.entries()){
+    const sheet=receipt.sheets[i],blob=t.blob||t;
+    if(!sheet||!blob.size||blob.size>32*1024**2||t.name!==officeFilename(i,sheet.source,sheet.report))fail();
+    const bytes=new Uint8Array(await blob.arrayBuffer());
+    if(!legacy&&(receipt.inputs[i]?.size!==bytes.length||receipt.inputs[i].sha!==await sha(bytes)))fail();
+    const body=decode(bytes),run=body?.run;
+    if(!run||!['read','kept','held','report','source'].every(k=>run[k]===sheet[k])||
+      !['read','kept','held'].every(k=>Number.isSafeInteger(run[k])&&run[k]>=0)||run.read<1||run.read>20000||
+      run.read!==run.kept+run.held||run.kept!==body.rows?.length||run.held!==body.held?.length||
+      typeof run.scope!=='string'||!/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(run.scope)||i&&scope!==run.scope)fail();
+    count+=run.read;scope=run.scope;
+  }
+  if(count!==receipt.read)fail();
+  return {day:receipt.day,demo:receipt.demo,read:count,legacy};
+}
 // 这里只检查文件元数据。先让用户确认范围，再把选中的 File 传给工作线程。
 function planIntake(files){
   if(files.length>40036)throw Error('文件过多，请按品牌或波段分批。');
@@ -20,6 +71,14 @@ function planIntake(files){
   }
   // 文件选择器与拖放返回的目录顺序可能不同。避免进度依据在下次选择同一目录时失效。
   inside.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
+  if(inside.some(f=>f.file.name==='本批完成.json'&&f.depth>2))
+    throw Error('请进入办公取数目录，只选其中一个批次文件夹。');
+  const office=officeSelection(inside.filter(f=>f.depth===2).map(f=>f.file));
+  if(office){
+    if(plain.length||new Set(inside.map(f=>f.path.split('/')[0])).size!==1)
+      throw Error('办公取数每次只选一个批次。先整理报表，再补款图。');
+    return {folder,office,tables:office.tables,archives,pictures,excluded};
+  }
   for(const {file,path,depth} of plain.concat(inside)){
     if(/\.(?:png|webp|jpe?g)$/i.test(path))pictures.push(file);
     else if(/\.(?:xls|xlsx|tsv|csv|zip)$/i.test(path)){
@@ -62,4 +121,4 @@ function findStyleCards(cards,query,{album=false,filter=''}={}){
   const positions=exact.concat(prefix,partial);
   return {positions,target:q&&(exact.length===1||positions.length===1)?positions[0]:null};
 }
-if(typeof module!=='undefined')module.exports={planIntake,findStyleCards};
+if(typeof module!=='undefined')module.exports={planIntake,findStyleCards,officeReports,officeFilename,officeSelection,verifyOfficeBatch};

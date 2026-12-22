@@ -145,9 +145,14 @@ function makeCatalog(db, kit) {
       return String(v).slice(0,42);
     });
   }
+  function reasonLabel(name){
+    const key=fold(name);
+    if(['通过原因','通过理由'].includes(key))return '通过原因';
+    if(['未过原因','未通过原因','不通过原因','不过原因','未过理由'].includes(key))return '未过原因';
+  }
   function reasonPair(labels){
-    const positions=terms=>labels.map((v,i)=>terms.includes(fold(v))?i:-1).filter(i=>i>=0);
-    const yes=positions(['通过原因','通过理由']),no=positions(['未过原因','未通过原因','不通过原因','不过原因','未过理由']);
+    const positions=key=>labels.map((v,i)=>reasonLabel(v)===key?i:-1).filter(i=>i>=0);
+    const yes=positions('通过原因'),no=positions('未过原因');
     return yes.length===1&&no.length===1?[yes[0],no[0]]:null;
   }
   function columnIndexes(s,map,labels){
@@ -269,7 +274,7 @@ function makeCatalog(db, kit) {
     if(p.amb?.some(k=>s.fields.includes(k)&&!all.includes(k)))errors.push('请确认多义列 · '+p.amb.filter(k=>!all.includes(k)).join('、'));
     return [...new Set(errors)];
   }
-  return {tags,assert,plain,own,fold,compact,unsafeValue,hasPrivate,safeLabel,codeOk,context,headersOf,examplesFor,
+  return {tags,reasonLabel,assert,plain,own,fold,compact,unsafeValue,hasPrivate,safeLabel,codeOk,context,headersOf,examplesFor,
     views,photoKinds,photoOrder,photoKind,maxPerStyle,detailLimit,photoProblem,repeatable,compatibleView,exactView,viewFor,canonicalView,legacyView,pictureTable,genericImage,catalog,zoneNames,defaults,auto,suggest,conflict,verify,reasonPair,columnIndexes};
 }
 if(typeof module!=='undefined')module.exports={makeCatalog};

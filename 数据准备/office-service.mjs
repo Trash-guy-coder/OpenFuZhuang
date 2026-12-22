@@ -5,14 +5,15 @@ import {spawn} from 'node:child_process';
 import {join} from 'node:path';
 import {platforms,localDriver} from './office-cli.mjs';
 import {reports,only,limits} from './office-records.mjs';
-import {prepare,present,receive,previous,remember,home,exercise} from './office-batch.mjs';
+import {prepare,present,changeType,receive,previous,remember,home,exercise,verifiedTarget} from './office-batch.mjs';
 import {check,IntakeError} from './transport.mjs';
 
-export const defaultTables=[{source:'feishu',report:'B02'}];
+export const defaultTables=[{source:'feishu',report:'auto'}];
 export function validatePreset(items){
   check(Array.isArray(items)&&items.length>=1&&items.length<=limits.tables&&items.every(x=>
-    only(x,['source','report'])&&typeof x.source==='string'&&Object.hasOwn(platforms,x.source)&&reports.some(r=>r.id===x.report)),'请用受支持的平台和资料代号。');
-  return items;
+    only(x,['source','report'])&&typeof x.source==='string'&&Object.hasOwn(platforms,x.source)&&
+    (x.report===undefined||x.report==='auto'||reports.some(r=>r.id===x.report))),'请用受支持的平台和资料代号。');
+  return items.map(({source,report='auto'})=>({source,report}));
 }
 const resting=new Set(['idle','error','ready']);
 const stopping=new Set(['cancelled','done','expired']);
@@ -29,7 +30,7 @@ export function openLocal(target){
   });
 }
 export async function createOffice({preset,driver,root=home(),launch=openLocal,ttl=limits.ttl,clock=Date.now,autoLaunch=true}={}){
-  if(preset)validatePreset(preset);
+  if(preset)preset=validatePreset(preset);
   const useLocal=!driver;
   driver=driver??await localDriver();
   const session=code(),ticket=code()+code();
@@ -41,7 +42,7 @@ export async function createOffice({preset,driver,root=home(),launch=openLocal,t
     ...(output?{summary:output.summary,batch:output.folder.split(/[/\\]/).at(-1)}:{})});
   function info(){
     return {...status(),hint,authUrl,connection,root,simulation:!!simulation,...(state==='ready'&&plan?{preview:present(plan)}:{}),
-      ...(output?{folder:output.folder,remembered:output.remembered}:{})};
+      ...(output?{folder:output.folder,remembered:output.remembered,review:output.review,hasTags:!!output.proof.tags}:{})};
   }
   function close(reason='cancelled'){
     if(closed)return;
@@ -80,13 +81,18 @@ export async function createOffice({preset,driver,root=home(),launch=openLocal,t
   function action(o){
     check(!closed&&typeof o?.action==='string','操作已失效。');
     const single=only(o,['action']);
-    if(single&&o.action==='init')return {...info(),providers:driver.providers(),reports,limits,preset:preset||defaultTables,old};
+    if(single&&o.action==='init')return {...info(),providers:driver.providers(),reports,limits,preset:preset||defaultTables,
+      old:old?{scope:old.scope,tables:old.tables}:null};
     if(single&&o.action==='state')return info();
     if(single&&o.action==='close'){
       setImmediate(()=>close());return {closed:true};
     }
-    if(single&&o.action==='folder'&&state==='done'&&output){
-      return launch(output.folder).then(()=>({opened:true}));
+    if(single&&['folder','workbook','tags'].includes(o.action)&&state==='done'&&output){
+      resetTimeout();
+      return verifiedTarget(output,o.action).then(path=>{
+        check(!closed,'本次确认已结束。');
+        return launch(path);
+      }).then(()=>({opened:true}));
     }
     check(!active&&resting.has(state),'当前有任务或这批已经结束。');
     if(single&&o.action==='detect'&&state!=='ready'){
@@ -99,13 +105,16 @@ export async function createOffice({preset,driver,root=home(),launch=openLocal,t
       plan=null;simulation=null;
       begin('login',({signal})=>driver.login(o.source,signal,url=>{if(!signal.aborted)authUrl=url}));
       connection=o.source;
-    }else if(o.action==='headers'&&only(o,['action','input'])){
-      plan=null;simulation=null;begin('headers',opts=>prepare(o.input,driver,opts));
+    }else if(o.action==='headers'&&only(o,['action','input','reuse'])&&(o.reuse===undefined||typeof o.reuse==='boolean')){
+      plan=null;simulation=null;begin('headers',opts=>prepare(o.input,driver,{...opts,history:o.reuse?old:null}));
+    }else if(o.action==='type'&&only(o,['action','change'])&&state==='ready'&&plan){
+      plan=changeType(plan,o.change,clock);
     }else if(o.action==='read'&&only(o,['action','approval'])&&state==='ready'&&plan){
       const current=plan;plan=null;
       begin('reading',opts=>simulation?receive(current,o.approval,simulation.driver,{...opts,demo:true,day:'2026-09-30'}):receive(current,o.approval,driver,opts));
     }else if(single&&o.action==='demo'){
       plan=null;simulation=exercise();
+      simulation.input.tables.forEach(t=>{t.report='auto'});
       begin('headers',opts=>prepare(simulation.input,simulation.driver,opts));
     }else if(single&&o.action==='edit'){
       plan=null;simulation=null;state='idle';hint='';resetTimeout();

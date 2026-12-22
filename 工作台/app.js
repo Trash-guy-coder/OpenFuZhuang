@@ -187,6 +187,7 @@ function help(){
   <div><h3>3　下载 Excel，打开看结果</h3><p>点「使用说明」左列蓝字跳到明细。有问题先看「问题汇总」，点「首条位置」回查。图片只放索引，原图另存。未确认的 AI 预选不算正式特征。</p></div>
   <details><summary>可以直接问什么？</summary><p>按 Ctrl + K，在输入框里说“找出缺图的款”“有哪些重复记录”或“这款为什么没过稿”。可以先说要求再选表，也可以直接拖表。结果只来自本批普通业务资料，原话缺失就留空。保存、上传和修改数据不会因一句问话自动执行。</p></details>
   <details><summary>报表和款图分两次交</summary><p>有表先拖表，有图再拖到结果页。也可以一起选专用文件夹，表和图片 ZIP 放第一层，散图可以放子目录。按款号或 SKU 找到对应款，核对原图。</p></details>
+  <details><summary>用办公取数的结果继续配图</summary><p>拖入本机取数生成的单个批次文件夹，确认清单后开始整理。保留原品牌和截止日，核对表和压缩包会自动跳过。真实批次可以继续拖入款图或图片 ZIP。</p></details>
   <details><summary>这批还没做完</summary><p>关闭页面会清空临时资料。先点「核对进度」保存，按原顺序重新选同一批原表和图片，再读取进度文件。修改原表会让旧进度失效。</p></details>
   <details><summary>下批还要用这批的款号</summary><p>先打开对应品牌的款式库，再导入新增资料。检查后预览入库变化，确认存入并另存加密备份。受限资料分开交付。</p></details>
   <div class="btns end">${btn('licenses','项目与第三方许可','link')}</div>`);
@@ -284,7 +285,7 @@ async function updatePlan(id,args){
   const x=await rpc('plan',{id,...args});
   batch.plans[id]=x.plan;batch.info=batch.info.map(i=>i.id===id?x.row:i);render();
 }
-async function load(files,demo=false,example=''){
+async function load(files,demo=false,example='',office=null){
   if((batch.demo||demo||example)&&hasInput())return toast('请先退出当前批次。示例和自己的资料需要分开整理。');
   if((demo||example)&&library)return toast('请先锁定款式库，再试用示例。');
   const add=!!hasInput()&&!demo;
@@ -308,10 +309,16 @@ async function load(files,demo=false,example=''){
   else if(example){batch.scope=example;batch.day='2026-09-30'}
   else if(library)batch.scope=library.scope;
   else if(fixedScope)batch.scope=fixedScope.scope;
-  if(!add&&!inspectFirst&&!library&&!batch.demo&&!batch.media.placements&&!batch.media.count)
+  if(office){
+    batch.day=office.day;batch.demo=office.demo;
+    if(office.legacy)toast('旧版批次没有文件摘要，仅核对来源、表种、品牌和行数。');
+  }
+  if(!add&&!inspectFirst&&!library&&(!batch.demo||office)&&!batch.media.placements&&!batch.media.count)
     batch.requirePhotos=false;
+  const confirmedOffice=office&&!office.legacy&&batch.info.length===files.length&&batch.info.every(i=>
+    i.locked&&i.scope===batch.scope&&selected(i.id)?.use&&selected(i.id).table===i.locked&&catalog[i.locked]?.zone==='common');
   const quick=!add&&!inspectFirst&&!library&&!demo&&(!example||example==='DEMO-JK001')&&
-    validBatch()&&canPreviewDirectly(batch.info,batch.plans,catalog,batch.media);
+    validBatch()&&(confirmedOffice||canPreviewDirectly(batch.info,batch.plans,catalog,batch.media));
   if(quick){
     close();
     try{return await check(true)}

@@ -39,6 +39,20 @@ test('同名表保留两份，临时锁文件不进清洗，独立拖入的不�
   assert.throws(()=>planIntake([f('A.tsv'),f('其他.pdf')]),/不支持/);
   assert.throws(()=>planIntake([f('xls.et')]),/另存/);
 });
+test('只预选一份办公批次中的原核对件，跳过输出表、ZIP、散图、配置与其他目录',()=>{
+  const pick=paths=>planIntake(paths.map(f));
+  const files=['本批/本批完成.json','本批/01_feishu_B02_核对.json','本批/02_wecom_C03_核对.json'];
+  const p=pick([...files,'本批/核对与标准表.xlsx','本批/整理结果/common.zip','本批/图/01.jpg','本批/其他.json','本批/随手放的表.xlsx'].reverse());
+  assert.equal(p.office.marker.name,'本批完成.json');
+  assert.deepEqual(names(p.tables),['01_feishu_B02_核对.json','02_wecom_C03_核对.json']);
+  assert.equal(p.archives.length+p.pictures.length,0);
+  assert.throws(()=>pick(files.slice(1)),/完整/);
+  assert.throws(()=>pick([files[0],files[2]]),/缺失/);
+  assert.throws(()=>pick([...files,'另批/1.csv']),/一个批次/);
+  assert.throws(()=>pick([...files,'本批/03_wecom_M03_核对.json']),/顺序/);
+  assert.throws(()=>pick(files.map(s=>'总目录/'+s)),/进入办公取数/);
+  assert.throws(()=>pick([...files,'跨批表格.xlsx']),/一个批次/);
+});
 test('超出前一百款仍可按 SKU 定位，保留前导零，匹配只用于查看',()=>{
   const cards=Array.from({length:180},(_,i)=>({款号:'JK-'+i,色码:[{SKU编码:'BL-'+i+'-S'}]}));
   const before=JSON.stringify(cards);
