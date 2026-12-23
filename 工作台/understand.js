@@ -184,7 +184,7 @@ function makeUnderstanding(db,cat,ai=null){
     }
     const initial=cat.auto(p,forcedHeader,forcedTable),base=catalog[initial.table];
     const labels=headersOf(p,initial.header);
-    if(base&&(base.source||base.zone!=='common'))return initial;
+    if(base&&(base.source||base.zone!=='common'||base.localOnly))return initial;
     const containsSKU=base?.id==='D05'&&!forcedTable&&
       (p.derived||labels.some(x=>pattern.SKU编码.test(fold(x)))&&labels.some(x=>/色|尺|码数|color|size/.test(fold(x))));
     if(base?.id==='D05'&&!containsSKU){

@@ -126,7 +126,7 @@ function makeXlsxReader(cat,{XLSX},streams,cellValue){
       if(/^xl\/chartsheets\//i.test(path)){skipped.push(label+'为图表页');continue}
       assert(path&&/^xl\/worksheets\//i.test(path),'工作表引用异常。');
       const rels=await book.rels(path),data=[],pics=[],drawings=new Set(),links=[];
-      let row,cell,field='',width=0,start=Infinity,prev=0,lastCol=-1,merges=0,grid=false,inPhonetic=0;
+      let row,cell,field='',width=0,start=Infinity,prev=0,lastCol=-1,merges=0,lastMergeRow=0,grid=false,inPhonetic=0;
       function add(n,col,source,asset,issue=''){
         assert(++placements<=limits.perBatch*cat.maxPerStyle,'图片引用过多，请分批处理。');
         pics.push({n,col,source,asset,issue:issue||(!asset?problem:'')});
@@ -154,7 +154,11 @@ function makeXlsxReader(cat,{XLSX},streams,cellValue){
       }
       await book.xml(path,{open(t,a){
         if(t==='drawing'&&rid(a))drawings.add(rid(a));
-        if(t==='mergeCell')merges++;
+        if(t==='mergeCell'){
+          merges++;
+          const match=/:?[A-Z]{1,3}(\d{1,7})$/.exec(a.ref||'');
+          lastMergeRow=match?Math.max(lastMergeRow,Number(match[1])):Infinity;
+        }
         if(t==='hyperlink'&&a.ref){
           assert(/^[A-Z]{1,3}\d{1,7}(?::[A-Z]{1,3}\d{1,7})?$/.test(a.ref),'链接范围格式异常。');
           links.push(XLSX.utils.decode_range(a.ref));
@@ -231,7 +235,7 @@ function makeXlsxReader(cat,{XLSX},streams,cellValue){
       }
       for(const id of drawings)await drawing(book,rels.get(id),add);
       for(const p of pics)if(p.col!==null)p.col-=start;
-      parts.push({data,pics,encoding:'Excel',format:'XLSX',sheet,offset:start,sheetLabel:safeLabel(name)||'工作表 '+sheet,merges});
+      parts.push({data,pics,encoding:'Excel',format:'XLSX',sheet,offset:start,sheetLabel:safeLabel(name)||'工作表 '+sheet,merges,lastMergeRow});
     }
     assert(parts.length,'没有可读取的可见明细表，请检查表头。');
     return {parts,skipped};

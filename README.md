@@ -6,12 +6,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.12.0/OpenFuZhuang.html"><img src="./docs/images/download.svg" width="246" height="52" alt="下载单文件工作台 OpenFuZhuang.html"></a><br>
-  <sub>v0.12.0　·　约 164 MB，含本机模型　·　下载后用电脑上的 Chrome 或 Edge 打开</sub>
+  <a href="https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.13.0/OpenFuZhuang.html"><img src="./docs/images/download.svg" width="246" height="52" alt="下载单文件工作台 OpenFuZhuang.html"></a><br>
+  <sub>v0.13.0　·　约 164 MB，含本机模型　·　下载后用电脑上的 Chrome 或 Edge 打开</sub>
 </p>
 
 <p align="center">
-  <a href="./docs/quick-start.md">图文教程</a>　 ·　 <a href="#直接读取办公表">办公表取数</a>　 ·　 <a href="#交给-ai-助手">交给 AI 助手</a>　 ·　 <a href="#按部门分工">部门清单</a>　 ·　 <a href="https://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/v0.12.0">其他下载</a>
+  <a href="./docs/quick-start.md">图文教程</a>　 ·　 <a href="#直接读取办公表">办公表取数</a>　 ·　 <a href="#交给-ai-助手">交给 AI 助手</a>　 ·　 <a href="#按部门分工">部门清单</a>　 ·　 <a href="https://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/v0.13.0">其他下载</a>
 </p>
 
 ![工作台首页。输入一句要求、拖入文件或直接粘贴表格。可用自绘衬衫的五张图练习](./docs/images/start.png)
@@ -55,7 +55,7 @@
 - **图片晚点到**　问「哪些款还没图」，点「下载补图表」。把收到的图片拖到结果页即可。
 - **一批做不完**　中途点「核对进度」保存。下次按原顺序选同批文件再读取进度。Excel 的「问题汇总」可以按原因回查首条记录。
 
-[看「货号」怎么选、图片怎么交、结果在哪找](./docs/quick-start.md)　·　[下载品牌交图模板](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.12.0/OpenFuZhuang-v0.12.0-Photo-Templates.zip)
+[看「货号」怎么选、图片怎么交、结果在哪找](./docs/quick-start.md)　·　[下载品牌交图模板](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.13.0/OpenFuZhuang-v0.13.0-Photo-Templates.zip)
 
 ## 看图打标
 
@@ -71,7 +71,7 @@
 
 ## 直接读取办公表
 
-企业已经把资料放在飞书、钉钉或企业微信，可以省掉逐张导出。先下载 [办公取数轻量包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.12.0/OpenFuZhuang-v0.12.0-Office-MCP.zip) 并解压。电脑需有 Node.js 22。完整 AI 助手包已含此功能，二选一即可。单文件网页仍然离线。
+企业已经把资料放在飞书、钉钉或企业微信，可以省掉逐张导出。先下载 [办公取数轻量包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.13.0/OpenFuZhuang-v0.13.0-Office-MCP.zip) 并解压。电脑需有 Node.js 22。完整 AI 助手包已含此功能，二选一即可。单文件网页仍然离线。
 
 1. Windows 双击 **打开办公取数.cmd**。先点「用三张模拟表试一遍」，无需账号。接好 MCP 后也可以直接跟助手说下面这句话。
 2. 首次取真实资料时，按提示安装所用平台的官方工具，本人登录或扫码。填品牌代号，**每行粘贴一条链接**，可混合三个平台。企微补子表名，钉钉链接没写数据表 ID 时补一次。
@@ -90,7 +90,7 @@
 
 ## 交给 AI 助手
 
-下载 [AI 助手包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.12.0/OpenFuZhuang-v0.12.0-AI-Assistant.zip) 并解压。让能在本机运行 **Node.js 22** 的助手打开项目，复制下面这段话，把文件夹改成你授权的本批资料位置。
+下载 [AI 助手包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.13.0/OpenFuZhuang-v0.13.0-AI-Assistant.zip) 并解压。让能在本机运行 **Node.js 22** 的助手打开项目，复制下面这段话，把文件夹改成你授权的本批资料位置。
 
 > 请先读 AGENTS.md，只在本机整理「本批资料」中的报表和款图。原件不动，结果放新目录。按款号和 SKU 配款，生成带图核对页。货号含义不明或有重名列时，优先给我本机列名确认页。其余问题按原因合并，想补图时给我补图清单。缺角色或有特征待确认时，给我打开款式打标页。不要外传资料。
 
@@ -100,21 +100,36 @@
 
 ## 按部门分工
 
-先选一个部门，发给同事对应的 Excel。清单告诉他从哪里取哪些列，已有报表可以直接用。也可在工作台左上角点「部门清单」领取。
+**[下载 13 个部门清单和演练表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.13.0/OpenFuZhuang-v0.13.0-Departments.zip)**　·　[按软件找导出字段、支持范围与核对办法](./docs/部门与软件适配.md)
 
-| 部门清单 | 第一次先拿什么 | 部门清单 | 第一次先拿什么 |
+把一张清单发给实际经手的同事，先取一份原表即可。也可以在工作台点「部门清单」，或问「版房先导什么」「银豹门店先导什么」。客服、直播可以单独领岗位表。
+
+| 负责同事 | 先取什么 | 负责同事 | 先取什么 |
 | --- | --- | --- | --- |
-| [设计开发](./数据准备/部门清单/01_设计开发导出清单.xlsx) | 设计评审与过稿理由 | [直播投放](./数据准备/部门清单/05_直播投放导出清单.xlsx) | 直播场次 |
-| [生产采购](./数据准备/部门清单/02_生产采购导出清单.xlsx) | 采购订单与初次承诺 | [仓储物流](./数据准备/部门清单/06_仓储物流导出清单.xlsx) | 库存快照 |
-| [商品运营](./数据准备/部门清单/03_商品运营导出清单.xlsx) | 商品色码表 | [财务](./数据准备/部门清单/07_财务导出清单.xlsx) | 单款贡献汇总 |
-| [客服售后](./数据准备/部门清单/04_客服售后导出清单.xlsx) | 退款退货汇总 | [人事行政](./数据准备/部门清单/08_人事行政导出清单.xlsx) | 岗位交接经验 |
+| [经营管理](./数据准备/部门清单/09_经营管理导出清单.xlsx) | 经营目标与实绩 | [设计开发](./数据准备/部门清单/01_设计开发导出清单.xlsx) | 设计评审与过稿原因 |
+| [财务](./数据准备/部门清单/07_财务导出清单.xlsx) | 单款贡献汇总 | [技术与版样](./数据准备/部门清单/12_技术版样导出清单.xlsx) | 打样与封样 |
+| [人事行政](./数据准备/部门清单/08_人事行政导出清单.xlsx) | 岗位交接 | [供应链采购](./数据准备/部门清单/02_生产采购导出清单.xlsx) | 采购与首次交期承诺 |
+| [数字化与信息](./数据准备/部门清单/10_数字化与信息导出清单.xlsx) | 同步任务对账 | [生产与质量](./数据准备/部门清单/13_生产质量导出清单.xlsx) | 来料或成品质检 |
+| [仓储物流](./数据准备/部门清单/06_仓储物流导出清单.xlsx) | 库存快照 | [线下零售](./数据准备/部门清单/14_线下零售导出清单.xlsx) | 门店商品销退 |
+| [多品牌与海外](./数据准备/部门清单/11_多品牌海外导出清单.xlsx) | 分地点库存 | [电商与新零售](./数据准备/部门清单/15_电商新零售导出清单.xlsx) | 商品流量与转化 |
+| [商品企划与运营](./数据准备/部门清单/03_商品运营导出清单.xlsx) | 商品色码表 | [客服售后](./数据准备/部门清单/04_客服售后导出清单.xlsx) · [直播投放](./数据准备/部门清单/05_直播投放导出清单.xlsx) | 退款退货汇总或直播场次 |
+
+先在单文件工作台拖入清单包的 **虚构演练 → 01_业务部门演练.xlsx**，选「订货分码」查看三个尺码怎样从一行展开。多品牌企业请按品牌分批。没有自有工厂，可以只交合作厂进度或质检表。
+
+<details>
+<summary><strong>查看部门清单与订货会核对示例</strong></summary>
+
+![按实际岗位领取一份清单](./docs/images/departments.png)
+![分色分码横表保留原列和合计位置](./docs/images/order-matrix.png)
+
+</details>
 
 ## 其他用法
 
 <details>
 <summary><strong>完整离线包、款式库和大批量交图</strong></summary>
 
-下载 [完整离线包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.12.0/OpenFuZhuang-v0.12.0-Offline.zip) 并全部解压。打开 `工作台.html` 整理资料，`款式打标.html` 可单独打标，`index.html` 可查部门清单和连接配置。
+下载 [完整离线包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.13.0/OpenFuZhuang-v0.13.0-Offline.zip) 并全部解压。打开 `工作台.html` 整理资料，`款式打标.html` 可单独打标，`index.html` 可查部门清单和连接配置。
 
 - 第一次想存历史，先新建品牌款式库。以后打开同一个库，只交新增资料。清理浏览器或换电脑前请另存加密备份，口令和原图分开保管。
 - 每款最多 6 张图，正反平铺可合可分，模特上身角度不限，细节图默认 1 张、最多 2 张。支持带图 XLSX 或商品表加图片 ZIP。
@@ -127,10 +142,10 @@
 <details>
 <summary><strong>办公软件、ERP 与电商报表</strong></summary>
 
-- 本地可读 CSV、TSV、XLS、XLSX。WPS 的 ET 请先另存为 XLSX。
+- 本机支持 54 项部门表，连同款图、店铺对照和平台报表共 63 种资料结构。可读 CSV、TSV、XLS、XLSX。WPS 的 ET 请先另存为 XLSX。
 - 连接配置涵盖飞书多维表格、钉钉 AI 表格、企业微信智能表格、聚水潭、快麦、旺店通企业版、淘宝天猫和抖店。可读对象受平台和账号授权范围限制。
 - 生意参谋店铺昨日汇总、巨量千川全域账户和计划素材可按授权配置。电商罗盘商品日表、直播场报使用导出文件。
-- 在线连接器尚未用真实企业账号验收。项目不自动读取个人微信，不默认启动定时任务。
+- v0.13 新增 28 项通过本机文件导入。办公 MCP 保持 23 类常规资料。各软件按公开字段、通用结构和虚构样表验证，在线连接器尚未用真实企业账号验收。项目不自动读取个人微信，不默认启动定时任务。
 
 [导出总表](./数据准备/服装企业取数清单.xlsx) · [连接器说明](./数据准备/连接器说明.md) · [三家经营报表](./数据准备/经营报表.md) · [取数标准](./数据准备/标准.json)
 
@@ -151,7 +166,7 @@ node 自动整理.mjs --demo
 
 维护者可用 `python 工作台/test/发布验收.py` 在本机跑回归。加 `--stress` 可覆盖 12 万行表格、4 万张小图、带图 Excel 和跨批恢复。[验收环境与步骤](./工作台/使用说明.md#维护者本机验收)
 
-[含离线网页的源码包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.12.0/OpenFuZhuang-v0.12.0-Source-Offline.zip) · [校验值](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.12.0/SHA256SUMS.txt) · [验收记录](./工作台/验收记录.md) · [技术选型](./工作台/研究/开源选型与源码研究.md) · [试点方案](./工作台/方案.md)
+[含离线网页的源码包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.13.0/OpenFuZhuang-v0.13.0-Source-Offline.zip) · [校验值](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.13.0/SHA256SUMS.txt) · [验收记录](./工作台/验收记录.md) · [技术选型](./工作台/研究/开源选型与源码研究.md) · [试点方案](./工作台/方案.md)
 
 </details>
 

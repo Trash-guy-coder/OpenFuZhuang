@@ -23,8 +23,8 @@ function fake(...responses) {
 }
 const go=(config,mock)=>collect(config,{env,fetcher:mock});
 const auth={code:0,access_token:'mock-token',scope:'base:record:retrieve'};
-test('八个分部门清单覆盖所有 26 项，每份只推荐一个起点',()=>{
-  assert.equal(db.departments.length,8);
+test('13 个中心清单覆盖所有 54 项，每份只推荐一个起点',()=>{
+  assert.equal(db.departments.length,13);
   assert.deepEqual(db.departments.flatMap(g=>g.ids).sort(),db.sources.map(s=>s.id).sort());
 });
 test('三家办公表格读取同一批评审，标准列、时间与前导零一致',async()=>{
@@ -119,9 +119,13 @@ test('逐页读取，下一页缺失、重复记录、超范围列都拒绝',asy
  }
  await assert.rejects(go(wx,fake({errcode:0,access_token:'t'},{errcode:40004,records:[],has_more:false})));
 });
-test('三种办公来源可以映射全部清单与平台对照，阻止越权配置',async()=>{
+test('三种办公来源维持原有清单与平台对照，新增本机表不扩大权限',async()=>{
  for(const source of ['feishu','dingtalk','wecom'])for(const s of [...db.sources,db.sideTable]){
    const fields=Object.fromEntries([...s.required,...s.optional].map(k=>[k,k]));
+   if(s.localOnly){
+     assert.throws(()=>validate({source,report:s.id,scope:'BRAND',fields}),/本机文件/);
+     continue;
+   }
    const opts=['M03','L03'].includes(s.id)?{restricted:true}:{};
    assert.equal(validate({source,report:s.id,scope:'BRAND',fields,...opts}).id,s.id);
  }

@@ -423,18 +423,21 @@ function tagTask(task,chosen){
     [['开始打标',startTags]]);
 }
 function departmentTask(task){
-  const d=meta.departments.find(v=>v.name===task.dept);
+  const group=meta.departments.find(v=>v.name===task.dept);
   const bundled=typeof GALAXY_FORMS!=='undefined';
-  if(!d){
+  if(!group){
     if(bundled)return departmentSheets();
     return say('点击页首「部门清单」','选择岗位后即可领取相应的 Excel。');
   }
+  const chosen=group.reports.find(r=>r.id===task.report)||group.reports[0];
+  const d={...group,...chosen};
   const i=bundled?GALAXY_FORMS.findIndex(form=>form.dept===d.name):-1;
   const cols=[...(d.oneOf?.length?[d.oneOf.join('或')]:[]),...d.required];
   const path=d.paths?.[task.vendor];
   const vendor=({jst:'聚水潭',km:'快麦',wdt:'旺店通',generic:'原表'})[task.vendor];
   const source=path?vendor+' · '+path+'。':d.report+'。';
-  const details=[d.start,(!path&&d.software?d.software+' · ':'')+source,'核对这几列　'+cols.join('、')+'。',d.boundary];
+  const details=[task.report?d.scope:d.start,(!path&&d.software?d.software+' · ':'')+source,'核对这几列　'+cols.join('、')+'。',d.boundary];
+  if(d.localOnly)details.push('把导出的原表拖到工作台，在本机整理。');
   if(i<0)details.push('页首「部门清单」可领取 Excel。');
   say(d.name+' · 先取「'+d.title+'」',details.join('\n'),
     i<0?[]:[['下载'+d.name+'清单',()=>operate({dataset:{do:'downloadSheet',i:String(i)}})]]);

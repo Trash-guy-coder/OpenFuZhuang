@@ -119,7 +119,19 @@ async function clear(keep=false){
   else{library=null;await init()}
   window.scrollTo(0,0);
 }
+function revealActiveSheet(previous){
+  const active=$('view').querySelector('.sources .source.selected');
+  if(active){
+    // 长工作簿调整一列后保持当前表可见，不把整个页面滚回顶部。
+    const box=active.parentElement;
+    if(previous!==undefined)box.scrollTop=previous;
+    const outer=box.getBoundingClientRect(),inner=active.getBoundingClientRect();
+    if(inner.top<outer.top||inner.bottom>outer.bottom)box.scrollTop+=inner.top-outer.top-(outer.height-inner.height)/2;
+  }
+}
+window.addEventListener('resize',()=>{if(batch.step===2)revealActiveSheet()});
 function render(){
+  const previous=$('view').querySelector('.sources')?.scrollTop||0;
   taskReply=null;
   reconcileTags();
   clearRowPictures();
@@ -139,6 +151,7 @@ function render(){
   $('batch').textContent=hasInput()?(batch.demo?'模拟数据　/　':'')+batch.scope+'　·　'+batch.day:'';
   $('view').innerHTML=(batch.step>1&&library?libBar():'')+
     (batch.step>1&&!batch.media.only?askForm():'')+[null,home,mapping,review,deliver][batch.step]();
+  revealActiveSheet(previous);
   renderTask();
   if(batch.step===3&&!batch.media.only)drawRows();else mountComparison();
 }
@@ -178,8 +191,8 @@ function home(){
 function departmentSheets(){
   if(typeof GALAXY_FORMS==='undefined')return;
   modal('部门清单',`<p>选一个部门，把 Excel 发给对应同事。用现有软件按清单导出即可，无需重填。</p>
-    <div class="deptFiles">${GALAXY_FORMS.map(({dept},i)=>btn('downloadSheet',esc(dept)+icon('download',16),i===8?'primary':'',`data-i="${i}"`)).join('')}</div>
-    <p class="hint">先试商品运营的商品色码表。需要配置在线连接时，请用完整离线包中的「部门清单」。</p>`);
+    <div class="deptFiles">${GALAXY_FORMS.map(({dept,label,total,parent},i)=>parent?'':btn('downloadSheet',esc(label||dept)+icon('download',16),total?'primary':'',`data-i="${i}"`)).join('')}</div>
+    <p class="hint">内含客服、直播岗位清单。先用虚构表演练，实操时每批只放一个品牌。</p>`);
 }
 function help(){
   modal('第一次用，先整理一份表',`<div><h3>1　选文件，或者直接粘贴</h3><p>没准备资料时，先试首页的示例。有表时，从 WPS 复制表头和明细，在首页按 Ctrl + V。款号、SKU 保留为文本，ET 先另存为 XLSX，公式请复制为值。</p></div>
@@ -206,6 +219,7 @@ function mapping(){
   const current=info.find(x=>x.id===id),plan=selected(id),s=catalog[plan.table];
   const chosen=info.filter(i=>selected(i.id).use);
   const issues=chosen.filter(i=>i.errors.length||i.scope&&i.scope!==batch.scope);
+  const layout=current.layout,wide=layout?.type==='sizes';
   const fixed=!!result,readOnly=fixed||!!current.locked,freeze=readOnly?'disabled':'';
   const check=btn(result?'backResults':'check',result?'回到结果 '+icon('arrow'):issues.length?'定位待核字段 '+icon('arrow'):!chosen.length?'选择工作表':'开始清洗 '+icon('arrow'),'primary big');
   const groups={};
@@ -224,8 +238,12 @@ function mapping(){
   const header=`<div class="line"><div><h2>${esc(current.sheetLabel||current.label)}</h2><p class="hint mono">${info.length===1?esc(current.label)+'　·　':''}${current.id}　·　${current.format}　·　${current.encoding}　·　${fmt(current.rows)} 条</p></div>
     <label class="toggle"><input type="checkbox" id="include" ${plan.use?'checked':''} ${fixed?'disabled':''}>本批使用</label></div>`;
   const fields=`<div class="props"><label class="stack">资料类型<select id="tableKind" ${freeze}>${opt('','请选择资料类型',plan.table)}${Object.entries(groups).map(([g,items])=>`<optgroup label="${esc(g)}">${items.map(t=>opt(t.id,t.title+'  ·  '+t.id,plan.table)).join('')}</optgroup>`).join('')}</select></label>
-   <label class="stack">原表表头<select id="header" ${freeze}>${current.choices.map(c=>opt(c.i,c.n?'第 '+c.n+' 行'+(c.hint?'　'+c.hint:''):'连接器原始字段',plan.header)).join('')}</select></label></div>`;
+   <label class="stack">原表表头<select id="header" ${freeze}>${current.choices.filter(c=>!wide||c.i===0).map(c=>opt(c.i,c.n?'第 '+c.n+' 行'+(c.hint?'　'+c.hint:''):'连接器原始字段',plan.header)).join('')}</select></label></div>`;
   const cautions=[];
+  const explanation=wide?'订货横表按原表 '+fmt(layout.rows)+' 行展开，共 '+fmt(current.rows)+' 条。'+
+    layout.sizes.map(x=>colName(x.column)+' 列 '+x.size).join('、')+(layout.total?'。核对 '+colName(layout.total)+' 列合计。':'。'):
+    layout?.type==='ledger'?'已合并第 '+layout.rows.join('、')+' 行的借贷表头。本年累计不计入本期。':
+    plan.header>0?'按所选表头读取。上方说明行不进入明细。':'';
   const goodsColumn=current.labels.indexOf('货号');
   const confirmGoods=goodsColumn>=0&&s?.fields.includes('款号')&&!Object.hasOwn(plan.map,'款号');
   if(confirmGoods&&!fieldQuestion()?.goods){
@@ -234,16 +252,15 @@ function mapping(){
   const split=current.derived;
   const insight=(plan.insight||[]).filter(a=>plan.map[a.k]===a.j);
   if(plan.aiUnavailable)cautions.push('中文模型暂不可用。当前依据表头和内容特征，请逐列核实。');
-  const suggest=plan.origin||split?`<section class="suggest pile">
+  const suggest=(plan.origin||split)&&!layout?`<section class="suggest pile">
     <div class="line"><h3>${esc(plan.origin||'识别到合并规格')}</h3>
     ${plan.confirm&&!readOnly?btn('confirmFields',icon('check')+'确认这张表','primary small'):badge(plan.origin==='库内规则'?'同品牌表头一致':plan.origin==='已自动拆分明确色码'?'自动识别':'已核对')}</div>
     ${insight.length?`<div class="group">${insight.map(a=>badge(current.labels[a.j]+' → '+a.k+(a.rank<78?' · 需留意':''),a.rank<78?'warn':'')).join('')}</div><p class="hint">根据列名、内容特征和必填字段提出。请核对下方示例，有偏差可直接换列。</p>`:''}
     ${split?`<p>从「${esc(current.labels[split.from])}」拆出颜色与尺码，共 ${fmt(split.parsed)} 行。另有 ${fmt(split.bad)} 行需核实。只在本批生成两列，原表不改动。</p>`:''}
     ${plan.origin==='库内规则'?'<p class="hint">沿用上次入库时的列对应。店铺等整表固定值须按本次资料另选。</p>':''}
   </section>`:'';
-  if(current.merges)cautions.push('检测到合并单元格，未向下填充空白。');
+  if(current.merges)cautions.push('原表有合并单元格，空白不会沿用上一行。');
   if(current.skipped?.length)cautions.push('未读取 '+current.skipped.join('、')+'。');
-  if(plan.header>0)cautions.push('表头上方的内容不计入明细。');
   if(current.scope)cautions.push('上游批次 '+current.scope+'，按原序号核对。');
   if(current.scope&&current.scope!==batch.scope)cautions.push('品牌代号不一致。请取消选择这张表或另开一批。');
   if(s&&s.zone!=='common')cautions.push('仅在已经获得授权时使用这张表，结果单独交付。');
@@ -255,20 +272,23 @@ function mapping(){
   if(current.tagColumns?.length)cautions.push('已识别款式标签列 '+current.tagColumns.map(x=>colName(x.i+1+current.offset)+' · '+x.field).join('、')+'，按款号汇总。');
   const ignored=current.labels.map((label,i)=>(current.tagColumns?.some(x=>x.i===i)||Object.values(plan.map).includes(i)||plan.photos?.[i]||plan.map.原因===-1&&current.pair?.includes(i)||splitRef&&i>=splitRef.at||fromSpec&&i===splitRef.from)?null:colName(i+1+current.offset)+' · '+(label||'已隔离或未命名')).filter(Boolean);
   const detail=!plan.use?notice('本表已跳过，勾选“本批使用”可恢复。'):`<div>${fields}${s?`<p class="hint">${esc(s.grain)}　·　${esc(s.check)}</p>`:''}</div>
-  ${suggest}${cautions.length?notice(cautions.join(' '),true):''}
+  ${suggest}${explanation?notice(explanation):''}${cautions.length?notice(cautions.join(' '),true):''}
   ${problems.length?notice(problems.join('　/　'),true):''}
-  ${s?`<div class="line"><div class="group">${badge(zones[s.zone],s.zone==='common'?'':'warn')}<span class="tiny">＊ 为必取列${s.either.length?'，款号和开发号至少选一项':''}</span></div>${readOnly?'':btn('guess','重新识别','link')}</div>
+  ${s?`<div class="line"><div class="group">${badge(zones[s.zone],s.zone==='common'?'':'warn')}<span class="tiny">＊ 为必取列${s.either.length?'，'+esc(s.either.join('、'))+'至少选一项':''}</span></div>${readOnly?'':btn('guess','重新识别','link')}</div>
   <div class="tablewrap mapping"><table><thead><tr><th>标准字段</th><th>原表列名</th><th id="exampleHeader">首个非空示例</th></tr></thead><tbody>
   ${s.fields.map(k=>{
     const j=plan.map[k],f=plan.fixed[k],has=f!==undefined,req=s.req.includes(k),constant=s.basis&&k==='统计口径';
     const missing=(req&&j===undefined&&!constant&&!has)||plan.amb?.includes(k)&&j===undefined;
-    const col=constant?`<span class="hint">${esc(s.basis)}</span>`:`<select aria-label="${esc(k)} 来源列" data-map="${esc(k)}" ${freeze}>
+    const label=wide&&j!==undefined?(layout.fixed[j]?colName(layout.fixed[j])+' 列 · '+current.labels[j]:
+      layout.sizes.map(x=>colName(x.column)).join('、')+' 列 · '+(k==='尺码'?'列标题':'对应数量')):'';
+    const lockField=wide&&!fixed&&j===undefined&&s.defaults.includes(k)?'':freeze;
+    const col=wide&&label?'<span class="hint">'+esc(label)+'</span>':constant?`<span class="hint">${esc(s.basis)}</span>`:`<select aria-label="${esc(k)} 来源列" data-map="${esc(k)}" ${lockField}>
       ${opt('',req?'请选择列':'暂不使用',has?'fixed':j??'')}
       ${current.pair&&s.id==='D01'&&k==='原因'?opt(-1,'通过和未过分列 · 合并读取',j):''}
       ${s.defaults.includes(k)?opt('fixed','整表填同一个值',has?'fixed':j):''}
-      ${current.labels.map((name,i)=>opt(i,(split&&i>=split.at?'拆分自 '+colName(split.from+current.offset+1):colName(i+current.offset+1))+'　'+(name||'已隔离或空列'),has?'fixed':j,!name||!!(split&&i>=split.at&&name!==k))).join('')}</select>
-      ${has?`<input class="smallLine" data-fixed="${esc(k)}" value="${esc(f)}" maxlength="64" placeholder="${s.source?'如 Store01':'整表固定值'}" aria-label="${esc(k)} 固定值" ${freeze}>`:''}`;
-    return `<tr class="${missing?'miss':''}"><td>${esc(k)}${req?'<span class="req">＊</span>':''}${s.either.includes(k)?'<small> 二选一</small>':''}</td><td>${col}</td><td${!constant&&!has&&j>=0?' data-example="'+j+'"':''}>${esc(constant?'按平台保留':j===-1?'按行核对两列':has?f||'待填写':current.examples[j]||'—')}</td></tr>`;
+      ${wide?'':current.labels.map((name,i)=>opt(i,(split&&i>=split.at?'拆分自 '+colName(split.from+current.offset+1):colName(i+current.offset+1))+'　'+(name||'已隔离或空列'),has?'fixed':j,!name||!!(split&&i>=split.at&&name!==k))).join('')}</select>
+      ${has?`<input class="smallLine" data-fixed="${esc(k)}" value="${esc(f)}" maxlength="64" placeholder="${s.source?'如 Store01':'整表固定值'}" aria-label="${esc(k)} 固定值" ${lockField}>`:''}`;
+    return `<tr class="${missing?'miss':''}"><td>${esc(k)}${req?'<span class="req">＊</span>':''}${s.either.includes(k)?'<small> 至少一项</small>':''}</td><td>${col}</td><td${!constant&&!has&&j>=0?' data-example="'+j+'"':''}>${esc(constant?'按平台保留':j===-1?'按行核对两列':has?f||'待填写':current.examples[j]||'—')}</td></tr>`;
   }).join('')}</tbody></table></div>${photoMapping(current,plan,freeze)}${ignored.length?`<details><summary>忽略 ${ignored.length} 列 · 展开核对</summary><p>${esc(ignored.join('　 / 　'))}</p></details>`:''}`:''}`;
   const setup=photoImport(fixed)+`<div class="split">${navigation}<section class="pile"><article class="panel pad pile">${header}${detail}</article>${warning}</section></div>`;
   if(oneGoodsQuestion()){
@@ -503,7 +523,7 @@ function detail(r){
   const issues=[...r.errors,...r.notes,...(r.duplicateOf?['已与 '+r.duplicateOf+' 折叠，只保留一次。']:[])];
   const siblings=r.group?batch.result.rows.filter(x=>x.group===r.group&&x.id!==r.id):[];
   return `<div class="line"><h3>${esc(s.title)}</h3>${badge(zones[r.zone],r.zone==='common'?'':'warn')}</div>
-    <div><strong class="mono">${r.id}</strong><p class="hint">${esc(file.label)}${file.sheetLabel?'　·　'+esc(file.sheetLabel):''}　·　${file.locked?'序号 ':'第 '}${r.line}${file.locked?'':' 行'}</p></div>
+    <div><strong class="mono">${r.id}</strong><p class="hint">${esc(file.label)}${file.sheetLabel?'　·　'+esc(file.sheetLabel):''}　·　${file.scope?'序号 ':'第 '}${r.line}${file.scope?'':' 行'}${file.layout?.type==='sizes'?' · '+esc(r.values.尺码||'')+' 码':''}</p></div>
     ${issues.length?notice(issues.join('　/　'),!!r.errors.length):''}
     ${rowPlates(r)}
     ${siblings.length?`<div class="group"><span class="tiny">同组查看</span>${siblings.slice(0,5).map(x=>btn('jump',x.id,'small',`data-row="${x.id}"`)).join('')}</div>`:''}
@@ -674,7 +694,7 @@ async function operate(el){
     case 'downloadSheet':{
       if(typeof GALAXY_FORMS==='undefined')return;
       const form=GALAXY_FORMS[Number(i)];
-      if(form)download(Uint8Array.from(atob(form.data),c=>c.charCodeAt(0)),form.name,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      if(form)download(Uint8Array.from(atob(form.data),c=>c.charCodeAt(0)),form.name,form.total?'application/zip':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       return;
     }
     case 'help':return help();

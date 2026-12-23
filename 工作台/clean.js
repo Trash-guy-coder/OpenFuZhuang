@@ -13,6 +13,9 @@ function makeCleaner(db,kit,cat) {
   const blankMarker=v=>['-','--','—','暂无'].includes(v);
   const add=(r,msg)=>{if(!r.errors.includes(msg))r.errors.push(msg)};
   const note=(r,msg)=>{if(!r.notes.includes(msg))r.notes.push(msg)};
+  const business=(typeof makeDepartmentChecks==='function'?makeDepartmentChecks:require('./department-exports.js').makeDepartmentChecks)(add,note);
+  for(const k of business.integer)noFraction.add(k);
+  for(const k of business.past)datePast.add(k);
   function ruleMap(list) {
     assert(Array.isArray(list)&&list.length<=400,'每批最多使用 400 条对照。');
     const rules=new Map();
@@ -46,7 +49,7 @@ function makeCleaner(db,kit,cat) {
     }
     if(typeof raw==='number'){
       if(!Number.isFinite(raw)||Math.abs(raw)>=1e15){add(r,k+' · 数值精度可疑，取原始文本');return null}
-      if(type==='标识文本'&&!['行号','收退行号','过款序号','用料行号','原收货行号'].includes(k)){
+      if(type==='标识文本'&&!['行号','收退行号','过款序号','用料行号','原收货行号','调拨行号','分录行号','需求行号'].includes(k)){
         add(r,k+' · Excel 数字型编号，请核实原始文本');return null;
       }
       if(type.startsWith('日期')){add(r,k+' · 请提供文本日期或 Excel 日期单元格');return null}
@@ -73,6 +76,8 @@ function makeCleaner(db,kit,cat) {
     }else if(numeric(k)){
       const money=type==='十进制金额';
       v=compact(v);
+      if(s.id==='G01'&&(k==='目标值'||k==='实际值')&&/^(%|％|百分比|百分数)$/.test(r.values.指标单位||''))v=v.replace(/%$/,'');
+      if(money&&/^[¥￥]/.test(v)&&r.values.币种&&!/^(?:CNY|人民币)$/i.test(r.values.币种))add(r,k+' · 金额符号和币种需核实');
       if(money)v=v.replace(/^[¥￥]\s*/,'');
       if(/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(v))v=v.replace(/,/g,'');
       if(!/^-?\d+(\.\d+)?$/.test(v)||v.replace(/\D/g,'').length>28||
@@ -106,10 +111,11 @@ function makeCleaner(db,kit,cat) {
       if(!codeOk(v.店铺||v.账号代号))add(r,'请用字母开头的店铺或账号代号');
       if(s.basis&&v.统计口径!==s.basis)add(r,'平台口径与报表不匹配');
     }
+    business.check(s,r,ctx);
     switch(s.base){
       case 'B01':
         if(v.失效日&&v.生效日>=v.失效日)add(r,'生效日须早于失效日');
-        if(/淘|天猫|抖|罗盘|生意参谋|京东|小红书|视频号|拼多多/.test(v.来源)&&!v.店铺)add(r,'平台编号对照缺少店铺');
+        if(/淘|天猫|抖|罗盘|生意参谋|京东|唯品|小红书|视频号|拼多多/.test(v.来源)&&!v.店铺)add(r,'平台编号对照缺少店铺');
         break;
       case 'D01':
         if(!v.原因)note(r,'评审原因未说明，保留空值');
@@ -168,6 +174,7 @@ function makeCleaner(db,kit,cat) {
     const unique=active.filter(r=>!r.duplicateOf&&!r.errors.length);
     const tables=groupBy(unique,r=>r.table);
     const list=id=>tables.get(id)||[];
+    business.compare(list,groupBy,tuple);
     const dates=groupBy(list('D01'),r=>{
       const v=r.values;
       return JSON.stringify([v.款号?'款':'开发',v.款号||v.开发号,v.版次,v.评审时间.slice(0,10)]);
@@ -244,7 +251,7 @@ function makeCleaner(db,kit,cat) {
         count++;distinct.add(v);
         if(r.status==='ok')ready++;
       }
-      return {字段:k,要求:s.req.includes(k)?'必取':s.either.includes(k)?'二选一':'可选',
+      return {字段:k,要求:s.req.includes(k)?'必取':s.either.includes(k)?'至少一项':'可选',
         提供:count,空白:available.length-count,不同值:distinct.size,可用中有值:ready};
     });
     return {part:source.part,table:source.table,参与:available.length,未参与:rows.length-available.length,fields};
@@ -288,12 +295,20 @@ function makeCleaner(db,kit,cat) {
     const dict=ruleMap(rules);
     assert(plain(edits)&&plain(plans),'批次格式不正确。');
     const rows=[],sources=[],variants=new Map(),usedEdits=new Set(),tagInputs=new Map();
+    // 仅核对报表中明示的品牌列，代号与名称分开。品牌值不进入异常信息。
+    const brands=new Map();
     for(const part of parts){
       const p=plans[part.id],errors=verify(part,p);
       assert(!errors.length,part.id+' · '+errors.join(' / '));
       if(!p.use)continue;
       if(part.upstream)assert(part.upstream.scope===scope,'上游品牌批次代号不同，请分批处理。');
       const s=catalog[p.table],labels=headersOf(part,p.header);
+      const brandCols=labels.flatMap((v,i)=>{
+        const k=cat.fold(v);
+        if(/^(品牌|品牌名|品牌名称|brand|brandname)$/.test(k))return [[i,'name']];
+        if(/^(品牌代号|品牌编码|品牌编号|品牌代码|brandcode|brandid|brand_id)$/.test(k))return [[i,'code']];
+        return [];
+      });
       const tagCols=cat.tags.columns(s,p,labels);
       const titleCols=s.id==='D05'?labels.flatMap((name,i)=>['款名','款式名称','产品名称','款式名','商品名','商品名称'].includes(cat.fold(name))?[i]:[]):[];
       const mapped=new Set([...cat.columnIndexes(s,p.map,labels),...Object.keys(p.photos||{}).map(Number)]);
@@ -308,17 +323,23 @@ function makeCleaner(db,kit,cat) {
         header:part.data[p.header].n,sheet:part.sheet,upstream:part.upstream?.source||null,
         ...(splitUsed?{split:{原列:part.derived.from+1+(part.offset||0),颜色:part.derived.at+1+(part.offset||0),尺码:part.derived.at+2+(part.offset||0)}}:{}),
         ...(p.origin?{recognition:p.origin}:{}),
-        map:Object.fromEntries(Object.entries(p.map).map(([k,v])=>[k,v===-1?pair.map(i=>i+1+(part.offset||0)):v+1+(part.offset||0)])),
+        ...(part.layout?{layout:part.layout}:{}),
+        map:Object.fromEntries(Object.entries(p.map).map(([k,v])=>[k,part.layout?.type==='sizes'?
+          part.layout.fixed[v]??part.layout.sizes.map(x=>x.column):
+          v===-1?pair.map(i=>i+1+(part.offset||0)):v+1+(part.offset||0)])),
         ...(Object.keys(p.photos||{}).length?{photos:Object.fromEntries(Object.entries(p.photos).map(([i,k])=>[Number(i)+1+(part.offset||0),cat.canonicalView(k)]))}:{}),
         fixed:{...p.fixed},ignored:spare.length,skippedSheets:part.skipped?.length||0});
       for(const row of part.data.slice(p.header+1)){
-        const id=part.id+'-'+row.n;
+        const id=part.id+'-'+row.n+(row.sourceColumn?'-C'+row.sourceColumn:'');
         const r={id,part:part.id,line:row.n,table:p.table,zone:s.zone,values:{},tags:{},errors:[],notes:[],steps:[]};
         if(splitUsed){
           if(row.c[part.derived.at])r.steps.push(p.origin==='已自动拆分明确色码'?'按明确规格自动分出原色和尺码':'按已确认规格列分出原色和尺码');
           else note(r,'规格无法唯一拆分，请核实该行');
         }
         rows.push(r);
+        if(row.sourceColumn)r.steps.push('按尺码展开，原表第 '+row.sourceColumn+' 列');
+        if(part.layout?.type==='ledger')r.steps.push('核对借贷双层表头');
+        if(row.problem){add(r,row.problem);r.frozen=true}
         if(row.upstreamHold){
           r.upstream=true;r.frozen=true;
           if(row.reasons?.length)for(const reason of row.reasons)add(r,'取数待核 · '+reason);
@@ -334,6 +355,18 @@ function makeCleaner(db,kit,cat) {
           continue;
         }
         const action=own(edits,id)?edits[id]:null;
+        if(s.localOnly&&!action&&labels.every((h,i)=>!mapped.has(i)||h&&typeof row.c[i]==='string'&&h===row.c[i].trim())){
+          r.skip=true;r.frozen=true;r.steps.push('排除分页重复表头');continue;
+        }
+        for(const [i,k] of brandCols){
+          const value=row.c[i];
+          if(value==null||value===''||cat.fold(value)===cat.fold(labels[i]))continue;
+          const v=String(value).trim();
+          if(!v)continue;
+          assert(!plain(value)&&(!brands.has(k)||brands.get(k)===v),
+            part.id+' · 第 '+row.n+' 行有多个品牌或无法核实的品牌，请按同一品牌分批导出后再配款。');
+          brands.set(k,v);
+        }
         const original={};
         let rejected=false;
         let split=null;
@@ -355,6 +388,16 @@ function makeCleaner(db,kit,cat) {
           // 必须在冲突计算中阻止同键脏行穿透，界面和输出不带被拦截的值。
           for(const k of [...s.keys,...s.either])if(typeof original[k]==='string')r.values[k]=original[k].trim()||null;
           r.redacted=true;continue;
+        }
+        // Excel 原生百分比存为比例。仅限经营指标、明确百分单位和百分格式三者同时成立。
+        if(s.id==='G01'&&/^(?:%|％|百分比|百分数)$/.test(String(original.指标单位||'').trim())){
+          for(const k of ['目标值','实际值']){
+            const rate=original[k]?.percent;
+            if(typeof rate==='number'&&/^-?\d{1,12}(?:\.\d{1,15})?$/.test(String(rate))){
+              original[k]=String(Number(String(rate)+'e2'));
+              r.steps.push(k+' 按原表百分格式读取');
+            }
+          }
         }
         if(action){
           assert(!Object.values(original).some(raw=>plain(raw)&&raw.bad),'请回源修正公式、链接或错误值。');
@@ -378,6 +421,9 @@ function makeCleaner(db,kit,cat) {
             const before=typeof raw==='string'?raw:typeof raw==='number'&&!isId(k)?String(raw):typeof raw?.date==='string'?raw.date:null;
             return {字段:k,原值:before||null,新值:r.values[k]};
           });
+        }
+        if(s.localOnly&&s.id!=='O02'&&s.id!=='O01'){
+          for(const k of s.keys)if(/^(?:单据合计|本页合计|本页小计|累计|总合计)$/i.test(r.values[k]||''))add(r,'疑似汇总行，不能与明细重复计入');
         }
         checkRow(s,r,options);
         if(r.frozen&&action)assert(false,'请回源修正公式、链接或错误值。');

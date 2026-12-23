@@ -105,9 +105,12 @@ async function invoke(msg){
       return desk.info();
     }
     case 'ready':return {catalog:cat.catalog,zones:cat.zoneNames,lexicon:engine.lexicon,reasons:engine.reasons,
-      departments:db.departments.map(({name,start,boundary,ids})=>{
-        const {name:title,report,required,oneOf,paths,software}=db.sources.find(s=>s.id===ids[0]);
-        return {name,start,boundary,title,report,required,oneOf,paths,software};
+      departments:[...db.departments,...db.specialists].map(({name,start,boundary,ids})=>{
+        const reports=ids.map(id=>{
+          const {name:title,report,required,oneOf,paths,software,scope,localOnly}=db.sources.find(s=>s.id===id);
+          return {id,title,report,required,oneOf,paths,software,scope,localOnly};
+        });
+        return {name,start,boundary,reports};
       }),
       views:cat.views,maxPerStyle:cat.maxPerStyle,detailLimit:cat.detailLimit,version:output.version,standard:db.version,results:db.results};
     case 'load':{

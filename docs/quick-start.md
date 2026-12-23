@@ -2,7 +2,7 @@
 
 先用示例走一遍，再换自己的表。第一次只要一台电脑、一个文件。
 
-[下载工作台](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.12.0/OpenFuZhuang.html)　·　[回项目首页](../README.md)
+[下载工作台](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.13.0/OpenFuZhuang.html)　·　[回项目首页](../README.md)
 
 ## 1　打开文件，先试一件衬衫
 
@@ -13,6 +13,14 @@
 ![工作台首页。上方放资料，示例款右侧有「用示例试一遍」](./images/start.png)
 
 也可以在「本机助手」输入 **看示例的过稿原因**，按回车。问答、清洗和看图都在这个文件里完成。表格还没准备好时，可以先问「我是设计，先导什么表」，领取本部门的 Excel。
+
+### 需要给部门分工时
+
+在工作台左上角点 **部门清单**，把一个部门的 Excel 发给经手人。只需要一份已有报表。也可以先下载 [清单和虚构演练小包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.13.0/OpenFuZhuang-v0.13.0-Departments.zip)，不用先装任何软件。
+
+![部门派发和整包下载](./images/departments.png)
+
+要试订货会、质检和门店资料，先退出当前示例，再拖入清单包的 `虚构演练/01_业务部门演练.xlsx`。选择「订货分码」可以看到 S、M、L 三列，点「开始清洗」后原来一行展开成三条明细。与真实资料分开使用。[查看各部门的原表字段和演练结果](./部门与软件适配.md)
 
 ## 2　认一认整理结果
 
@@ -59,7 +67,7 @@
 
 ### 资料在飞书、钉钉或企业微信
 
-从 [办公取数轻量包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.12.0/OpenFuZhuang-v0.12.0-Office-MCP.zip) 打开 **打开办公取数.cmd**。安装 Node.js 22 后可以先点「用三张模拟表试一遍」。商品表里有两个色码，设计过了两版，仓库有一行写着「实检 4 件、可复架 5 件」。整理后共读 6 行、可用 5 行，剩下 1 行等仓库核对。
+从 [办公取数轻量包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.13.0/OpenFuZhuang-v0.13.0-Office-MCP.zip) 打开 **打开办公取数.cmd**。安装 Node.js 22 后可以先点「用三张模拟表试一遍」。商品表里有两个色码，设计过了两版，仓库有一行写着「实检 4 件、可复架 5 件」。整理后共读 6 行、可用 5 行，剩下 1 行等仓库核对。
 
 1. 填写品牌代号，把同一品牌的链接粘贴到一个输入框，每行一条。按提示补上企微的子表名称、钉钉缺少的数据表 ID。用编号时先选平台。
 2. 点「识别列名」。这一步只看字段。23 类资料中只有一种满足必需列时自动预选。选错可以点「调整列」，切换类型时保留其他表的选择。本人核对账号、范围、需读取的列，再点「确认读取」。
@@ -127,7 +135,7 @@ JK001_模特上身多视角02.jpg
 JK001_设计细节图01.jpg
 ```
 
-同一个款号的色码共用一组图。换成自己的款号后再交。已有带图 XLSX 可以直接使用。[一页交图说明](../工作台/品牌交图说明.pdf) · [空表和示例](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.12.0/OpenFuZhuang-v0.12.0-Photo-Templates.zip)
+同一个款号的色码共用一组图。换成自己的款号后再交。已有带图 XLSX 可以直接使用。[一页交图说明](../工作台/品牌交图说明.pdf) · [空表和示例](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.13.0/OpenFuZhuang-v0.13.0-Photo-Templates.zip)
 
 ## 5　找回结果，下次少做一步
 

@@ -156,8 +156,10 @@ function sheetInfo(part,p,errors){
     choices:labels.flatMap((v,i)=>t.aliases[field]?.includes(st.fold(v))?[col(i)]:[])})):[];
   if(goods>=0)ambiguous.unshift({field:'款号',reason:'货号含义未确定',choices:[col(goods)]});
   return {part:part.id,table:p.table||null,name:t?.title||'待识别',zone:t?.zone||null,
-    header:part.data[p.header]?.n,rows:part.data.length-p.header-1,origin:p.origin||(part.locked?'上游取数':'标准列名'),
-    columns:Object.entries(p.map).map(([field,j])=>({field,...(j===-1?{pair:st.reasonPair(labels)?.map(col)}:
+    header:part.data[p.header]?.n,rows:part.data.length-p.header-1,origin:p.origin||(part.layout?.type==='sizes'?'订货横表展开':part.layout?.type==='ledger'?'双层科目表头':part.locked?'上游取数':'标准列名'),
+    ...(part.layout?{layout:part.layout}:{}),
+    columns:Object.entries(p.map).map(([field,j])=>({field,...(part.layout?.type==='sizes'?
+      part.layout.fixed[j]?{column:part.layout.fixed[j]}:{sourceColumns:part.layout.sizes.map(x=>x.column)}:j===-1?{pair:st.reasonPair(labels)?.map(col)}:
       part.derived&&j>=part.derived.at?{...col(part.derived.from),split:true}:col(j))})),
     tagColumns:st.tags.columns(t,p,labels).map(({i,field})=>({...col(i),field})),
     images:Object.entries(p.photos||{}).map(([j,view])=>({...col(+j),view})),embedded:part.pics?.length||0,
@@ -181,7 +183,7 @@ async function recognize(parts,settings,v,models){
   if(v.decisions){
     const c=await readJson(v.decisions);validateChoices(c,proof);
     for(const item of c.links)if(item.approved){
-      assert(/^F\d{2}S\d{2}-\d+$/.test(item.id)&&typeof item.style==='string'&&item.style&&!st.unsafeValue(item.style,true),'请核实待配行及候选款号。');
+      assert(/^F\d{2}S\d{2}-\d+(?:-C[1-9]\d{0,2})?$/.test(item.id)&&typeof item.style==='string'&&item.style&&!st.unsafeValue(item.style,true),'请核实待配行及候选款号。');
       choices.links.push({id:item.id,style:item.style,approved:true});
     }
     for(const x of c.sheets)if(x.approved){

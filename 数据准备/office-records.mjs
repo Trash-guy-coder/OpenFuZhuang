@@ -73,7 +73,7 @@ function args(t,isFields,cursor,selection){
   if(source==='dingtalk')return ['aitable',...(isFields?['field','list']:['record','query']),'--base-id',w.base,'--table-id',w.table,
     '--format','json',...(isFields?[]:['--field-ids',selection.map(x=>x.id).join(','),'--limit','100',...(cursor?['--cursor',cursor]:[])])];
   return ['smartsheet',isFields?'fields':'records','list','--json',js({...w,limit:100,...(cursor?{cursor}:{}),
-    ...(isFields?{}:{field_titles:selection.map(x=>x.name),key_type:'field_title'})})];
+    ...(isFields?{}:{field_titles:selection.map(x=>x.name)})})];
 }
 function unpack(s,r,meta,previousTotal){
   const complete=x=>plain(x)&&!x.error&&x.success!==false&&x.ok!==false&&!x.partial_success&&!x.partialSuccess&&!x.partial&&!x.truncated&&
@@ -299,6 +299,8 @@ export async function fetchApproved(scope,t,displayed,map,driver,opts={}){
     if(yes!=null||no!=null)values.原因=yes||no||'';
     return {ref:id,values,labels,reasonSide:yes&&no?'both':yes?'yes':no?'no':''};
   });
+  // 仅供本机试读在验货异常行被分流前核对虚构值，普通取数不传回调。
+  if(opts.checkRows)opts.checkRows(rows);
   const result=reviewRows(config,rows);
   if(Object.keys(extras).length){
     result.run.extraFields=extras;

@@ -1,4 +1,4 @@
-"""从浏览器核对共用导航、单一操作入口、窄屏及八部门清单。只访问本地文件。"""
+"""从浏览器核对共用导航、单一操作入口、窄屏及十三部门清单。只访问本地文件。"""
 from pathlib import Path
 from urllib.parse import unquote
 import argparse
@@ -119,7 +119,7 @@ def audit(play, args):
         layout('license')
         find('#projectLicense summary').click()
         assert find('a[href="./工作台.html"]').count()==1
-        assert find('#groups button').count()==8
+        assert find('#groups button').count()==13
         assert find('#shortcuts, #find, #try, #stylePhotos [download]').count()==0
         layout('departments',True)
         files=set()
@@ -131,7 +131,7 @@ def audit(play, args):
             files.add(path)
             assert find('#report option').count() and find('#must span').count()
             layout('dept-'+dept.inner_text())
-        assert len(files)==8
+        assert len(files)==13
         for link in find('a[href^="./"]').all():
             path=root / unquote(link.get_attribute('href').split('#')[0])
             assert path.is_file(),path
@@ -156,7 +156,7 @@ def audit(play, args):
         find('#config:visible').wait_for()
         assert find('#vendor').input_value()==vendors[-1]
         assert not errors,errors
-        print('PASS 八部门清单、',len(vendors),'个来源的本机配置、单款核对、浏览器后退、',len(WIDTHS),'档宽度，外部请求和页面错误均为零')
+        print('PASS 十三部门清单、',len(vendors),'个来源的本机配置、单款核对、浏览器后退、',len(WIDTHS),'档宽度，外部请求和页面错误均为零')
     finally:
         browser.close()
 

@@ -34,7 +34,8 @@
 .plate .caption h3,.lookTop h2{letter-spacing:normal}
 .deptFiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .deptFiles button{justify-content:space-between;padding:10px 14px}
-.deptFiles button:last-child{grid-column:1/-1}
+.deptFiles button:last-child:nth-child(odd){grid-column:1/-1}
+@media(max-width:460px){.deptFiles button:last-child:nth-child(even),.deptFiles button:nth-last-child(2):nth-child(odd){grid-column:1/-1}}
 .exportTitle h1{letter-spacing:-.04em}
 .exporting .deliver{align-items:start}
 .deliver.hasProof{grid-template-columns:minmax(0,1.48fr) minmax(380px,1fr);gap:clamp(18px,2vw,34px)}

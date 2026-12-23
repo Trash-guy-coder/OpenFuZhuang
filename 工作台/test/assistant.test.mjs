@@ -56,7 +56,7 @@ test('短句覆盖查表、查图、按款追问、打标与下载，不把版�
 
 test('只按岗位和软件选内置部门指南，不覆盖款图和过稿问题',()=>{
   const phrases=['我是设计，先导出什么表','我没工厂','我第一次用','客服需要给什么','我做直播运营，先导什么','云仓要哪些资料','财务第一步','人事行政要准备什么'];
-  assert.deepEqual(phrases.map(s=>ask(s).dept),db.departments.map(d=>d.name));
+  assert.deepEqual(phrases.map(s=>ask(s).dept),['设计开发','生产采购','商品运营','客服售后','直播投放','仓储物流','财务','人事行政']);
   for(const [vendor,s] of Object.entries({jst:'聚水潭第一步导什么',km:'快麦要哪张表',wdt:'旺店通的第一张表',generic:'没有 ERP 怎么开始'})){
     assert.equal(ask(s).vendor,vendor,s);
     assert.equal(ask(s).dept,'商品运营');

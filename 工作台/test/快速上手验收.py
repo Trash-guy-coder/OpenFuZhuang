@@ -100,14 +100,28 @@ def run(p,tmp):
             act('departmentSheets')
             fit('部门清单')
             forms=q('dialog [data-do=downloadSheet]').all()
-            assert len(forms)==9
-            for item in forms:
-                name,actual=download(item.click)
-                src=ROOT/'数据准备'
-                if name!='服装企业取数清单.xlsx':src=src/'部门清单'
-                assert (src/name).read_bytes()==actual
+            assert len(forms)==14
+            src=ROOT/'数据准备'
+            names=set()
+            for i in range(len(forms)):
+                # 避免同一标签页在一秒内连点十余次触发下载限流。第二批从新打开的单文件页领取。
+                if i==7:
+                    tab.reload(timeout=65000)
+                    q('#dropzone').wait_for()
+                    act('departmentSheets')
+                name,actual=download(q('dialog [data-do=downloadSheet]').nth(i).click)
+                if i<13:
+                    assert (src/'部门清单'/name).read_bytes()==actual
+                    names.add(name)
+                else:
+                    assert name.endswith('.zip') and len(names)==13
+                    with ZipFile(BytesIO(actual)) as z:
+                        assert z.testzip() is None and len(z.namelist())==21
+                        assert z.read('服装企业取数清单.xlsx')==(src/'服装企业取数清单.xlsx').read_bytes()
+                        assert all(z.read('部门清单/'+n)==(src/'部门清单'/n).read_bytes() for n in names)
+                        assert len([n for n in z.namelist() if n.startswith('虚构演练/')])==3
             act('close')
-            print('PASS 单文件离线领取 8 部门及总表，与公开文件一致')
+            print('PASS 单文件离线领取 13 部门及清单演练包，与公开文件一致')
         else:
             assert q('a[href="./index.html"]').count()==1 and (args.app.parent/'index.html').is_file()
         act('caseTry')

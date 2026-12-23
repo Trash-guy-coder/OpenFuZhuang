@@ -100,6 +100,11 @@ export function runProcess(path,args,{signal,source,login=false,onLink}={}){
       clearTimeout(timer);signal?.removeEventListener('abort',cancel);
       if(failed||code!==0||signal?.aborted)return fail(error());
       if(login)return ok(true);
+      if(source==='wecom'&&args.join(' ')==='auth show --status'){
+        const state=output.join('').trim();
+        if(state==='authorized'||state==='unauthorized')return ok(state);
+        return fail(error());
+      }
       try{
         const value=JSON.parse(output.join('').replace(/^\uFEFF/,''),(k,v)=>{
           if(Number.isInteger(v)&&!Number.isSafeInteger(v))throw error();
@@ -121,6 +126,7 @@ export async function localDriver(env=process.env){
   return {
     providers:()=>Object.fromEntries(Object.entries(platforms).map(([k,{name,cli,install,help}])=>[k,{name,cli,install,help,installed:!!paths[k]}])),
     login:(source,signal,onLink)=>call(source,platforms[source].login,{login:true,signal,onLink}),
+    wecomStatus:signal=>call('wecom',['auth','show','--status'],{signal}),
     read:(source,args,signal)=>call(source,args,{signal})
   };
 }

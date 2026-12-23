@@ -342,15 +342,15 @@ function drawReport(){
   if(!r)return;
   const d=department();
   $('card').href='./数据准备/部门清单/'+d.file;
-  set('card','下载'+d.name+'清单 ↓');
+  set('card','下载'+(d.label||d.name)+'清单 ↓');
   set('rank',r.id===d.ids[0]?'先取这一份':'按需选用');
-  set('gtitle',d.name+' · '+r.name);
+  set('gtitle',(d.label||d.name)+' · '+r.name);
   set('where',r.software);set('what',r.report);set('howMuch','范围　'+r.scope);
   $('must').replaceChildren(...[...(r.oneOf?[r.oneOf.join('或')]:[]),...r.required].map(k=>create('span',k)));
   set('also','有就带上　'+r.optional.filter(k=>!r.oneOf?.includes(k)).join('、'));
   set('grain','一行代表　'+r.grain);
   set('who',r.owner);set('accept',r.check);set('whenNext','更新　'+r.when);
-  set('limit',d.boundary);
+  set('limit',(r.localOnly?'本机导入 · 把原表拖入工作台即可。':'')+d.boundary);
   $('stylePhotos').hidden=!['B02','D01','D03'].includes(r.id);
   $('pathList').replaceChildren(...(r.paths?db.profiles.map(p=>create('p',p.name+'　'+r.paths[p.id])):[]));
   set('checkKey','用这些列核对重复　'+r.key);set('question','核对后能回答　'+r.question);
@@ -359,14 +359,14 @@ function drawReport(){
 function reports(){
   const d=department();
   $('report').replaceChildren(...d.ids.map((id,i)=>new Option((i===0?'首选　':'可选　')+findSource(id).name,id)));
-  for(const b of $('groups').children)b.setAttribute('aria-pressed',String(b.textContent===d.name));
+  for(const b of $('groups').children)b.setAttribute('aria-pressed',String(b.dataset.dept===d.name));
   drawReport();
 }
 const connector=()=>db.connectors.find(c=>c.id===$('vendor').value);
 function targets(){
   const c=connector(),id=$('report').value;
   $('saveConfig').nextElementSibling.href=c.kind==='渠道'?'./数据准备/经营报表.md':'./数据准备/连接器说明.md';
-  const list=c.kind==='渠道'?Object.entries(db.reports[c.id]).map(([id,r])=>({id,name:(r.api?'接口 · ':'文件 · ')+r.name})):c.kind==='平台'?[db.sideTable]:c.kind==='ERP'?[findSource('B02')]:[...db.sources,db.sideTable];
+  const list=c.kind==='渠道'?Object.entries(db.reports[c.id]).map(([id,r])=>({id,name:(r.api?'接口 · ':'文件 · ')+r.name})):c.kind==='平台'?[db.sideTable]:c.kind==='ERP'?[findSource('B02')]:[...db.sources.filter(s=>!s.localOnly),db.sideTable];
   $('target').replaceChildren(...list.map(r=>new Option(r.id+' · '+r.name,r.id)));
   if(list.some(r=>r.id===id))$('target').value=id;
   settings();
@@ -539,9 +539,9 @@ function wipe(){
   $('scope').value='A-01';$('when').value=now();set('summary','');set('outTitle','');set('error','');set('issues','');$('numbers').replaceChildren();
 }
 $('profile').replaceChildren(...db.profiles.map(p=>new Option(p.name,p.id)));
-$('dept').replaceChildren(...db.departments.map(d=>new Option(d.name,d.name)));
+$('dept').replaceChildren(...db.departments.map(d=>new Option(d.label||d.name,d.name)));
 for(const d of db.departments){
- const b=create('button',d.name);b.onclick=()=>{$('dept').value=d.name;reports();targets()};$('groups').append(b);
+ const b=create('button',d.label||d.name);b.dataset.dept=d.name;b.onclick=()=>{$('dept').value=d.name;reports();targets()};$('groups').append(b);
 }
 $('vendor').replaceChildren(...db.connectors.map(c=>new Option(c.name,c.id)));
 reports();refresh();design();wipe();targets();

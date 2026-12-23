@@ -201,7 +201,7 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     if(marks.length)stats.tagChanges=marks.length;
     const pending=conflicts.filter(x=>!['new','old'].includes(x.action)).length;
     const sources=result.sources.filter(s=>s.zone==='common').map(s=>({part:s.part,sha256:s.sha256,table:s.table,sheet:s.sheet,header:s.header,map:s.map,
-      ...(s.recognition?{recognition:s.recognition}:{}),...(s.split?{split:s.split}:{})}));
+      ...(s.recognition?{recognition:s.recognition}:{}),...(s.layout?{layout:s.layout}:{}),...(s.split?{split:s.split}:{})}));
     const meta={id,day:result.day,scope:book.scope,at:new Date().toISOString(),version:db.version,photoPolicy:3,stats,sources};
     return {meta,rows,photos,rules,marks,conflicts,pending,changed:!!(rows.length||photos.length||rules.length||marks.length)};
   }
@@ -213,7 +213,7 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     assert(Array.isArray(rows)&&Array.isArray(rules)&&Array.isArray(photos)&&!event.pending,'仍有冲突，请明确选择保留或采用。');
     for(const r of rows){
       validate(r);
-      assert(r.id.startsWith(meta.id+'/')&&/^F\d+S\d+-\d+$/.test(r.id.slice(meta.id.length+1)),'入库来源定位异常。');
+      assert(r.id.startsWith(meta.id+'/')&&(r.table==='M07'?/^F\d+S\d+-\d+(?:-C[1-9]\d{0,2})?$/:/^F\d+S\d+-\d+$/).test(r.id.slice(meta.id.length+1)),'入库来源定位异常。');
       const k=rowKey(r);
       if(r.table==='B02'&&book.rows.has(k))assert(book.rows.get(k).values.款号===r.values.款号,'同一 SKU 的主款不能静默变更。');
       book.rows.set(k,r);

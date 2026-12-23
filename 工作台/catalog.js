@@ -21,9 +21,12 @@ function makeCatalog(db, kit) {
     const t=compact(v).trim();
     return String(v).length>1200||hasPrivate(v,id)||formula.test(t)&&!/^--?$/.test(t)||/^[\s\uFEFF]*[＝＋＠]/.test(v);
   }
+  // 只放行完整匹配的汇总标题。会员卡号、买家订单、个人绩效等明细仍隔离。
+  const aggregateHeads=new Set(['采购订单编号','采购订单号','生产订单号','生产订单编号','支付买家数','成交买家数','成交客户数',
+    ...Object.entries(db.aliases.I02||{}).flatMap(([k,names])=>[k,...names]).filter(v=>v.includes('会员'))].map(fold));
   function safeLabel(s) {
     const raw=String(s??'').trim();
-    if(raw==='成本价')return raw;
+    if(raw==='成本价'||aggregateHeads.has(fold(raw))&&!badchars.test(raw))return raw;
     return raw && raw.length<=70 && !badchars.test(raw) && !personal.test(fold(raw)) &&
       !formula.test(compact(raw)) && !/[\r\n<>\\@]/.test(raw) &&
       !hasPrivate(raw.replace(/企业微信/g,'企微'),true) ? raw : '';
@@ -42,7 +45,7 @@ function makeCatalog(db, kit) {
     B01:{生效日:['生效日期'],失效日:['失效日期']},
     L02:{场次号:['直播场次ID'],过款序号:['过款顺序']}
   };
-  const zoneNames={common:'业务资料',finance:'财务受限',ads:'投放受限',staff:'岗位交接受限'};
+  const zoneNames={common:'业务资料',finance:'财务受限',ads:'投放受限',staff:'人事行政受限'};
   const zoneFor=id=>({M03:'finance',X01:'staff',L03:'ads',A02:'ads',A03:'ads'})[id]||'common';
   // 前五项沿用旧索引代码。类型供业务归组，角度只记录明确给出的信息，序号没有方向含义。
   const views=['正面平铺图','背面平铺图','设计细节图','模特上身正面','模特上身背面','正反面平铺合图','模特上身侧面','模特上身多视角','平铺图'];
@@ -91,7 +94,8 @@ function makeCatalog(db, kit) {
     catalog[s.id]={id:s.id,title:s.name,base:s.id,dept:s.group||'店铺对照',check:s.check,key:s.key,keys,
       grain:s.grain||'同平台和店铺的一条商品与平台 SKU 对照',
       req:s.required,fields:[...new Set([...s.required,...s.optional])],either:s.oneOf||[],
-      defaults:db.fixed[s.id]||[],zone:zoneFor(s.id),alias:db.aliases[s.id]||{}};
+      defaults:db.fixed[s.id]||[],zone:s.zone||zoneFor(s.id),alias:db.aliases[s.id]||{},
+      ...(s.localOnly?{localOnly:true,anchors:s.anchors}:{})};
   }
   // 本地款图清单与业务取数标准分开，原图、文件名与链接不进入普通字段。
   catalog.D05={id:'D05',base:'D05',title:'款式图片',dept:'设计开发',key:'款号',keys:['款号'],req:['款号'],
@@ -114,6 +118,9 @@ function makeCatalog(db, kit) {
   }
   function namesFor(s,headers){
     const names={...s.aliases};
+    if(s.id==='R01'&&headers.includes('商品支付件数')&&headers.includes('商品退货件数')){
+      names.净销售件数=[...names.净销售件数,'商品销售件数'];
+    }
     if(s.id==='B02'){
       const pairs=[...db.profiles.slice(0,3).map(p=>p.sku),['i_id','sku_id'],['goods_no','spec_no']];
       if(headers.some(h=>names.SKU编码.includes(h)))names.款号=[...names.款号,'款式编码','款式编号','款式号'];
@@ -130,11 +137,32 @@ function makeCatalog(db, kit) {
     const c=part.data[h]?.c||[];
     return c.map(cell=>typeof cell==='string'?safeLabel(cell):'');
   }
+  // 先查原始表头，再丢弃受限列。已识别的财务及人事汇总不能改选成普通资料。
+  function exportBoundaries(part,h,labels,s){
+    const headings=new Set(labels.filter(Boolean).map(fold)),errors=[];
+    const hit=(t,k)=>catalog[t].aliases[k].some(x=>headings.has(x));
+    for(const t of ['X02','X03','F01','F02','G01','M06']){
+      const doc=catalog[t];
+      if(doc.zone!==s.zone&&doc.anchors.some(keys=>keys.every(k=>hit(t,k)))){
+        errors.push('出现'+zoneNames[doc.zone]+'表头，请单独导出对应报表，不能跨区改选');
+        break;
+      }
+    }
+    const personalDetail=/^(?:(?:候选人|应聘人|求职者|学员|员工|会员|顾客|客户|买家|收货人|收件人|用户|面试者|参训人|导购|店员|个人)(?:id|编号|编码|名称|姓名|手机号?|电话|账号|卡号|昵称|地址|工号|代码)?|姓名|姓名拼音|手机号?|联系方式|身份证(?:号码?)?|工号|收货地址|邮箱|订单号|订单编号|工资|薪资|身份证件号|简历id|(?:customer|user|member|employee|candidate)(?:name|id|number|email|mobile|phone)?|e-?mail|phone|mobile|shipping(?:name|street|address\d*|phone)|billing(?:name|street|address\d*|phone))$/;
+    if(['X02','X03','I02','O02','R01','R02','R03','R04','E01'].includes(s.id)&&
+       part.data[h].c.some(x=>typeof x==='string'&&personalDetail.test(fold(x).replace(/[_·\-（）()]/g,'')))){
+      errors.push('请在原系统按岗位、门店或商品汇总后重新导出，不能使用个人或订单明细');
+    }
+    if(s.id==='W01'&&!hit('W01','调拨数量')&&hit('W02','申请调拨总数'))errors.push('单头总数不能分摊到色码，请取调拨明细数量');
+    if(s.id==='R01'&&headings.has('商品销售件数')&&!hit('R01','销售件数'))errors.push('商品销售件数可能已扣退货，请核实口径并按净售或正销明细导出');
+    return errors;
+  }
   function examplesFor(part,plan,labels,row){
     const s=catalog[plan.table],mapped=new Set(Object.values(plan.map));
+    const blocked=s&&(s.zone!=='common'||exportBoundaries(part,plan.header,labels,s).length);
     return labels.map((name,i)=>{
       if(!name||!mapped.has(i)||!s)return '';
-      if(s.zone!=='common')return '受限列';
+      if(blocked)return '受限列';
       const j=Object.keys(plan.map).find(k=>plan.map[k]===i);
       const line=row||part.data.slice(plan.header+1,plan.header+4).find(r=>r.c[i]!=null&&r.c[i]!=='');
       const v=line?.c[i];
@@ -177,10 +205,28 @@ function makeCatalog(db, kit) {
     if(s.basis){
       const signature={'sycm-M02':'支付件数','compass-M02':'成交件数','compass-L01':'成交金额','qianchuan-L03':'消耗'}[s.id];
       if(!raw.some(k=>k.includes(signature))||s.id==='qianchuan-L03'&&!raw.some(k=>['计划id','广告计划id','广告id','素材id','账号代号'].includes(k)))score=-1;
+      else if(s.base==='M02'&&raw.some(k=>catalog.E01.aliases.平台.includes(k)))score=-1;
       else if(!raw.includes('统计口径'))score+=8;
     }
     if(!s.source&&s.base==='M02'&&raw.includes('统计口径'))score+=14;
     if(core<2 && hits<3)score=-1;
+    // 扩展表要求同表出现成组特征，避免把只有日期、款号的旧表误选成新资料。
+    if(s.localOnly){
+      const has=k=>own(map,k)||ambiguous.includes(k);
+      if(s.id==='O01'&&has('海外地点')&&has('渠道可售')&&s.either.some(has)&&!has('当前现货')){
+        score=41; // 缺当前值时请补列，不能拿待更新值代替。
+      }else if(s.id==='R02'&&raw.includes('商品销售件数')&&has('SKU编码')&&has('门店代号')&&!raw.some(v=>catalog.R01.aliases.销售件数.includes(v))){
+        // 可能是已扣退货的件数。只推荐表种，不代替用户选择净售列。
+        score=Math.max(score,47);
+      }else if(!s.anchors.some(set=>set.every(has)))score=-1;
+      else if(score>=0){
+        if(s.id==='R02'&&raw.some(v=>catalog.R01.aliases.销售件数.includes(v)))score=-1;
+        else if(s.id==='W02'&&raw.some(v=>catalog.W01.aliases.SKU编码.includes(v)))score=-1;
+        else if(s.id==='E01'&&has('平台')&&has('商品代号')&&has('商品访客数'))score+=40;
+        else if(s.id==='E01'&&raw.some(k=>/支付件数|成交件数/.test(k)))score-=12;
+        else if(need.length===core)score+=16;
+      }
+    }
     if(s.id==='D05'&&core===1&&(headers.length===1||headers.some(v=>tags.label(v)||viewFor(v)||/主图|款图|款式图|图片|照片/.test(v))||
       raw.every(k=>s.aliases.款号.includes(k)||['款名','款式名称','商品名称','品类','产品名称','款式名','款式品类','商品名','季节','波段'].includes(k)))){
       const skuFields=namesFor(catalog.B02,raw).SKU编码;
@@ -207,7 +253,8 @@ function makeCatalog(db, kit) {
     if(pictureTable(table)&&!part.locked)headersOf(part,header).forEach((label,j)=>{
       const view=viewFor(label);if(view)photos[j]=view;
     });
-    return {use:true,table,header,map,fixed:{},amb,photos};
+    const origin=part.layout?.type==='sizes'?'订货横表按原尺码列展开':part.layout?.type==='ledger'?'合并借贷双层表头':'';
+    return {use:true,table,header,map,fixed:{},amb,photos,...(origin?{origin}:{})};
   }
   function defaults(parts){return Object.fromEntries(parts.map(p=>[p.id,auto(p)]))}
   function codeOk(t){return typeof t==='string' && idPattern.test(t)&&!unsafeValue(t,true)}
@@ -220,6 +267,13 @@ function makeCatalog(db, kit) {
     const n=fold(name);
     if(!n)return '此列未命名或涉及个人资料';
     if(price.test(n)&&(s.zone!=='finance'||!['成本','净收入','渠道费'].includes(k)))return '经营敏感列应在财务受限表处理';
+    if(aggregateHeads.has(n)&&!s.aliases[k]?.includes(n))return '汇总或生产单据列不能改作其他字段';
+    if(k==='当前现货'&&/new|新值|新\)|可售|available|incoming|committed/.test(n))return '只取现货当前值，不能用改库存的新值或可售量';
+    if(k==='渠道可售'&&/unavailable|不可售/.test(n))return '可售与不可售必须分开';
+    if(k==='可售量'&&/实际可用数|可用库存|available_num|totalavailablestock/.test(n))return '实际可用与可售量分开';
+    if(k==='调拨数量'&&catalog.W02.aliases.申请调拨总数.includes(n))return '整单调拨总量不能作为色码数量';
+    if(k==='销售件数'&&/商品销售件数|净销|净售|退货/.test(n))return '不能把已扣退货的数量作为正售件数';
+    if(k==='净销售件数'&&/退货|销售数量|正售|正销|支付件数/.test(n)&&!s.aliases[k]?.includes(n))return '请核实净售口径';
     if(k==='件数'&&/笔数|订单数|人数|人次|单量|次数|金额|访客/.test(n))return '请用商品件数，不能用订单或人数';
     if((k==='观看人数'&&/人次|次数/.test(n))||(k==='观看人次'&&/人数/.test(n)))return '观看人数与人次要分开';
     if(db.fields[k]?.type==='十进制金额'&&/万|千元|角|分(?:\)|$)|美金|美元|%|率$|件数|订单数|笔数/.test(n))return '请使用正确的金额单位';
@@ -234,9 +288,12 @@ function makeCatalog(db, kit) {
     if(!Number.isInteger(p.header)||p.header<0||p.header>=Math.min(12,part.data.length-1))return ['请选择表头行并保留至少一条记录'];
     const s=own(catalog,p.table)?catalog[p.table]:null;
     if(!s)return ['请选择资料类型'];
-    if(part.locked&&(part.locked!==s.id||p.header!==0))return ['上游批次禁止改换口径'];
+    if(part.locked&&(part.locked!==s.id||p.header!==0))return [part.layout?'横表展开后不能改换资料类型':'上游批次禁止改换口径'];
     if(!plain(p.map)||!plain(p.fixed))return ['映射规则无效'];
-    const errors=[], labels=headersOf(part,p.header);
+    const labels=headersOf(part,p.header),errors=exportBoundaries(part,p.header,labels,s);
+    if(s.id==='R02'&&labels.some(x=>fold(x)==='商品销售件数')&&!own(p.map,'净销售件数'))errors.push('请核实商品销售件数已扣退货后选作净销售件数');
+    if(s.id==='W02'&&labels.some(x=>catalog.W01.aliases.SKU编码.includes(fold(x))))errors.push('调拨主表含色码列，请选明确的调拨明细或单独导出单头');
+    if(s.id==='R02'&&labels.some(x=>catalog.R01.aliases.销售件数.includes(fold(x))))errors.push('销退分列时请选择门店商品销退，不能重复扣退货');
     if(p.confirm)errors.push('请确认建议的列对应和规格拆分');
     const all=[...Object.keys(p.map),...Object.keys(p.fixed)];
     if(new Set(all).size!==all.length)errors.push('同一字段只能选择原列或整表固定值之一');
@@ -263,7 +320,7 @@ function makeCatalog(db, kit) {
     }
     if(part.locked){
       const initial=auto(part);
-      if(!Object.keys(initial.map).every(k=>p.map[k]===initial.map[k])||Object.keys(initial.map).length!==Object.keys(p.map).length||Object.keys(p.fixed).length)errors.push('上游原始列映射不可覆盖');
+      if(!Object.keys(initial.map).every(k=>p.map[k]===initial.map[k])||Object.keys(initial.map).length!==Object.keys(p.map).length||!part.layout&&Object.keys(p.fixed).length)errors.push(part.layout?'订货横表的原列映射不可覆盖':'上游原始列映射不可覆盖');
     }
     for(const k of s.req){
       if(s.basis&&k==='统计口径')continue;

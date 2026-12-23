@@ -33,7 +33,7 @@ export async function createOffice({preset,driver,root=home(),launch=openLocal,t
   if(preset)preset=validatePreset(preset);
   const useLocal=!driver;
   driver=driver??await localDriver();
-  const session=code(),ticket=code()+code();
+  const session=code();
   let plan,simulation,output,connection,active,state='idle',hint='',authUrl='',progress,old=await previous(root);
   let timer,closed=false;
   const files=await Promise.all(['office.html','office.css','office-ui.js'].map(n=>readFile(new URL(n,import.meta.url))));
@@ -49,10 +49,7 @@ export async function createOffice({preset,driver,root=home(),launch=openLocal,t
     closed=true;clearTimeout(timer);
     if(!stopping.has(state))state=reason;
     active?.abort();plan=null;authUrl='';connection=null;
-    server.close();server.closeIdleConnections();
-    // 浏览器可能已建立预连接但尚未发送第一个请求。等结束回执送出后清掉这些连接。
-    const drain=setTimeout(()=>server.closeAllConnections(),200);
-    drain.unref();
+    page.close();
   }
   function resetTimeout(){
     clearTimeout(timer);timer=setTimeout(()=>close('expired'),ttl);
@@ -124,7 +121,20 @@ export async function createOffice({preset,driver,root=home(),launch=openLocal,t
     }else throw new IntakeError('操作不在本次授权范围或已过期。');
     return info();
   }
-  let origin;
+  const page=await serveLocalPage(assets,action);
+  const {address}=page;
+  resetTimeout();
+  if(autoLaunch){
+    try{await launch(address)}
+    catch{close();throw new IntakeError('无法启动浏览器。请在这台电脑的终端运行 node 办公取数.mjs --open。')}
+  }
+  return {status,close,address};
+}
+
+// 两种页面共用本机访问限制，各自只注册本页允许的操作，凭据每次启动重新生成。
+export async function serveLocalPage(assets,action){
+  const ticket=code()+code();
+  let origin,closed=false;
   const server=createServer({maxHeaderSize:4096,headersTimeout:10000,requestTimeout:15000},async(req,res)=>{
     function reply(code,type,body){
       res.writeHead(code,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
@@ -158,10 +168,13 @@ export async function createOffice({preset,driver,root=home(),launch=openLocal,t
   origin='http://127.0.0.1:'+server.address().port;
   // 片段只交给本机浏览器，HTTP 请求、MCP 消息和日志均不含准入链接。
   const address=origin+'/#'+ticket;
-  resetTimeout();
-  if(autoLaunch){
-    try{await launch(address)}
-    catch{close();throw new IntakeError('无法启动浏览器。请在这台电脑的终端运行 node 办公取数.mjs --open。')}
+  function close(){
+    if(closed)return;
+    closed=true;
+    server.close();server.closeIdleConnections();
+    // 浏览器可能已建立预连接但尚未发送第一个请求。结束回执送出后清掉这些连接。
+    const drain=setTimeout(()=>server.closeAllConnections(),200);
+    drain.unref();
   }
-  return {status,close,address};
+  return {address,close};
 }

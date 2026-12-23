@@ -49,10 +49,11 @@ function makeIntake(db,kit,cat,deps,streams,xlsxReader){
     if(cell.l)return {bad:'含链接，请改用内部代号'};
     if(cell.t==='e'||cell.t==='b')return {bad:'表格含错误值或布尔值'};
     if(cell.t==='n'&&cell.z&&XLSX.SSF.is_date(cell.z))return {date:timeText(cell,mode1904)};
-    if(cell.t==='n'&&cell.z&&/[%％]/.test(cell.z))return {bad:'百分号格式，请核对实际单位'};
+    if(cell.t==='n'&&cell.z&&/[%％]/.test(cell.z))return {bad:'百分号格式，请核对实际单位',percent:cell.v};
     if(cell.t==='z'||cell.v==null)return '';
     return cell.v;
   }
+  const layout=(typeof makeExportLayout==='function'?makeExportLayout:require('./department-exports.js').makeExportLayout)(cat);
   const readXlsx=xlsxReader(cat,deps,streams,cellValue);
   function excel(bytes,ext){
     assert(bytes[0]===208&&bytes[1]===207&&bytes[2]===17&&bytes[3]===224,'请用 WPS 另存为标准 XLSX，勿直接改后缀。');
@@ -79,7 +80,7 @@ function makeIntake(db,kit,cat,deps,streams,xlsxReader){
       }
       if(data.length<2){skipped.push('第 '+(idx+1)+' 张没有明细');return}
       parts.push({data,encoding:'Excel',format:ext.toUpperCase(),sheet:idx+1,offset:range.s.c,
-        sheetLabel:safeLabel(name)||'工作表 '+(idx+1),merges:ws['!merges']?.length||0});
+        sheetLabel:safeLabel(name)||'工作表 '+(idx+1),merges:ws['!merges']?.length||0,lastMergeRow:(ws['!merges']||[]).reduce((n,x)=>Math.max(n,x.e.r+1),0)});
     });
     assert(parts.length,'没有可读取的可见明细表，请检查筛选范围或表头。');
     return {parts,skipped};
@@ -110,6 +111,7 @@ function makeIntake(db,kit,cat,deps,streams,xlsxReader){
       const t=own(catalog,run.report)?run.report:'';
       const channel=db.connectors.some(c=>c.id===run.source&&c.kind==='渠道');
       let s=catalog[channel&&own(catalog,run.source+'-'+t)?run.source+'-'+t:t];
+      assert(!s?.localOnly,'此类资料请用本机原表，不能冒用在线取数结果。');
       assert(s&&db.connectors.some(c=>c.id===run.source)&&(!channel||s.source===run.source),'未知的上游报告或来源。');
       if(own(run,'extraFields')){
         const extras=run.extraFields;
@@ -210,6 +212,7 @@ function makeIntake(db,kit,cat,deps,streams,xlsxReader){
         assert(parts.length,'没有可用记录。');
         for(const part of parts){
           assert(part.data.length>=2&&part.data.length-1<=limits.rows,'每张表需要表头和 1 至 120000 条明细。');
+          layout(part,limits);
           lines+=part.data.length-1;
           totalCells+=part.data.reduce((n,row)=>n+row.c.length,0);
           assert(lines<=limits.perBatch&&totalCells<=limits.cells&&all.length<limits.parts,'整批最多 18 万行、300 万个单元格、32 张可见表。');

@@ -4,13 +4,14 @@ function makeLinker(cat){
   const {assert,own,catalog,unsafeValue}=cat;
   const key=(...x)=>JSON.stringify(x);
   const sourceOf=t=>t==='compass-M02'?'电商罗盘':t==='sycm-M02'?'生意参谋':'';
-  const channel=r=>sourceOf(r.table)?key(sourceOf(r.table),r.values.店铺,r.values.商品代号):'';
+  const platform=r=>r.table==='E01'?r.values.平台:sourceOf(r.table);
+  const channel=r=>platform(r)?key(platform(r),r.values.店铺,r.values.商品代号):'';
   const skuOf=r=>r.table==='P01'?r.values.商家编码:r.values.SKU编码;
   const main=t=>t==='D05'||t==='B02';
   const needs=r=>{
     if(r.zone!=='common'||r.status!=='ok'||main(r.table))return false;
     const v=r.values;
-    return !!(v.款号||v.开发号||skuOf(r)||sourceOf(r.table)||r.table==='M02');
+    return !!(v.款号||v.开发号||skuOf(r)||platform(r)||r.table==='M02');
   };
   const rowKey=r=>{
     const s=catalog[r.table],v=r.values;
@@ -19,9 +20,9 @@ function makeLinker(cat){
   };
   const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
   const productCode=r=>r.values.商品代号||r.values.商品ID;
-  const descriptor=r=>[r.values.款号,skuOf(r),r.values.开发号,productCode(r),r.values.店铺,r.values.业务日].map(n=>n||'');
+  const descriptor=r=>[r.values.款号,skuOf(r),r.values.开发号,productCode(r),r.values.店铺,r.values.业务日,...(r.table==='E01'?[r.values.平台]:[])].map(n=>n||'');
   function identity(r){
-    if(sourceOf(r.table))return ['商品',sourceOf(r.table),r.values.店铺,r.values.商品代号];
+    if(platform(r))return ['商品',platform(r),r.values.店铺,r.values.商品代号];
     if(!r.values.款号&&skuOf(r))return ['SKU',skuOf(r)];
     if(!r.values.款号&&r.values.开发号)return ['开发号',r.values.开发号];
     return null;
@@ -130,7 +131,7 @@ function makeLinker(cat){
     if(manual&&styles.has(manual.style))return {link:{款号:manual.style,依据:r.chosen?'人工确认':'库内已确认的同一记录',...(past&&!r.chosen?{对照:past.id}:{})}};
     const a=remembered||period?.kind==='确认'&&period;
     if(a&&styles.has(a.style))return {link:{款号:a.style,依据:'已确认的'+id[0]+'对照',对照:a.id}};
-    if(sourceOf(r.table))return {reason:'缺少有效的同店编号对照或款号，保留原平台粒度'};
+    if(platform(r))return {reason:'缺少有效的同店编号对照或款号，保留原平台粒度'};
     if(v.款号)return {reason:'本批和库内都找不到这个款号'};
     if(sku)return {reason:'没有对应的 SKU 或确认过的别名'};
     if(v.开发号)return {reason:'只有开发号，尚未确定正式款号'};

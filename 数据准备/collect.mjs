@@ -28,6 +28,7 @@ export function validate(c){
   if(vendor?.kind==='渠道')return {...checked(()=>channels.validate(c)),id:c.report,channel:true,vendor};
   const s=[...db.sources,db.sideTable].find(r=>r.id===c.report);
   check(vendor&&s,'请选清单内的来源和资料。');
+  check(!s.localOnly,'这类表只从本机文件读取，请拖进工作台或使用自动整理。');
   const erp=vendor.kind==='ERP',shop=vendor.kind==='平台',restricted=['M03','L03'].includes(s.id);
   const allowed=['scope','source','report',...(erp?['ids','specMap']:shop?['ids','shop']:['fields','fixed',...(c.source==='file'?['file']:[])]),
     ...(restricted?['restricted']:[])];

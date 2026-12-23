@@ -63,18 +63,19 @@ function makeRules(db,cat,engine,sha){
     return {plans:updated,rules:r.rules,matched};
   }
   // 返回表头和通过白名单的预览，绝不把整块原始数据传给界面。
+  const knownHeaders=new Set(Object.values(catalog).flatMap(t=>Object.values(t.aliases).flat()));
   function describe(part,plan){
     const labels=headersOf(part,plan.header);
     const choices=part.data.slice(0,Math.min(12,part.data.length-1)).map((r,i)=>{
       const h=headersOf(part,i);
-      const match=h.filter(v=>v&&Object.values(catalog).some(t=>Object.values(t.aliases).some(names=>names.includes(cat.fold(v)))));
+      const match=h.filter(v=>v&&knownHeaders.has(cat.fold(v)));
       return {i,n:r.n,hint:match.slice(0,3).join(' · ')};
     });
     const examples=cat.examplesFor(part,plan,labels);
     return {tagColumns:cat.tags.columns(catalog[plan.table],plan,labels),id:part.id,label:part.label,sheetLabel:part.sheetLabel,sheet:part.sheet,encoding:part.encoding,format:part.format,
-      pictures:part.pics?.length||0,anchors:[...new Set((part.pics||[]).map(x=>x.col).filter(v=>v>=0&&v!==null))],pair:cat.reasonPair(labels),rows:part.data.length-plan.header-1,offset:part.offset||0,labels,choices,examples,skipped:part.skipped,merges:part.merges||0,
+      pictures:part.pics?.length||0,anchors:[...new Set((part.pics||[]).map(x=>x.col).filter(v=>v>=0&&v!==null))],pair:cat.reasonPair(labels),rows:part.data.length-plan.header-1,offset:part.offset||0,labels,choices,examples,skipped:part.skipped,merges:part.lastMergeRow<=part.data[plan.header]?.n?0:part.merges||0,
       derived:part.derived?.h===plan.header?part.derived:null,
-      locked:part.locked||'',scope:part.upstream?.scope||'',errors:verify(part,plan),sha:part.hash.slice(0,10)};
+      layout:part.layout,locked:part.locked||'',scope:part.upstream?.scope||'',errors:verify(part,plan),sha:part.hash.slice(0,10)};
   }
   // 进度按单个交付区保存，只记录人工输入。源内容和选列都要精确匹配。
   const jobFormat='galaxy-review/1';

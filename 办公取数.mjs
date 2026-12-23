@@ -7,7 +7,7 @@ import {localDriver} from './数据准备/office-cli.mjs';
 import {demoBatch} from './数据准备/office-batch.mjs';
 import {only,reports,limits} from './数据准备/office-records.mjs';
 import {IntakeError} from './数据准备/transport.mjs';
-const serverInfo={name:'openfuzhuang-office',version:'0.12.0'};
+const serverInfo={name:'openfuzhuang-office',version:'0.13.0'};
 const legacy=['2025-11-25','2025-06-18','2025-03-26','2024-11-05'],modern='2026-07-28';
 const capabilities={tools:{listChanged:false}};
 const instructions='用户要求读取办公表时调用 office_read，在本机页面选表和授权。不要索取链接、口令、验证码或原文。用户操作后用 office_status 查进展。只报告实际完成的计数，演练要注明模拟。';

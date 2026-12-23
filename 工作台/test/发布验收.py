@@ -34,7 +34,7 @@ def audit_samples(temp):
     samples=temp/'逐表抽查'
     check('逐表生成公开样包','node',TEST/'逐表抽查.mjs',samples)
     bundles=sorted(samples.glob('*.zip'))
-    assert len(bundles)==35,'业务表数量变化，请检查新增类型及验收覆盖'
+    assert len(bundles)==63,'业务表数量变化，请检查新增类型及验收覆盖'
     check('独立复核',sys.executable,'-B',ROOT/'工作台/独立复核.py',*bundles,capture=True)
     n=links=0
     for path in bundles:
@@ -61,8 +61,11 @@ def audit_samples(temp):
 
 def browser_tests(temp,stress):
     check('办公取数确认页',sys.executable,'-B','-u',ROOT/'数据准备'/'办公取数验收.py')
-    if stress:check('办公取数 8 万行','node',ROOT/'数据准备'/'办公取数压力.mjs')
-    for name in ['快速上手验收','本机助手验收','整批导入验收','界面验收','看图核对','多视角验收','助手验收','跨批验收']:
+    check('三平台授权试读页（模拟）',sys.executable,'-B','-u',TEST/'授权试读'/'页面验收.py')
+    if stress:
+        check('办公取数 8 万行','node',ROOT/'数据准备'/'办公取数压力.mjs')
+        check('订货会尺码横表 2 万行','node',TEST/'订货横表压力.mjs')
+    for name in ['快速上手验收','本机助手验收','部门导出验收','整批导入验收','界面验收','看图核对','多视角验收','助手验收','跨批验收']:
         python(name)
     python('跨批验收','--practice',ROOT/'工作台/示例/跨批练习')
     if not stress:
@@ -95,6 +98,7 @@ def main():
         if (ROOT/'工作台/本地案例').exists():
             parser.error('浏览器发布验收使用公开自绘示例。请在公开源码副本中构建后运行。')
     tests=sorted((ROOT/'数据准备').glob('*test.mjs'))+sorted(TEST.glob('*.test.mjs'))
+    tests.append(TEST/'授权试读'/'checks.test.mjs')
     result=check('Node 回归','node','--test','--test-reporter=tap','--test-concurrency=3',*tests,capture=True)
     assert re.search(r'(?m)^# pass [1-9]\d*$',result) and re.search(r'(?m)^# skipped 0$',result),'存在未运行的测试，请检查本机图片解码和浏览器依赖。'
     with TemporaryDirectory(prefix='ofz-public-qa-',ignore_cleanup_errors=True) as name:

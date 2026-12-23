@@ -32,14 +32,18 @@ if args.local_case:
 dest.mkdir(exist_ok=False)
 work=staging_dir('galaxy-release-')
 sel=['build.mjs','navigation.mjs','共用导航.css','core.js','feishu.mjs','run.mjs','test.mjs','入口模板.html','使用说明.md','服装企业取数清单.xlsx','标准.json','清单生成.py','飞书批次示例.json','示例/商品色码.csv','示例/飞书评审.csv','示例/批次.json']
-sel.extend(["choose.mjs","collect.mjs","commerce.mjs","connectors.test.mjs","office.mjs","ReadData.cmd","transport.mjs","xlsx_reader.py","连接器说明.md","示例/从本地读评审.json","示例/抖店商品日表.csv","示例/抖店商品日表.json","示例/淘系商品日表.csv","示例/淘系商品日表.json","部门清单/01_设计开发导出清单.xlsx","部门清单/02_生产采购导出清单.xlsx","部门清单/03_商品运营导出清单.xlsx","部门清单/04_客服售后导出清单.xlsx","部门清单/05_直播投放导出清单.xlsx","部门清单/06_仓储物流导出清单.xlsx","部门清单/07_财务导出清单.xlsx","部门清单/08_人事行政导出清单.xlsx"])
+sel.extend(["choose.mjs","collect.mjs","commerce.mjs","connectors.test.mjs","office.mjs","ReadData.cmd","transport.mjs","xlsx_reader.py","连接器说明.md","示例/从本地读评审.json","示例/抖店商品日表.csv","示例/抖店商品日表.json","示例/淘系商品日表.csv","示例/淘系商品日表.json"])
+standards=json.loads((base/'数据准备'/'标准.json').read_text(encoding='utf8'))
+sel.extend('部门清单/'+d['file'] for d in standards['departments']+standards['specialists'])
+practice=['示例/部门演练/'+x+'.xlsx' for x in ('01_业务部门演练','02_财务演练_虚构','03_人事演练_虚构')]
+sel.extend(['部门演练.py','部门使用说明.txt',*practice])
 office_runtime=['office-cli.mjs','office-records.mjs','office-batch.mjs','office-service.mjs','office-ui.js','office.css','office.html','办公取数.md']
 office_runtime.extend(['三表试读/01_飞书_商品色码.xlsx','三表试读/02_钉钉_设计评审.xlsx','三表试读/03_企微_退回验货.xlsx'])
 office_files=office_runtime+['office.test.mjs','办公取数压力.mjs','办公取数验收.py','生成试读表.mjs']
 sel.extend(office_files)
 sel.extend(["reports.js","reports.test.mjs","metrics.mjs","watch.mjs","经营报表.md","示例/sycm-M02.csv","示例/sycm-M02.json","示例/compass-M02.csv","示例/compass-M02.json","示例/compass-L01.csv","示例/compass-L01.json","示例/qianchuan-L03.csv","示例/qianchuan-L03.json"])
 
-studio=['app.js','build.mjs','catalog.js','clean.js','intake.js','node.mjs','output.js','rules.js','theme.css','worker.js','批量.mjs','方案.md','使用说明.md','独立复核.py','第三方说明.md','验收记录.md','页面.html','本机打包.py',
+studio=['app.js','build.mjs','catalog.js','department-exports.js','clean.js','intake.js','node.mjs','output.js','rules.js','theme.css','worker.js','批量.mjs','方案.md','使用说明.md','独立复核.py','第三方说明.md','验收记录.md','页面.html','本机打包.py',
         '示例/退回验货.csv','示例/三表练习.xlsx','示例/生成三表练习.py','研究/开源选型与源码研究.md','研究/源码证据.json','研究/试用与开源研究.pdf',
         'test/basics.test.mjs','test/intake.test.mjs','test/linkage.test.mjs','test/domain.test.mjs','test/review.test.mjs','test/progress.test.mjs','test/标准样例.mjs','test/浏览器验收.py','test/逐表抽查.mjs',
         'vendor/papaparse.js','vendor/xlsx.js','vendor/fflate.js','vendor/lock.json','vendor/xlsx.LICENSE','vendor/fflate.LICENSE','vendor/papaparse.LICENSE']
@@ -48,7 +52,10 @@ studio.extend(['款式图片.schema.json','streams.js','xlsx-images.js','xlsx-ou
         'test/photos.test.mjs','test/款图验收.py','test/大文件样本.py','示例/分开交图示例/商品色码.xlsx','示例/分开交图示例/原图.zip',
         'vendor/zip-native.js','vendor/zipjs.LICENSE','vendor/sax.js','vendor/sax.LICENSE','vendor/noble-hashes.js','vendor/noble-hashes.LICENSE'])
 pair=['01_商品评审与款图.xlsx','02_验货与商品日报.xlsx']
-studio.extend(['test/发布验收.py','test/办公配款复核.mjs'])
+studio.extend(['test/发布验收.py','test/办公配款复核.mjs','test/department-exports.test.mjs','test/部门导出验收.py','test/订货横表压力.mjs'])
+studio.extend('test/授权试读/'+name for name in (
+    'main.mjs','session.mjs','trial.mjs','index.html','trial.js','trial.css',
+    'fixtures.mjs','checks.test.mjs','页面验收.py','说明.md'))
 studio.extend(['inference.js','understand.js','linkage.js','registry.js','vault.js','vision.js','session.js','library-ui.js','matching-ui.js','studio.css',
         'test/跨批验收.py','test/learning.test.mjs','test/vault.test.mjs','先读我.txt','款式库上手指南.pdf','生成款式库指南.py','示例/生成跨批练习.py',
         '模型/README.md','模型/lock.json','模型/准备参照.py'])
@@ -77,7 +84,7 @@ for group,items in [('数据准备',sel),('工作台',studio)]:
         shutil.copyfile(base/group/k,out)
 tmpl=work/'数据准备'/'入口模板.html'
 tmpl.write_text(tmpl.read_text(encoding='utf8').replace('<a href="./galaxy_rfc_v3_6.html">按岗位分工</a>',''),encoding='utf-8',newline='\n')
-for name in ['quick-start.md','images/office.png','images/office-result.png','images/start.png','images/result.png','images/assistant.png','images/tags.png','images/columns.png','images/folder.png','images/download.svg']:
+for name in ['部门与软件适配.md','images/departments.png','images/order-matrix.png','quick-start.md','images/office.png','images/office-result.png','images/start.png','images/result.png','images/assistant.png','images/tags.png','images/columns.png','images/folder.png','images/download.svg']:
     path=work/'docs'/name
     path.parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(base/'docs'/name,path)
@@ -92,10 +99,18 @@ for name in assistant_files:
 launcher=(work/'打开办公取数.cmd').read_bytes()
 assert launcher.count(b'\r\n')==launcher.count(b'\n')>0,'Windows 中文启动器必须保留 CRLF'
 for task in ['数据准备/build.mjs','工作台/build.mjs']:
-    flags=['--standalone'] if args.github and task=='工作台/build.mjs' else []
+    flags=['--standalone','--department-kit'] if args.github and task=='工作台/build.mjs' else []
     subprocess.run(['node',task,*flags],cwd=work,check=True)
 if args.github:
     # 单文件是独立的下载入口。源码包仍含原有两个离线网页，避免额外复制模型。
+    group=work/'OpenFuZhuang-Departments.zip'
+    docs={'LICENSE':work/'LICENSE','00_先看这里.txt':work/'数据准备'/'部门使用说明.txt'}
+    docs.update({k:work/'数据准备'/k for k in sel if k.startswith('部门清单/') or k=='服装企业取数清单.xlsx'})
+    docs.update({'虚构演练/'+Path(k).name:work/'数据准备'/k for k in practice})
+    with zipfile.ZipFile(group) as z:
+        assert z.testzip() is None and sorted(z.namelist())==sorted(docs)
+        assert all(z.read(name)==src.read_bytes() for name,src in docs.items())
+    shutil.move(str(group),str(dest/f'OpenFuZhuang-v{version}-Departments.zip'))
     single=work/'OpenFuZhuang.html'
     assert single.stat().st_size>100_000_000
     shutil.move(str(single),str(dest/single.name))
@@ -126,7 +141,7 @@ def package(folder,kind):
             if p.suffix not in {'.xlsx','.pdf','.zip','.png'} and 'vendor' not in p.parts and '模型' not in p.parts and '第三方许可' not in p.parts:
                 text=b.decode('utf-8-sig')
                 assert not any(f in text for f in ['\uFFFD', 'C:'+chr(92)+'Users'+chr(92), 'D:'+chr(92)+'Orca'+chr(92),'file:'+'///']),p
-            info=zipfile.ZipInfo(p.relative_to(folder).as_posix(),(2026,12,22,0,0,0))
+            info=zipfile.ZipInfo(p.relative_to(folder).as_posix(),(2026,12,23,0,0,0))
             z.writestr(info,b,compress_type=zipfile.ZIP_DEFLATED,compresslevel=9)
     with zipfile.ZipFile(zname) as z:
         if z.read('LICENSE')!=project_license:
@@ -151,7 +166,7 @@ for name in office_runtime+['标准.json','core.js','reports.js','feishu.mjs','c
     (agent/'数据准备'/name).parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(work/'数据准备'/name,agent/'数据准备'/name)
 allowed={'agent.mjs','agent-columns.mjs','agent-inference.mjs','agent-review.mjs','agent-pixels.mjs','助手预览.py','助手操作说明.md','批量.mjs',
-         'node.mjs','local-file.mjs','xlsx-output.js','xlsx-images.js','album.js','catalog.js','clean.js','comparison.js','image-check.js',
+         'node.mjs','local-file.mjs','xlsx-output.js','xlsx-images.js','album.js','catalog.js','department-exports.js','clean.js','comparison.js','image-check.js',
          'inference.js','intake.js','linkage.js','assistant.js','output.js','registry.js','rules.js','streams.js','understand.js','vault.js',
          '款式图片.schema.json','示例/三表练习.xlsx','batch-tools.js'}
 for name in studio:
@@ -241,7 +256,7 @@ for item in ['原图.zip','款号清单.csv']:
     shutil.copyfile(case/'多视角'/item,slim/'多视角'/item)
 for k in sel:
     if k in office_files:continue
-    if k in ['build.mjs','navigation.mjs','共用导航.css','清单生成.py','入口模板.html','test.mjs','connectors.test.mjs','reports.test.mjs']:continue
+    if k in ['build.mjs','navigation.mjs','共用导航.css','清单生成.py','部门演练.py','入口模板.html','test.mjs','connectors.test.mjs','reports.test.mjs']:continue
     out=slim/'数据准备'/k
     out.parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(work/'数据准备'/k,out)
@@ -254,5 +269,5 @@ for name in ['品牌交图说明.pdf','品牌款图模板.xlsx','分图模板.xl
 include_optional(handoff)
 package(handoff,'品牌交图')
 attachments=sorted(p for p in dest.iterdir() if p.suffix in ('.zip','.html'))
-assert len(attachments)==(6 if args.github else 5)
+assert len(attachments)==(7 if args.github else 5)
 (dest/('SHA256SUMS.txt' if args.github else 'SHA256.txt')).write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in attachments),encoding='utf-8',newline='\n')

@@ -46,11 +46,19 @@ function makeStreams(cat,{zip,GalaxyHash,GalaxySax,Papa,notify=()=>{}}){
           if(cr)piece='\r'+piece;
           cr=!last&&piece.endsWith('\r');
           if(cr)piece=piece.slice(0,-1);
-          const text=tail+piece.replace(/\r\n?/g,'\n');
+          let text=tail+piece.replace(/\r\n?/g,'\n');
           if(!parser){
-            const lead=text.split('\n',12);
-            tab=kind==='tsv'||(lead.some(t=>t.split('\t').length>=3)&&!lead[0].includes(','));
-            parser=new Papa.Parser({delimiter:tab?'\t':',',newline:'\n',fastMode:false});
+            // Excel 的 sep 指令必须独占首行。引号内的分号和逗号不参与判定。
+            const directive=kind==='tsv'?null:/^sep=([;,\t])\n/i.exec(text);
+            if(directive){text=text.slice(directive[0].length);line++}
+            const lead=text.split('\n',12).filter(Boolean).map(t=>t.replace(/"(?:[^"]|"")*"/g,''));
+            const hasPair=sep=>{
+              const widths=lead.map(t=>t.split(sep).length);
+              return widths.some((w,i)=>w>=3&&widths[i+1]===w);
+            };
+            tab=kind==='tsv'||(directive?directive[1]==='\t':lead.some(t=>t.split('\t').length>=3)&&!lead[0]?.includes(','));
+            const delimiter=tab?'\t':directive?.[1]||(!hasPair(',')&&hasPair(';')?';':',');
+            parser=new Papa.Parser({delimiter,newline:'\n',fastMode:false});
           }
           const r=parser.parse(text,0,!last);
           assert(!r.errors.length,'第 '+line+' 行起有引号或分隔符异常，请检查原表。');

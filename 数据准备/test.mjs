@@ -30,9 +30,9 @@ function mock(...requests){
 }
 const page=(items,has_more=false,page_token='')=>({code:0,data:{items,has_more,page_token}});
 
-test('25 类资料分为 26 项，字段和参考资料可回查',()=>{
-  assert.equal(new Set(db.sources.map(s=>s.id)).size,26);
-  assert.equal(new Set(db.sources.map(s=>s.id.split('.')[0])).size,25);
+test('53 类资料分为 54 项，字段和参考资料可回查',()=>{
+  assert.equal(new Set(db.sources.map(s=>s.id)).size,54);
+  assert.equal(new Set(db.sources.map(s=>s.id.split('.')[0])).size,53);
   for(const s of db.sources){
     for(const k of [...s.required,...s.optional])assert.ok(db.fields[k]?.type,s.id+': '+k);
     for(const r of s.refs) assert.match(db.references[r][1],/^https:\/\//);

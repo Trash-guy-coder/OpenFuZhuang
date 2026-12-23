@@ -37,7 +37,7 @@ if(!localCase)for(const name of ['商品色码','飞书评审','退回验货']){
   demo.push({name:name+'.csv',text:await get(path)});
 }
 // 在三表练习中保留三份 CSV 的来源编号。首行引用与下载工作簿相同的五张款图。
-const {unzipSync}=createRequire(import.meta.url)('./vendor/fflate.js');
+const {unzipSync,zipSync}=createRequire(import.meta.url)('./vendor/fflate.js');
 const drawings=unzipSync(await readFile(url('示例/分开交图示例/原图.zip')));
 const raw=unzipSync(await readFile(url(caseDir+'/多视角/原图.zip')));
 const practice=localCase?raw:drawings,code=localCase?'JK001':'00127';
@@ -52,7 +52,7 @@ demo[0].text=csv.map((line,i)=>line+','+drawn.map(n=>i===0?n.slice(6,-4):i===1?n
 for(const name of drawn)demo.push({name,png:Buffer.from(practice[name]).toString('base64')});
 const lines=[];
 for(const n of ['vendor/papaparse.js','vendor/xlsx.js','vendor/fflate.js','vendor/zip-native.js','vendor/sax.js','vendor/noble-hashes.js',
-  '../数据准备/core.js','tagging.js','catalog.js','streams.js','xlsx-images.js','intake.js','image-check.js','clean.js','album.js','comparison.js','tag-stream.js','rules.js','xlsx-output.js','output.js'])lines.push(await get(n));
+  '../数据准备/core.js','tagging.js','catalog.js','department-exports.js','streams.js','xlsx-images.js','intake.js','image-check.js','clean.js','album.js','comparison.js','tag-stream.js','rules.js','xlsx-output.js','output.js'])lines.push(await get(n));
 lines.push(await get('模型/ort.wasm.min.js'),await get('inference.js'),await get('understand.js'),await get('linkage.js'),
   await get('browser-model.js'),await get('feature-vision.js'),await get('feature-stream.js'),
   'const GALAXY_FEATURES='+await get('模型/款式特征.json')+';',
@@ -100,14 +100,25 @@ const html=(await get('页面.html')).replace('/*THEME*/',()=>styles).replace('<
   .replace('<!--WEIGHTS-->',()=>weights.join('\n'))+'\n';
 await writeFile(url('../工作台.html'),html);
 console.log('工作台.html',Buffer.byteLength(html),'bytes',localCase?'本机品牌案例':'公开自绘案例');
-// 单文件入口内置八份部门表及总表，不依赖旁边的 index.html，也不读取网络文件。
+// 单文件入口内置部门表、岗位分表及总表，不依赖旁边的 index.html，也不读取网络文件。
 if(process.argv.includes('--standalone')){
-  const sheets=['设计开发','生产采购','商品运营','客服售后','直播投放','仓储物流','财务','人事行政'];
-  const forms=await Promise.all([...sheets,'全部部门'].map(async (dept,i)=>{
-    const name=i===8?'服装企业取数清单.xlsx':'0'+(i+1)+'_'+dept+'导出清单.xlsx';
-    const bytes=await readFile(url('../数据准备/'+(i===8?'':'部门清单/')+name));
-    return {dept,name,data:bytes.toString('base64')};
+  const std=JSON.parse(db);
+  const specs=[...std.departments,...std.specialists,{name:'全部部门',file:'服装企业取数清单.xlsx',total:true}];
+  const forms=await Promise.all(specs.map(async ({name:dept,label,file:name,parent,total})=>{
+    const bytes=await readFile(url('../数据准备/'+(total?'':'部门清单/')+name));
+    return {dept,label,parent,total,name,data:bytes.toString('base64')};
   }));
+  // 单文件版与发布附件使用完全相同的部门包。只收清单和虚构演练，不遍历目录。
+  const entries={'LICENSE':await readFile(url('../LICENSE')),
+    '00_先看这里.txt':await readFile(url('../数据准备/部门使用说明.txt'))};
+  for(const form of forms)entries[(form.total?'':'部门清单/')+form.name]=Buffer.from(form.data,'base64');
+  for(const name of ['01_业务部门演练','02_财务演练_虚构','03_人事演练_虚构']){
+    entries['虚构演练/'+name+'.xlsx']=await readFile(url('../数据准备/示例/部门演练/'+name+'.xlsx'));
+  }
+  const kit=Buffer.from(zipSync(entries,{level:0,mtime:new Date(2026,11,23)}));
+  const all=forms.find(f=>f.total);
+  Object.assign(all,{name:'OpenFuZhuang-部门清单与演练.zip',label:'全部清单与演练（ZIP）',data:kit.toString('base64')});
+  if(process.argv.includes('--department-kit'))await writeFile(url('../OpenFuZhuang-Departments.zip'),kit,{flag:'wx'});
   const page=html.replace(masthead('studio'),()=>masthead('standalone'))
     .replace('<script>'+quick,()=>'<script>const GALAXY_FORMS='+JSON.stringify(forms)+';\n'+quick);
   if(page.includes('href="./index.html"')||!page.includes('const GALAXY_FORMS=')||!page.includes('data-do="departmentSheets"'))throw Error('单文件部门入口构建失败');

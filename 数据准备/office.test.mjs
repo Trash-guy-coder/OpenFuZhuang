@@ -52,6 +52,7 @@ test('选定三家同品牌，先看列名，再按白名单分页并保留前�
   assert.equal(ding[ding.indexOf('--field-ids')+1],'f1,f2,f3,f0,f4');
   assert.deepEqual(wx.slice(0,3),['smartsheet','records','list']);
   assert.deepEqual(JSON.parse(wx.at(-1)).field_titles,['仓代号','检验批','SKU编码','实退量','实检量','可复架量']);
+  assert.equal(Object.hasOwn(JSON.parse(wx.at(-1)),'key_type'),false);
 });
 test('演练直接交给原清洗器，三表核对和独立结果目录',async t=>{
   const root=await area(t);

@@ -15,9 +15,9 @@ const json=(v)=>file(JSON.stringify(v),'核对.json');
 const b02='款号,SKU编码,颜色,尺码\n';
 const d01='开发号,版次,评审时间,结果,原因\n';
 import {one} from './标准样例.mjs';
-test('逐一导入 26 个部门标准、款图清单、1 个店铺对照、7 个平台报表的全字段',async()=>{
+test('逐一导入 54 个部门标准、款图清单、1 个店铺对照、7 个平台报表的全字段',async()=>{
   const failures=[];
-  assert.equal(Object.keys(st.catalog).length,35);
+  assert.equal(Object.keys(st.catalog).length,63);
   for(const s of Object.values(st.catalog)){
     try{
       const p=await source(one(s.id));

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>授权试读 · OpenFuZhuang</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/office.css">
+  <link rel="stylesheet" href="/trial.css">
+  <script src="/trial.js" defer></script>
+</head>
+<body>
+<header><div class="wrap nav">
+  <span class="left">授权试读</span><b class="brand">OpenFuZhuang</b>
+  <button class="text exit" id="close">关闭试读</button>
+</div></header>
+<main class="wrap">
+  <div id="simulation" hidden>模拟测试 · 未连接企业账号</div>
+  <div id="top">
+    <div class="title"><h1 id="title" tabindex="-1">先试一张表</h1><button id="save" class="text" hidden>保存测试摘要 ↓</button></div>
+    <p id="intro">正在检测本机工具…</p>
+  </div>
+  <div id="sources" aria-label="选择平台"></div>
+  <div id="notice" role="status" aria-live="polite" hidden></div>
+  <section id="pick" hidden>
+    <div class="line">
+      <div class="number">01</div>
+      <div><h2 id="upload"></h2><p id="uploadHelp"></p></div>
+      <button id="download">下载试读表 ↓</button>
+    </div>
+    <div class="line">
+      <div class="number">02</div>
+      <div><h2 id="account"></h2><p id="loginHelp"></p>
+        <details id="setup"><summary id="setupTitle">首次使用说明</summary>
+          <div id="install" hidden><p>本机未找到对应工具。请由负责人核实来源，在本机终端安装。</p><code id="installCmd"></code></div>
+          <p id="details"></p>
+        </details>
+      </div>
+      <button id="login">本人授权 ↗</button>
+      <button id="detect" hidden>重新检测</button>
+    </div>
+    <div class="line formline">
+      <div class="number">03</div>
+      <div><h2>填入试读表位置</h2>
+        <div class="form" id="form">
+          <label><span id="addressLabel"></span><input id="address" maxlength="2048" autocomplete="off" spellcheck="false"></label>
+          <label id="sheetInput" hidden><span id="sheetLabel"></span><input id="sheet" maxlength="160" autocomplete="off" spellcheck="false"></label>
+        </div>
+        <p id="where"></p>
+      </div>
+    </div>
+    <div class="bar">
+      <label class="consentLine"><input type="checkbox" id="identity">已核对账号和企业，所选的是本次虚构试读表。</label>
+      <button class="primary" id="headers" disabled>只检查列名 →</button>
+    </div>
+  </section>
+  <section id="busy" hidden>
+    <div class="loader"></div><p class="status" id="progress" role="status"></p>
+    <a id="authLink" rel="noopener noreferrer" target="_blank" hidden>打开官方授权页 ↗</a>
+    <button id="cancel">停止并返回</button>
+  </section>
+  <section id="confirm" hidden>
+    <h2 id="previewTitle"></h2>
+    <p class="meta" id="previewAddress"></p>
+    <ol id="fields"></ol>
+    <div class="consent">
+      <label><input type="checkbox" id="agree">已核对范围，确认只读这六列虚构内容。不会写回原表。</label>
+    </div>
+    <div class="bar"><button id="back" class="text">← 返回修改</button><button class="primary" id="read" disabled>确认试读 101 行</button></div>
+  </section>
+  <section id="done" hidden>
+    <div class="totals" id="stats"></div>
+    <p id="outcome"></p>
+    <div id="combined" hidden></div>
+    <div class="bar"><button id="again" class="text">重新选表</button><button class="primary" id="next">继续测试 →</button></div>
+    <details id="checkAgain"><summary>管理员已收回试读表权限，复查一次</summary>
+      <p>只在已获得测试许可时操作。请先让管理员移除对该试读表的访问，再用同一身份复查。这里只检查列名，不取记录。能读取列名不代表能读取内容。</p>
+      <button id="probe">只复查原表列权限</button>
+    </details>
+  </section>
+  <footer><div><strong>仅用虚构表</strong><p>不读取聊天、附件或企业空间目录。请在独立测试空间操作，勿填真实业务表。</p></div>
+    <div><strong>本人授权</strong><p>15 分钟无操作自动关闭。关闭试读不会撤销平台授权。登录凭据由官方工具管理，请勿转发。</p></div>
+  </footer>
+</main>
+</body>
+</html>
