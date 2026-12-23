@@ -52,7 +52,7 @@ demo[0].text=csv.map((line,i)=>line+','+drawn.map(n=>i===0?n.slice(6,-4):i===1?n
 for(const name of drawn)demo.push({name,png:Buffer.from(practice[name]).toString('base64')});
 const lines=[];
 for(const n of ['vendor/papaparse.js','vendor/xlsx.js','vendor/fflate.js','vendor/zip-native.js','vendor/sax.js','vendor/noble-hashes.js',
-  '../数据准备/core.js','tagging.js','catalog.js','department-exports.js','streams.js','xlsx-images.js','intake.js','image-check.js','clean.js','album.js','comparison.js','tag-stream.js','rules.js','xlsx-output.js','output.js'])lines.push(await get(n));
+  '../数据准备/core.js','tagging.js','catalog.js','department-exports.js','journey-view.js','journey.js','streams.js','xlsx-images.js','intake.js','image-check.js','clean.js','album.js','comparison.js','tag-stream.js','rules.js','xlsx-output.js','output.js'])lines.push(await get(n));
 lines.push(await get('模型/ort.wasm.min.js'),await get('inference.js'),await get('understand.js'),await get('linkage.js'),
   await get('browser-model.js'),await get('feature-vision.js'),await get('feature-stream.js'),
   'const GALAXY_FEATURES='+await get('模型/款式特征.json')+';',
@@ -70,6 +70,7 @@ for(const lib of lock){
   notices.push(title+'  '+lib.version+'\n\n'+await get('vendor/'+lib.name+'.LICENSE'));
 }
 const pics=Object.fromEntries(await Promise.all(['品牌款图模板','分图模板','合图双细节模板','分图双细节模板','款图练习'].map(async n=>[n,(await readFile(url('示例/'+n+'.xlsx'))).toString('base64')])));
+pics['04_单款复盘演练']=(await readFile(url('../数据准备/示例/部门演练/04_单款复盘演练.xlsx'))).toString('base64');
 pics['三表练习']=(await readFile(url(caseDir+'/三表练习.xlsx'))).toString('base64');
 const caseBook=await readFile(url(caseDir+'/合图与多视角案例.xlsx'));
 pics['合图与多视角案例']=caseBook.toString('base64');
@@ -84,7 +85,7 @@ const plates=['正反面平铺合图','模特上身多视角01','模特上身多
 for(const name of ['01_商品评审与款图','02_验货与商品日报'])pics[name]=(await readFile(url('示例/跨批练习/'+name+'.xlsx'))).toString('base64');
 const compareUI=await get('compare-ui.js');
 const picsScript='const GALAXY_CASE='+JSON.stringify({local:localCase,plates})+';\n'+(await get('batch-ui.js'))+'\n'+(await get('gallery.js'))+'\n'+compareUI;
-const studioScript=(await get('library-ui.js'))+'\n'+(await get('matching-ui.js'));
+const studioScript=(await get('journey-view.js'))+'\n'+(await get('library-ui.js'))+'\n'+(await get('matching-ui.js'));
 const assistantUI=await get('assistant-ui.js');
 const tagScript=await uiSources();
 const adapter=await get('tag-adapter.js');
@@ -112,7 +113,7 @@ if(process.argv.includes('--standalone')){
   const entries={'LICENSE':await readFile(url('../LICENSE')),
     '00_先看这里.txt':await readFile(url('../数据准备/部门使用说明.txt'))};
   for(const form of forms)entries[(form.total?'':'部门清单/')+form.name]=Buffer.from(form.data,'base64');
-  for(const name of ['01_业务部门演练','02_财务演练_虚构','03_人事演练_虚构']){
+  for(const name of ['01_业务部门演练','02_财务演练_虚构','03_人事演练_虚构','04_单款复盘演练']){
     entries['虚构演练/'+name+'.xlsx']=await readFile(url('../数据准备/示例/部门演练/'+name+'.xlsx'));
   }
   const kit=Buffer.from(zipSync(entries,{level:0,mtime:new Date(2026,11,23)}));

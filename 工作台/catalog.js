@@ -90,7 +90,7 @@ function makeCatalog(db, kit) {
   const genericImage=label=>!!safeLabel(label)&&rawTitle.test(fold(label));
   const catalog={};
   for(const s of [...db.sources,db.sideTable]){
-    const keys=s.id==='B02'?['SKU编码']:s.id==='D01'?['版次','评审时间']:s.key.split('+').map(k=>k.split('（')[0]);
+    const keys=s.id==='B02'?['SKU编码']:s.id==='D01'?s.key.split('+').slice(2):s.key.split('+').map(k=>k.split('（')[0]);
     catalog[s.id]={id:s.id,title:s.name,base:s.id,dept:s.group||'店铺对照',check:s.check,key:s.key,keys,
       grain:s.grain||'同平台和店铺的一条商品与平台 SKU 对照',
       req:s.required,fields:[...new Set([...s.required,...s.optional])],either:s.oneOf||[],
@@ -316,7 +316,8 @@ function makeCatalog(db, kit) {
     for(const [k,v] of Object.entries(p.fixed)){
       if(!s.defaults.includes(k)||typeof v!=='string'||!v.trim()||v.trim()!==v||v.length>64||unsafeValue(v,true))errors.push('整表固定值无效，请用不含个人信息的代号或单位');
       if(s.basis&&!codeOk(v))errors.push('渠道账号请使用字母开头的内部代号');
-      if(s.fields.includes(k)&&suggest(labels,s).map[k]!==undefined)errors.push(k+'已有原列，不能用固定值覆盖');
+      const original=suggest(labels,s);
+      if(s.fields.includes(k)&&(original.map[k]!==undefined||original.ambiguous.includes(k)))errors.push(k+'已有原列，不能用固定值覆盖');
     }
     if(part.locked){
       const initial=auto(part);
@@ -331,7 +332,7 @@ function makeCatalog(db, kit) {
     if(p.amb?.some(k=>s.fields.includes(k)&&!all.includes(k)))errors.push('请确认多义列 · '+p.amb.filter(k=>!all.includes(k)).join('、'));
     return [...new Set(errors)];
   }
-  return {tags,reasonLabel,assert,plain,own,fold,compact,unsafeValue,hasPrivate,safeLabel,codeOk,context,headersOf,examplesFor,
+  return {tags,recordKeys:kit.recordKeys,reviewDay:kit.reviewDay,reasonLabel,assert,plain,own,fold,compact,unsafeValue,hasPrivate,safeLabel,codeOk,context,headersOf,examplesFor,
     views,photoKinds,photoOrder,photoKind,maxPerStyle,detailLimit,photoProblem,repeatable,compatibleView,exactView,viewFor,canonicalView,legacyView,pictureTable,genericImage,catalog,zoneNames,defaults,auto,suggest,conflict,verify,reasonPair,columnIndexes};
 }
 if(typeof module!=='undefined')module.exports={makeCatalog};

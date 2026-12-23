@@ -1,7 +1,7 @@
 // 款图界面与一般字段分离，工作台只取当前一款的预览。原图留在 Worker 持有的本机文件。
 const photoOps=new Set(['locatePhotos','template','exercise','photoDemo','folder','photos','gallery','photoPrev','photoNext',
   'photoAt','photoPick','photoZoom','photoIssues','photoCloseZoom','photoSave','allImages','imageVolume','photoBack','moreCandidates',
-  'caseTry','caseBook','plate','plateFilter','plateTurn','plateZoom','rowPlate']);
+  'caseTry','caseBook','flowTry','flowBook','plate','plateFilter','plateTurn','plateZoom','rowPlate']);
 const fileList=files=>files.map(f=>({name:f.name,path:f.webkitRelativePath||f.path||f.name,blob:f.blob||f}));
 const imageName=s=>/\.(png|webp|jpe?g)$/i.test(s);
 const bytesText=n=>n>=1073741824?(n/1073741824).toFixed(2)+' GiB':n>=1048576?(n/1048576).toFixed(1)+' MiB':Math.ceil(n/1024)+' KiB';
@@ -138,6 +138,7 @@ function resources(page='templates'){
   modal('模板与练习',nav+(practice?`<div class="practiceList">
     ${group('合图与多视角','JK001 · '+caseName+'，含两张细节图。',getFile('caseBook','下载案例表'))}
     ${group('正背分开交图','正背分列，保留原始拍摄方向。',example('exercise','photoDemo'))}
+    ${group('单款复盘','K17 · 看同款改稿、下单和两次改期。12 张虚构表，无需补图。',example('flowTry','flowBook'))}
     ${group('三表联查','对照款图，练习按 SKU 核对验货数量和评审记录。',example('demo','sample'))}
     ${group('分两批建库','用第二批数据补齐已有款式。',btn('libPractice','跨批练习 '+icon('arrow',15),'small'))}
   </div>${canTry?'':'<p class="hint">已打开款式库或批次时，只提供练习表下载。请另用练习库。</p>'}`:
@@ -399,6 +400,12 @@ async function photoOperate(op,el){
       for(const b of document.querySelectorAll('.filterKey'))b.setAttribute('aria-pressed',String(b===el));
       for(const item of document.querySelectorAll('.plate'))item.hidden=+i>=0&&+item.dataset.category!==+i;
       return;
+    }
+    case 'flowBook':return download(asXlsx('04_单款复盘演练'),'04_单款复盘演练.xlsx');
+    case 'flowTry':{
+      if(library||hasInput())return;
+      if(!queuedTask)queueTask({kind:'journey',tab:'review'});
+      return load([asXlsx('04_单款复盘演练')],false,'DEMO-K17');
     }
     case 'caseTry':{
       if(library||hasInput())return;

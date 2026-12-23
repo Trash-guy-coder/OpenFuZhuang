@@ -20,9 +20,10 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     return {scope,rows:new Map(),photos:new Map(),rules:new Map(),aliases:new Map(),events:[],cards:new Map(),terms:new Map(),styleTags:new Map(),featureReviews:new Map()};
   };
   const label=r=>main(r.table)?r.values.款号:r.link?.款号||'';
-  const fingerprint=r=>JSON.stringify([r.values,r.originalResult||null,r.tags||{}]);
+  // 旧库中不存在的新选填列与新版空值等价，不让整批老数据要求重新确认。
+  const fingerprint=r=>JSON.stringify([catalog[r.table].fields.map(k=>r.values[k]??null),r.originalResult||null,r.tags||{}]);
   const safe=(s,max=1200)=>typeof s==='string'&&s.length<=max&&!unsafeValue(s,true);
-  const reviewDay=v=>JSON.stringify([v.款号?'款':'开发',v.款号||v.开发号,v.版次,v.评审时间.slice(0,10)]);
+  const reviewDay=cat.reviewDay;
   // 标签与 SKU 分开保存。缺列、未决角色不擦除库内值，变更已有值须走与主表相同的冲突核对。
   const reviewKey=(style,hashes)=>JSON.stringify([style,hashes]);
   function labelChanges(book,result,rows,conflicts,choose,projected){
@@ -89,7 +90,7 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
   const rowRecord=(r,id)=>({id:id+'/'+r.id,table:r.table,values:r.values,status:'ok',zone:'common',tags:r.tags||{},
     ...(r.originalResult?{originalResult:r.originalResult}:{}),...(r.chosen?{chosen:r.chosen}:{}),...(r.action?{action:r.action}:{})});
   const diff=(a,b)=>{
-    const data=Object.keys(a.values).filter(k=>a.values[k]!==b.values[k]).map(k=>[k,a.values[k],b.values[k]]);
+    const data=catalog[a.table].fields.filter(k=>(a.values[k]??null)!==(b.values[k]??null)).map(k=>[k,a.values[k],b.values[k]]);
     if(!eq(a.chosen,b.chosen))data.push(['人工配款',a.chosen?.style||'',b.chosen?.style||'']);
     if(!data.length)data.push(['人工归组或评审原词',a.originalResult||JSON.stringify(a.tags),b.originalResult||JSON.stringify(b.tags)]);
     return data;
@@ -141,7 +142,7 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
       }
       const save=rowRecord(r,id);
       if(old?.chosen&&!save.chosen&&eq(descriptor(old),descriptor(save)))save.chosen=old.chosen;
-      const locked=!!(old&&r.table==='B02'&&old.values.款号!==r.values.款号||r.blocked);
+      const locked=!!(old&&r.table==='B02'&&old.values.款号!==r.values.款号||r.blocked&&!r.developmentHold);
       if(old){
         if(!locked&&fingerprint(old)===fingerprint(save)&&eq(old.chosen,save.chosen)){stats.same++;continue}
         if(!choose({ref:r.id,table:r.table,prior:old.id,fields:diff(old,save)},locked))continue;
@@ -298,10 +299,10 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
         if(!last||last[1]<item[1])last=item;
       }
     }
-    const snapshot={scope:book.scope,day:'9999-12-31',rows};
+    const snapshot={scope:book.scope,day:book.events.reduce((day,e)=>e.day>day?e.day:day,'0000-01-01'),rows};
     bind(snapshot,{},true);
     for(const r of rows){
-      assert(!r.blocked,'同款编号与历史已确认归属冲突，未更改款式库。');
+      assert(!r.blocked||r.developmentHold&&!r.link,'同款编号与历史已确认归属冲突，未更改款式库。');
       const c=book.cards.get(label(r));
       if(c){c.tables[r.table]=(c.tables[r.table]||0)+1;c.refs.push(r)}
     }
@@ -406,6 +407,8 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
       jsonl('款式特征复核.jsonl',reviews,x=>x);
     }
     files['款式目录.xlsx']=wb.finish();
+    const flow=engine.journey.report([...book.rows.values()]);
+    if(flow.events||flow.modes.length)engine.journey.write(files,flow);
     files['批次索引.json']=encoder.encode(JSON.stringify({范围:'截至当前库版本的有效记录。供企业内部使用，不含原图、缩略图、受限表或模型向量。',汇总:summary,批次:book.events},null,2));
     const current=r=>({证据:r.id,表:r.table,记录:r.values,款号:label(r)||null,配款:r.link||null,未配原因:r.unbound||null,
       ...(r.chosen?.confirmedFor?{补配原证据:r.chosen.confirmedFor}:{}),...(r.originalResult?{原始评审词:r.originalResult}:{}),...(Object.keys(r.tags||{}).length?{归组:r.tags}:{})});

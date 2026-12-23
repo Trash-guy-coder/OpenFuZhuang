@@ -116,10 +116,11 @@ def run(p,tmp):
                 else:
                     assert name.endswith('.zip') and len(names)==13
                     with ZipFile(BytesIO(actual)) as z:
-                        assert z.testzip() is None and len(z.namelist())==21
+                        assert z.testzip() is None and len(z.namelist())==22
                         assert z.read('服装企业取数清单.xlsx')==(src/'服装企业取数清单.xlsx').read_bytes()
                         assert all(z.read('部门清单/'+n)==(src/'部门清单'/n).read_bytes() for n in names)
-                        assert len([n for n in z.namelist() if n.startswith('虚构演练/')])==3
+                        assert len([n for n in z.namelist() if n.startswith('虚构演练/')])==4
+                        assert z.read('虚构演练/04_单款复盘演练.xlsx')==(src/'示例/部门演练/04_单款复盘演练.xlsx').read_bytes()
             act('close')
             print('PASS 单文件离线领取 13 部门及清单演练包，与公开文件一致')
         else:

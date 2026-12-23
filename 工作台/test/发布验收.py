@@ -65,7 +65,7 @@ def browser_tests(temp,stress):
     if stress:
         check('办公取数 8 万行','node',ROOT/'数据准备'/'办公取数压力.mjs')
         check('订货会尺码横表 2 万行','node',TEST/'订货横表压力.mjs')
-    for name in ['快速上手验收','本机助手验收','部门导出验收','整批导入验收','界面验收','看图核对','多视角验收','助手验收','跨批验收']:
+    for name in ['复盘验收','快速上手验收','本机助手验收','部门导出验收','整批导入验收','界面验收','看图核对','多视角验收','助手验收','跨批验收']:
         python(name)
     python('跨批验收','--practice',ROOT/'工作台/示例/跨批练习')
     if not stress:

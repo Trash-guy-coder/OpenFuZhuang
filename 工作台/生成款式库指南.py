@@ -78,7 +78,7 @@ main:last-child .step p{margin-top:3px}
 <div class="step"><em>4</em><div><h3>先看待核，再看未配款</h3><p>待核行有数据问题，回源核实。未配行可以先存，主表到齐后重新匹配。标题、颜色、尺码和图像只给候选。没把握时保留未配，避免错归销售和退货。</p></div></div>
 <div class="step"><em>5</em><div><h3>查看交付 → 预览入库变化 → 确认存入</h3><p>相同记录跳过，同键变更要选版本。普通库不含财务、投放、岗位交接。下载交付包后仍要单独确认存入。下一批先打开同一库。</p></div></div>
 <div class="aside"><b>收工前，备份和原图分开存</b><p>在「备份与管理」另存 .galaxy 文件。口令分开保管，无法找回。清浏览器数据可能丢库。原始报表、原图包和明文导出请留在企业授权目录。共用电脑用完点「锁定」。</p></div>
-<footer><span>v0.13.0　·　本机离线　·　练习资料均为虚构</span><b>01　/　02</b></footer>
+<footer><span>v0.14.0　·　本机离线　·　练习资料均为虚构</span><b>01　/　02</b></footer>
 </main>
 <main>
 <header><div class="logo"><div class="mark"></div>灵策 Galaxy</div><span>两批练习　/　跟着操作</span></header>
@@ -99,7 +99,7 @@ main:last-child .step p{margin-top:3px}
 <div class="step"><em>3</em><div><h3>处理未配款 → 找款并确认 → 选择 → 确认配款</h3><p>练习只确认当前记录。两条都确认后应为 5 / 5。分数只用于排序。商品编号需要跨批复用时，限定平台、店铺和有效日期。</p></div></div>
 <div class="step"><em>4</em><div><h3>再存一次，打开「查看款式」搜索 00127</h3><p>核对图片类型、两次评审和新业务记录。返回「未配款」可补配旧记录，已确认的补配可在「备份与管理」回退最近一批。</p></div></div>
 <div class="aside"><b>验收时分开看三个结果</b><p>可用行数表示格式和规则通过。绑定率只统计需配款的可用业务行。款图另按款核对。练习中的 5 / 5 含两次人工确认，不能当作模型准确率。</p></div>
-<footer><span>v0.13.0　·　姓名、手机号、地址、原聊天记录不进入练习或品牌库</span><b>02　/　02</b></footer>
+<footer><span>v0.14.0　·　姓名、手机号、地址、原聊天记录不进入练习或品牌库</span><b>02　/　02</b></footer>
 </main></body></html>"""
 html=html.replace('##shirt##',pics['00127_正面平铺图']).replace('##gallery##',''.join(
     '<figure><img src="'+src+'"><figcaption>'+n.replace('_','<br>')+'</figcaption></figure>'for n,src in pics.items()))

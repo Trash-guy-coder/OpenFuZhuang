@@ -41,7 +41,7 @@ const describe={protocol,version:st.version,standard:db.version,
     '--previews':'在本机输出独立看图核对页，最多 48 张缩略图，Windows 支持系统解码 JPG 和 PNG，另可用 Python 和 Pillow','--python':'可选的本机 Python 可执行文件绝对路径',
     '--originals':'另存原图包，需用户明确要求并有权使用','--demo':'仅使用自绘三表练习'},
   states:{ready:0,review:2,needs_mapping:2,error:1},
-  summary:{questions:'按已核实的来源列回答。questions.page 为本机列名确认页，选择后用 --decisions 读取结果。不可自动批准货号或同名列。',reviewGroups:'列对应通过后，普通业务区按表和原因分组，items 最多 12 组。按 first 回查原行，action 给出核对方法。原因可重叠。受限待核仅列 restrictedHold 数量。',
+  summary:{journey:'本批历程事件数、决定数、仅开发号已配条数、业务提示及本机复盘页。只在业务区展示，原话与款号不进入对话。',questions:'按已核实的来源列回答。questions.page 为本机列名确认页，选择后用 --decisions 读取结果。不可自动批准货号或同名列。',reviewGroups:'列对应通过后，普通业务区按表和原因分组，items 最多 12 组。按 first 回查原行，action 给出核对方法。原因可重叠。受限待核仅列 restrictedHold 数量。',
     todo:'styles 为待处理的不同款数，等于 roles + featureReview - both。ready 仍可能需要补标。styleTags.page 指向本机打标页。'},
   notes:['核对案例和建议不代表通过。review 可有分区包，needs_mapping 不交付业务数据。','不上传文件，不在聊天中粘贴原表、图片或受限明细。','列对应中的列序号从 1 数起。复核选择与当前资料摘要绑定。']};
 
@@ -184,7 +184,8 @@ async function recognize(parts,settings,v,models){
     const c=await readJson(v.decisions);validateChoices(c,proof);
     for(const item of c.links)if(item.approved){
       assert(/^F\d{2}S\d{2}-\d+(?:-C[1-9]\d{0,2})?$/.test(item.id)&&typeof item.style==='string'&&item.style&&!st.unsafeValue(item.style,true),'请核实待配行及候选款号。');
-      choices.links.push({id:item.id,style:item.style,approved:true});
+      assert(item.confirmDevelopment===undefined||typeof item.confirmDevelopment==='boolean','开发号确认范围有误。');
+      choices.links.push({id:item.id,style:item.style,approved:true,...(item.confirmDevelopment?{confirmDevelopment:true}:{})});
     }
     for(const x of c.sheets)if(x.approved){
       const plan=own(plans,x.part)&&plans[x.part];
@@ -260,10 +261,11 @@ export async function runAgent(args,{onWorkbook}={}){
       const byId=new Map(rows.map(row=>[row.id,row]));
       const suggest=proposals(parts,plans,job,rows);
       settings.links={};
-      for(const {id,style} of choices.links){
+      for(const {id,style,confirmDevelopment=false} of choices.links){
         const row=byId.get(id);
         assert(row&&(await suggest(row)).some(x=>x.style===style),'待配款证据已改变或候选款号不符，请重新核实。');
-        settings.links[id]={style,evidence:st.linker.descriptor(row),remember:false};
+        assert(!confirmDevelopment||st.linker.identity(row)?.[0]==='开发号','只允许为已核实的开发号确认本批转款。');
+        settings.links[id]={style,evidence:st.linker.descriptor(row),remember:confirmDevelopment};
       }
       job=await st.organize(parts,plans,settings);
     }
@@ -282,12 +284,20 @@ export async function runAgent(args,{onWorkbook}={}){
       total:groups.length,restrictedHold:r.stats.hold-(r.zones.common?.hold||0),
       items:groups.slice(0,12).map(({part,table,state,issue,count,first,action})=>({part,table,state,issue,count,first,action}))
     };
+    if(r.journey?.events||r.journey?.modes.length){
+      const {events,decisions,transferred,modes}=r.journey;
+      report.journey={events,decisions,transferred,modes:modes.map(x=>x.title)};
+    }
     Object.assign(report,{stats:r.stats,binding:r.binding,photos:p||null,
       status:r.stats.hold||r.binding.unbound||p&&(p.review||p.missing||p.unmatched)||report.warnings.length?'review':'ready'});
   }
   if(out){
     if(job){
-      await writeBatch(job,{out,originals:v.originals,'require-bound':true,onWorkbook});
+      const onJourney=async bytes=>{
+        const file='款式复盘.html';
+        await save(out,file,bytes);report.journey.page=file;report.files.push(file);
+      };
+      await writeBatch(job,{out,originals:v.originals,'require-bound':true,onWorkbook,onJourney});
       report.files.push(...Object.keys(job.result.zones).map(k=>k+'.zip'),'完成.json','待核.jsonl');
       if(v['require-photos']&&report.photos?.missing&&job.result.zones.common){
         await save(out,'补图清单.xlsx',st.imageChecklist(job.result));

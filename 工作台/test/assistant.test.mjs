@@ -37,6 +37,14 @@ test('短句覆盖查表、查图、按款追问、打标与下载，不把版�
   assert.equal(ask('第二版过稿了吗').edition,'v2');
   assert.equal(ask('JK001 的 V1 为什么需要改稿').edition,'v1');
   assert.equal(ask('查 00127 的 SKU').skus,true);
+  for(const [term,tab,code] of [['查 K17 的款式历程','all','K17'],['交期核对','plan'],['复盘品牌经验','review'],['查 K17 的交期变更','plan','K17']]){
+    const intent=ask(term);
+    assert.deepEqual([intent.kind,intent.tab,intent.code],['journey',tab,code],term);
+  }
+  assert.equal(ask('查开发号 DK17 的评审').development,true);
+  assert.equal(ask('K17 的首诺是哪天').tab,'plan');
+  assert.equal(ask('K17 和 K18 的交期变更').kind,'multiple');
+  assert.deepEqual(ask('试试单款复盘'),{kind:'journey',tab:'review',sample:true});
   assert.equal(ask('这款有什么角色').tags,true);
   assert.equal(ask('哪些款没选角色').missingRole,true);
   assert.deepEqual(ask('哪些是利润款').labels,['利润款']);

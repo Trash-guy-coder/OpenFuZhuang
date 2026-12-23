@@ -15,7 +15,7 @@ function makeLinker(cat){
   };
   const rowKey=r=>{
     const s=catalog[r.table],v=r.values;
-    const keys=r.table==='D01'?[v.款号?'款号':'开发号',...s.keys]:s.keys;
+    const keys=cat.recordKeys(s,v);
     return key(r.table,...keys.map(k=>[k,v[k]??null]));
   };
   const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -64,9 +64,32 @@ function makeLinker(cat){
     }
     return chosen;
   }
-  function buildIndex(book,rows){
+  // 款样同列是线索。只有原表明确转款或经本人确认的对照才可连接更早的评审。
+  function development(r,day){
+    if(r.zone!=='common'||r.skip||r.redacted||r.upstream||r.frozen||!['ok','hold'].includes(r.status))return null;
+    const v=r.values;
+    if(r.table==='B01'&&['开发转款','已确认开发号'].includes(v.来源)&&v.来源编号){
+      const valid=r.status==='ok'&&!v.店铺&&v.生效日<=day&&(!v.失效日||day<v.失效日);
+      return {dev:v.来源编号,style:v.款号,valid,stop:!valid};
+    }
+    if(!['D01','T01'].includes(r.table)||!v.开发号)return null;
+    const yes=['已转款','转款已确认','已确认转款','已转大货','已确认'].includes(v.转款状态);
+    const stop=['转款撤销','已撤销','撤销转款','已取消','作废','已作废','已撤回'].includes(v.转款状态);
+    const valid=yes&&r.status==='ok'&&!!v.款号&&(!v.转款确认日||v.转款确认日<=day);
+    return {dev:v.开发号,style:v.款号,valid,stop:stop||yes&&!valid};
+  }
+  function buildIndex(book,rows,day='9999-12-31'){
     const styles=new Set(),skus=new Map(),periods=new Map(),lookup=new Map(),badSku=new Set(),pending=new Map();
+    const devs=new Map(),bookDays=new Map(book?.events?.map(e=>[e.id,e.day]));
     const add=(r,past)=>{
+      const d=development(r,day);
+      if(d&&(!past||!(bookDays.get(r.id.split('/')[0])>day))){
+        if(!devs.has(d.dev))devs.set(d.dev,{targets:new Set()});
+        const group=devs.get(d.dev);
+        if(d.style)group.targets.add(d.style);
+        if(d.stop)group.invalid=true;
+        if(d.valid)group.proof={style:d.style,id:r.id,past};
+      }
       const v=r.values;
       if(r.status!=='ok')return;
       if(main(r.table))styles.add(v.款号);
@@ -83,9 +106,9 @@ function makeLinker(cat){
     // 仅相同款号、相同业务键能替代旧区间。改属别款仍须按冲突处理。
     if(book){
       const updates=new Map();
-      for(const r of rows)if(r.table==='B01'&&r.status==='ok')updates.set(rowKey(r),r.values.款号);
+      for(const r of rows)if(['B01','T01','D01'].includes(r.table)&&r.status==='ok')updates.set(rowKey(r),r.values.款号);
       for(const [k,r] of book.rows){
-        if(r.table==='B01'&&updates.get(k)===r.values.款号)continue;
+        if(updates.has(k)&&updates.get(k)===r.values.款号)continue;
         add(r,true);
       }
     }
@@ -110,7 +133,7 @@ function makeLinker(cat){
       remember(a,r.id,false);pending.set(r.id,a);
     }
     orderDates(periods);
-    return {styles,skus,periods,lookup,badSku,pending};
+    return {styles,skus,periods,lookup,badSku,pending,devs};
   }
   function determine(index,r,past){
     const {styles,skus,periods,lookup,badSku}=index,v=r.values,sku=skuOf(r),id=identity(r);
@@ -119,7 +142,13 @@ function makeLinker(cat){
     const remembered=id?lookup.get(key(...id)):null;
     const period=channel(r)?atDay(periods,channel(r),v.业务日):null;
     const manual=r.chosen||past?.chosen;
-    const targets=[direct,bySku?.style,remembered?.style,period?.style,manual?.style].filter(Boolean);
+    const dev=id?.[0]==='开发号'?index.devs.get(id[1]):null;
+    const transfer=dev?.proof;
+    // 一稿多款、撤销、已确认别名不一致时按原开发号保留。不能默认把一个稿的全部意见摊给每个款。
+    if(dev&&(dev.invalid||dev.targets.size>1||
+      remembered?.style&&dev.targets.size&&!dev.targets.has(remembered.style)))
+      return {blocked:true,developmentHold:!remembered&&!manual,reason:'开发号有多重归属、撤回或转款依据待核，请核实原记录'};
+    const targets=[direct,bySku?.style,remembered?.style,period?.style,manual?.style,transfer?.style].filter(Boolean);
     const conflict=!!(sku&&badSku.has(sku)||remembered?.invalid||period?.invalid||new Set(targets).size>1||
       v.款号&&bySku&&bySku.style!==v.款号);
     if(conflict)return {blocked:true,reason:'同一编号归属冲突或有效期重叠，请先核实对照'};
@@ -127,6 +156,9 @@ function makeLinker(cat){
     if(!v.款号&&bySku)return {link:{款号:bySku.style,依据:bySku.past?'库内 SKU':'同批 SKU',对照:bySku.id}};
     if(period?.style&&styles.has(period.style)&&period.kind==='平台'&&index.skuStyles.has(period.style)){
       return {link:{款号:period.style,依据:period.past?'库内同平台、店铺及业务日':'按来源、店铺及业务日',对照:period.id}};
+    }
+    if(transfer&&styles.has(transfer.style)){
+      return {link:{款号:transfer.style,依据:transfer.past?'库内已确认转款':'原表已确认转款',对照:transfer.id}};
     }
     if(manual&&styles.has(manual.style))return {link:{款号:manual.style,依据:r.chosen?'人工确认':'库内已确认的同一记录',...(past&&!r.chosen?{对照:past.id}:{})}};
     const a=remembered||period?.kind==='确认'&&period;
@@ -137,7 +169,7 @@ function makeLinker(cat){
     if(v.开发号)return {reason:'只有开发号，尚未确定正式款号'};
     return {reason:'缺少可用的款号或商品编号对照'};
   }
-  const weakNote=/^本批无对应 SKU|^本批色码表未找到|^缺少有效的同店|^本批和库内|^没有对应的 SKU|^同一编号归属冲突|^只有开发号|^缺少可用的款号/;
+  const weakNote=/^本批无对应 SKU|^本批色码表未找到|^缺少有效的同店|^本批和库内|^没有对应的 SKU|^同一编号归属冲突|^只有开发号|^开发号有多重归属|^缺少可用的款号/;
   function bind(result,options={},historical=false){
     const {rows,day,scope}=result,book=options.book,choices=options.links||{};
     assert(!book||book.scope===scope,'款式库与当前品牌代号不一致。');
@@ -152,7 +184,7 @@ function makeLinker(cat){
       used++;
     }
     assert(used===Object.keys(choices).length,'本批数据有变化，请先撤销相关配款。');
-    const index=buildIndex(book,rows);
+    const index=buildIndex(book,rows,day);
     index.local=new Set();index.skuStyles=new Set();
     if(book)for(const r of book.rows.values())if(r.table==='B02')index.skuStyles.add(r.values.款号);
     for(const r of rows)if(main(r.table)&&r.status==='ok'){
@@ -166,7 +198,7 @@ function makeLinker(cat){
       const old=book?.rows.get(rowKey(r));
       const prior=old&&same(descriptor(old),descriptor(r))?old:null;
       const hit=determine(index,r,prior);
-      delete r.link;delete r.unbound;delete r.blocked;
+      delete r.link;delete r.unbound;delete r.blocked;delete r.developmentHold;
       if(r.notes)r.notes=r.notes.filter(x=>!weakNote.test(x));
       const bucket=metrics.byTable[r.table]??={eligible:0,bound:0,unbound:0};
       metrics.eligible++;bucket.eligible++;
@@ -175,7 +207,7 @@ function makeLinker(cat){
         if(r.chosen)metrics.manual++;
       }else{
         metrics.unbound++;bucket.unbound++;r.unbound=hit.reason;
-        if(hit.blocked){metrics.blocked++;r.blocked=true}
+        if(hit.blocked){metrics.blocked++;r.blocked=true;if(hit.developmentHold)r.developmentHold=true}
         if(r.notes)r.notes.push(hit.reason);
       }
       if(r.chosen&&!historical&&!options.allowBlocked)assert(!hit.blocked&&hit.link?.款号===r.chosen.style,'当前选择与已核实编号冲突，未应用。请检查同店有效期、款号和 SKU。');
@@ -238,6 +270,8 @@ function makeLinker(cat){
       terms.get(k).add(item);
     };
     function load(r){
+      const pair=development(r,'9999-12-31');
+      if(pair?.style&&!pair.stop&&r.status==='ok')add('d'+pair.dev,pair.style);
       if(!main(r.table)||r.status!=='ok')return;
       const v=r.values,no=v.款号;
       if(!styles.has(no)){
@@ -267,6 +301,8 @@ function makeLinker(cat){
         const t=terms.get(k);
         if(t&&t.size<=cap)for(const x of t)pool.add(x);
       };
+      const paired=!v.款号&&v.开发号?terms.get('d'+v.开发号):null;
+      if(paired?.size===1)include('d'+v.开发号);
       const pics=new Map(vision.map(p=>[p.style,p]));
       for(const u of pics.keys())pool.add(u);
       for(const x of clues){
@@ -280,6 +316,7 @@ function makeLinker(cat){
         const c=styles.get(no);if(!c)continue;
         const proof=[];let score=0;
         const why=(n,t)=>{score+=n;proof.push(t)};
+        if(paired?.has(no))why(72,'原表中开发号和款号同行，需核实转款');
         if(clues.some(x=>canon(x)===canon(no)))why(59,'编号写法相近');
         else if(clues.some(x=>canon(x).startsWith(canon(no))&&canon(no).length>=3))why(33,'编号前段相同');
         if([...c.codes].some(sk=>clues.some(x=>canon(x)===canon(sk))))why(54,'色码编号相近');

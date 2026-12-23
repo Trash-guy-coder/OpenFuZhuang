@@ -95,11 +95,6 @@ function sanitize(k,v){
     !/^[=+@]|^-(?!\d+(?:\.\d+)?$)|[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v.trim()),
     '发现可疑内容、公式或过长字段，请回源脱敏。整批停止。');
 }
-function keyNames(s,v){
-  if(s.id==='D01')return [v.款号?'款号':'开发号','版次','评审时间'];
-  if(s.id==='B02')return ['SKU编码'];
-  return s.key.split('+').map(k=>k.split('（')[0]);
-}
 function inspect(s,entry,index,issues){
   const r=entry.values,why=[];
   if(entry.spec!==undefined)sanitize('规格原文',entry.spec);
@@ -116,6 +111,8 @@ function inspect(s,entry,index,issues){
     if(['数值','非负数','十进制金额'].includes(type)&&(!/^-?\d+(?:\.\d+)?$/.test(v)||type==='非负数'&&v.startsWith('-')))why.push(k+'请核数值与单位');
   }
   if(s.required.some(k=>!r[k])||s.oneOf&&!s.oneOf.some(k=>r[k]))why.push('缺 '+[...s.required.filter(k=>!r[k]),...(s.oneOf&&!s.oneOf.some(k=>r[k])?[s.oneOf.join('或')]:[])].join('、'));
+  if(r.修订序号&&!/^\d{1,12}$/.test(r.修订序号))why.push('修订序号须用非负整数');
+  if(r.修订序号&&!why.length)r.修订序号=String(Number(r.修订序号));
   if(s.id==='D01'&&r.结果&&!Object.hasOwn(db.results,r.结果))why.push('评审词未登记');
   if(s.id==='D01'&&entry.reasonSide){
     if(entry.reasonSide==='both')why.push('通过和未过原因同时有值');
@@ -148,7 +145,7 @@ function checkedRows(c,s,all,clock){
       return;
     }
     inspect(s,entry,i,issues);
-    const v=entry.values,keys=keyNames(s,v);
+    const v=entry.values,keys=kit.recordKeys(s,v);
     const id=JSON.stringify(keys.map(k=>[k,v[k]]));
     if(seen.has(id)){
       const j=seen.get(id);

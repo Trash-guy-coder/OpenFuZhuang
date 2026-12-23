@@ -22,7 +22,7 @@ def validate_groups(images, version):
     count = Counter()
     flat = set()
     angles = [im['角度'] for im in images]
-    if version in ('0.7.2', '0.7.3', '0.7.4', '0.7.5', '0.8.0', '0.9.0', '0.9.1', '0.10.0', '0.11.0', '0.12.0', '0.13.0'):
+    if version in ('0.7.2', '0.7.3', '0.7.4', '0.7.5', '0.8.0', '0.9.0', '0.9.1', '0.10.0', '0.11.0', '0.12.0', '0.13.0', '0.14.0'):
         require(len(angles) <= 6, '同款最多六张')
         require(angles.count('设计细节图') <= 2, '同款设计细节图最多两张')
     elif version == '0.7.1':
@@ -75,7 +75,7 @@ def originals_audit(images, paths, meta):
             require(manifest in names and z.getinfo(manifest).file_size <= 64 * 1024**2, '原图索引缺失或异常')
             index = json.loads(z.read(manifest))
             volume = index['卷']
-            fmt = 'galaxy-style-photos/' + {'0.13.0': '3', '0.12.0': '3', '0.11.0': '3', '0.10.0': '3', '0.9.1': '3', '0.9.0': '3', '0.8.0': '3', '0.7.5': '3', '0.7.4': '3', '0.7.3': '3', '0.7.2': '3', '0.7.1': '3', '0.7.0': '3', '0.6.0': '2'}.get(meta['version'], '1')
+            fmt = 'galaxy-style-photos/' + {'0.14.0': '3', '0.13.0': '3', '0.12.0': '3', '0.11.0': '3', '0.10.0': '3', '0.9.1': '3', '0.9.0': '3', '0.8.0': '3', '0.7.5': '3', '0.7.4': '3', '0.7.3': '3', '0.7.2': '3', '0.7.1': '3', '0.7.0': '3', '0.6.0': '2'}.get(meta['version'], '1')
             if fmt.endswith('/3'):
                 require(index.get('图片类型') == GROUPS and index.get('角度代码') == VIEWS_V3, '图片分类或角度代码不符')
             if fmt.endswith('/2'):
@@ -111,7 +111,7 @@ def check_tags(cards, files, meta, trace):
     summary = dict(total=len(cards), imported=0, marked=0, pending=0, conflicts=0, unknown=0)
     with io.StringIO(files['款式打标.csv'].decode('utf-8-sig'), newline='') as content:
         reader = csv.reader(content)
-        current = meta['version'] in ('0.7.5', '0.8.0', '0.9.0', '0.9.1', '0.10.0', '0.11.0', '0.12.0', '0.13.0')
+        current = meta['version'] in ('0.7.5', '0.8.0', '0.9.0', '0.9.1', '0.10.0', '0.11.0', '0.12.0', '0.13.0', '0.14.0')
         extra = ['AI预选特征','特征复核','识别版本'] if current else []
         require(next(reader) == ['款号','款式特征','款式角色','角色来源','特征来源','补标原因','原表角色候选','原表标签依据'] + extra, '款式打标列不符')
         for card in cards:
@@ -141,10 +141,84 @@ def check_tags(cards, files, meta, trace):
         require(next(reader, None) is None and meta['styleTags'] == summary, '款式打标数量不一致')
 
 
+def check_journey(files, records, meta):
+    """核对数据内容和原行。离线 HTML 只解析 JSON 部分，复核时不运行脚本。"""
+    from decimal import Decimal, localcontext
+    names={'款式历程.jsonl','本批业务.json','交期核对.jsonl','品牌经验.jsonl','款式复盘.html'}
+    if meta['zone']!='common' or meta['version']!='0.14.0':
+        require(not names.intersection(files), '分区或版本不应含款式复盘')
+        return
+    types=set('D06 G02 D01 D02 T01 T02 S04 S03 S05 M04 M07 S02.order S02.receipt Q01 Q02 Q03 M01 W01 L02 E01 M02 compass-M02 sycm-M02 R01 R02 C01 C03 C04'.split())
+    index={row['证据']:row for row in records if row['表'] in types}
+    if not index:
+        require(not (names-{'本批业务.json'}).intersection(files), '没有可用事件，出现额外复盘记录')
+        return
+    brief=json.loads(files['本批业务.json'])
+    events=lines(files['款式历程.jsonl'])
+    require(len(index)==len(events)==brief['events'] and set(index)=={e['证据'] for e in events},'款式历程重复、遗漏或含待核行')
+    for e in events:
+        ref=index[e['证据']]
+        raw=ref['记录']
+        require(e['表']==ref['表'] and e['款号']==ref.get('配款',{}).get('款号') and e['开发号']==raw.get('开发号')
+                and e.get('配款')==ref.get('配款'), '历程与原始配款依据不符')
+        require(all(k in raw and raw[k]==v for k,v in e['原表'].items()), '历程出现非原表值')
+        require(e['日期']==raw.get(e.get('日期字段')), '事件日期不符')
+        if ref['表'] in ('D01','M04'):
+            require(e['原表'].get('原因')==raw.get('原因') and e['原表'].get('结果')==raw.get('结果'), '评审结论或原话不符')
+    decisions=[e for e in events if e['表'] in ('D01','M04')]
+    require(len(decisions)==brief['decisions'] and bool(decisions)==('品牌经验.jsonl' in files),'评审或下单决定数量不符')
+    if decisions:
+        require(lines(files['品牌经验.jsonl'])==decisions,'品牌经验混入非决策内容或修改了决定')
+    order_keys=('采购单号','行号','交付批','SKU编码','单位','交付节点')
+    group=lambda data:tuple(data.get(k) for k in order_keys)
+    orders={r['证据']:group(r['记录']) for r in records if r['表']=='S02.order'}
+    schedule=lines(files['交期核对.jsonl']) if '交期核对.jsonl' in files else []
+    require(len(schedule)==len(set(orders.values())) and {group(q) for q in schedule}==set(orders.values()),'交期节点缺失或重复')
+    require(Counter(ref for q in schedule for ref in q['变更及原单证据'])==Counter(orders.keys()), '交期变更证据缺失或重复')
+    used=set()
+    for q in schedule:
+        refs=q['变更及原单证据']
+        require(refs and all(orders[ref]==group(q) for ref in refs),'改期串批')
+        original=[index[ref]['记录'] for ref in refs]
+        quantities={row['订量'] for row in original}
+        first={row['首诺日'] for row in original if row.get('首诺日')}
+        require(q['订量']==(next(iter(quantities)) if len(quantities)==1 else None)
+                and q['首诺日']==(next(iter(first)) if len(first)==1 else None),'订量重复计算或首诺被覆盖')
+        which=q['当前证据']
+        require((which is None and q['当前预计日'] is None) or
+                (which in refs and q['当前预计日']==index[which]['记录'].get('预计日')),'预计日缺对应修订依据')
+        receipts=q['收退证据']
+        require(all(ref in index and index[ref]['表']=='S02.receipt' and
+                    group(index[ref]['记录'])[:-1]==group(q)[:-1] for ref in receipts),'收退证据不属于当前采购批')
+        if q['本批合格量'] is not None:
+            require(bool(receipts) and len(set(receipts))==len(receipts) and not used.intersection(receipts),'验收证据缺失或重复')
+            used.update(receipts)
+            values=[index[k]['记录'] for k in receipts]
+            require(all(v.get('合格量') and v.get('动作') in ('收货','验收','入库','采购入库','补交') for v in values),'缺少认可的验收证据')
+            with localcontext() as ctx:
+                ctx.prec=70
+                require(len({v['动作'] for v in values if v['动作']!='补交'})<=1,'混合收货流程不能直接累计')
+                require(sum(Decimal(v['合格量']) for v in values)==Decimal(q['本批合格量']),'分批合格量不符')
+                last=max((v['业务时间'] for v in values if Decimal(v['合格量'])>0),default=None)
+                require(last==q['末次合格记录时间'],'合格记录业务时间不符')
+                before=q['本批首诺日内合格量']
+                if q['首诺日']:
+                    actual=sum(Decimal(v['合格量']) for v in values if v['业务时间'][:10]<=q['首诺日'])
+                    require(before is not None and Decimal(before)==actual,'首诺日内合格量不符')
+                else:
+                    require(before is None,'缺首诺日不得填报首诺日内合格量')
+        else:
+            require(q['本批首诺日内合格量'] is None and q['末次合格记录时间'] is None,'验收不明确时不能填写汇总')
+    encoded=files['款式复盘.html'].split(b'<script type="application/json" id="records">',1)[-1].split(b'</script>',1)[0]
+    page=json.loads(encoded)
+    require(page['timeline']==events and page['delivery']==schedule and page['modes']==brief['modes']
+            and page['experience']==brief['experience'], '离线页面与机器复盘不一致')
+
+
 def audit(path, check_framework=False, originals=None):
     files = read_zip(path)
     meta = json.loads(files.pop('批次.json'))
-    require(meta['version'] in ('0.4.0', '0.5.0', '0.6.0', '0.7.0', '0.7.1', '0.7.2', '0.7.3', '0.7.4', '0.7.5', '0.8.0', '0.9.0', '0.9.1', '0.10.0', '0.11.0', '0.12.0', '0.13.0'), '版本不匹配')
+    require(meta['version'] in ('0.4.0', '0.5.0', '0.6.0', '0.7.0', '0.7.1', '0.7.2', '0.7.3', '0.7.4', '0.7.5', '0.8.0', '0.9.0', '0.9.1', '0.10.0', '0.11.0', '0.12.0', '0.13.0', '0.14.0'), '版本不匹配')
     require(set(files) == set(meta['sha256']), '文件清单不一致')
     for name, content in files.items():
         require(hashlib.sha256(content).hexdigest() == meta['sha256'][name], '文件摘要不一致')
@@ -167,9 +241,9 @@ def audit(path, check_framework=False, originals=None):
     require(all('修正' not in x or not x['修正'] for x in trace if x['状态'] != '可用'), '未通过的记录不应带出修改内容')
     if zone == 'common':
         cards = lines(files['款式证据.jsonl'])
-        if meta['version'] in ('0.7.4', '0.7.5', '0.8.0', '0.9.0', '0.9.1', '0.10.0', '0.11.0', '0.12.0', '0.13.0'):
+        if meta['version'] in ('0.7.4', '0.7.5', '0.8.0', '0.9.0', '0.9.1', '0.10.0', '0.11.0', '0.12.0', '0.13.0', '0.14.0'):
             check_tags(cards, files, meta, trace)
-        if meta['version'] in ('0.6.0', '0.7.0', '0.7.1', '0.7.2', '0.7.3', '0.7.4', '0.7.5', '0.8.0', '0.9.0', '0.9.1', '0.10.0', '0.11.0', '0.12.0', '0.13.0'):
+        if meta['version'] in ('0.6.0', '0.7.0', '0.7.1', '0.7.2', '0.7.3', '0.7.4', '0.7.5', '0.8.0', '0.9.0', '0.9.1', '0.10.0', '0.11.0', '0.12.0', '0.13.0', '0.14.0'):
             bounds=json.loads(files['配款统计.json'])
             require(bounds==meta.get('binding'), '批次与配款统计不符')
             bound={r['证据']:r['配款']['款号'] for r in records if r.get('配款')}
@@ -191,12 +265,13 @@ def audit(path, check_framework=False, originals=None):
     else:
         require('款式打标.csv' not in files and 'styleTags' not in meta, '受限包不应包含款式打标')
         require(not {'款式证据.jsonl', '未配款评审.jsonl', '评审回顾.json','配款统计.json','未配款清单.csv'}.intersection(files) and 'binding' not in meta, '受限包混入其他资料')
+    check_journey(files, records, meta)
     photo_keys = {'款式图片.csv', '款式图片.jsonl', '图片待核.csv', '款式图片.schema.json'}
     if 'photos' in meta:
         require(zone == 'common' and photo_keys.issubset(files), '图片索引分区异常或缺件')
         images = lines(files['款式图片.jsonl'])
         schema = json.loads(files['款式图片.schema.json'])
-        views = {'0.13.0': VIEWS_V3, '0.12.0': VIEWS_V3, '0.11.0': VIEWS_V3, '0.10.0': VIEWS_V3, '0.9.1': VIEWS_V3, '0.9.0': VIEWS_V3, '0.8.0': VIEWS_V3, '0.7.5': VIEWS_V3, '0.7.4': VIEWS_V3, '0.7.3': VIEWS_V3, '0.7.2': VIEWS_V3, '0.7.1': VIEWS_V3, '0.7.0': VIEWS_V3, '0.6.0': VIEWS_V2}.get(meta['version'], VIEWS_V1)
+        views = {'0.14.0': VIEWS_V3, '0.13.0': VIEWS_V3, '0.12.0': VIEWS_V3, '0.11.0': VIEWS_V3, '0.10.0': VIEWS_V3, '0.9.1': VIEWS_V3, '0.9.0': VIEWS_V3, '0.8.0': VIEWS_V3, '0.7.5': VIEWS_V3, '0.7.4': VIEWS_V3, '0.7.3': VIEWS_V3, '0.7.2': VIEWS_V3, '0.7.1': VIEWS_V3, '0.7.0': VIEWS_V3, '0.6.0': VIEWS_V2}.get(meta['version'], VIEWS_V1)
         require(schema['properties']['角度']['enum']==views, '图片类型与当前版本不符')
         if views == VIEWS_V3:
             require(schema['properties']['图片类型']['enum'] == GROUPS, '三类图片标准与本机不符')
@@ -204,7 +279,7 @@ def audit(path, check_framework=False, originals=None):
         if check_framework:
             from jsonschema import Draft202012Validator
             # 只用本项目随附的已知结构，禁止按外来包内的引用查找网络资源。
-            schema_name = {'0.13.0': '款式图片.schema.json', '0.12.0': '款式图片.schema.json', '0.11.0': '款式图片.schema.json', '0.10.0': '款式图片.schema.json', '0.9.1': '款式图片.schema.json', '0.9.0': '款式图片.schema.json', '0.8.0': '款式图片.schema.json', '0.7.5': '款式图片.schema.json', '0.7.4': '款式图片.schema.json', '0.7.3': '款式图片.schema.json', '0.7.2': '款式图片.schema.json', '0.7.1': '款式图片.v0.7.1.schema.json', '0.7.0': '款式图片.v3.schema.json'}.get(meta['version'], '款式图片.v2.schema.json')
+            schema_name = {'0.14.0': '款式图片.schema.json', '0.13.0': '款式图片.schema.json', '0.12.0': '款式图片.schema.json', '0.11.0': '款式图片.schema.json', '0.10.0': '款式图片.schema.json', '0.9.1': '款式图片.schema.json', '0.9.0': '款式图片.schema.json', '0.8.0': '款式图片.schema.json', '0.7.5': '款式图片.schema.json', '0.7.4': '款式图片.schema.json', '0.7.3': '款式图片.schema.json', '0.7.2': '款式图片.schema.json', '0.7.1': '款式图片.v0.7.1.schema.json', '0.7.0': '款式图片.v3.schema.json'}.get(meta['version'], '款式图片.v2.schema.json')
             local = json.loads(Path(__file__).with_name(schema_name).read_text(encoding='utf8'))
             if meta['version']=='0.5.0':
                 if '人工指定' in local['properties']['来源']['enum']:

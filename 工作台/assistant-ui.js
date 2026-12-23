@@ -277,21 +277,22 @@ function bindingTask(task,chosen){
 function reviewTask(task,chosen){
   const result=batch.result;
   const single=!!(task.code||task.follow||task.move||chosen!=null||!task.broad&&lastTopic?.code&&result.cards.some(c=>c.款号===lastTopic.code));
-  const i=single?(chosen??lookupTask(task)):-1;
-  if(single&&i<0)return;
+  const development=task.development&&task.code;
+  const i=single&&!development?(chosen??lookupTask(task)):-1;
+  if(single&&!development&&i<0)return;
   const card=result.cards[i];
-  const events=card?card.评审:result.rows.filter(r=>r.zone==='common'&&r.table==='D01'&&r.status==='ok'&&!r.frozen&&!r.redacted)
-    .map(r=>({版次:r.values.版次,时间:r.values.评审时间,结果:r.values.结果,原因:r.values.原因,证据:r.id,款号:r.link?.款号,开发号:r.values.开发号}));
+  const events=card?card.评审:result.rows.filter(r=>r.zone==='common'&&r.table==='D01'&&r.status==='ok'&&!r.frozen&&!r.redacted&&(!development||r.values.开发号===development))
+    .map(r=>({评审阶段:r.values.评审阶段,评审岗位:r.values.评审岗位,颜色:r.values.颜色,版次:r.values.版次,时间:r.values.评审时间,结果:r.values.结果,原因:r.values.原因,证据:r.id,款号:r.link?.款号,开发号:r.values.开发号}));
   const matched=events.filter(e=>assistant.verdictMatches(e.结果,task.verdict)&&(!task.edition||String(e.版次).toLowerCase()===task.edition));
   if(card)navigateStyle(i);
   lastTopic={kind:'reviews',code:card?.款号||''};
-  const prefix=card?card.款号+' · ':'本批业务资料 · ';
+  const prefix=card?card.款号+' · ':development?'开发号 '+development+' · ':'本批业务资料 · ';
   if(!matched.length)return say(prefix+(events.length?'没有符合条件的评审':'没有可用的评审记录'),
     events.length?'原表保留了 '+fmt(events.length)+' 次评审，可继续问“看全部评审”。':'可导入带版次、时间、结果和原因的设计评审表。');
   const group=matched.slice(0,3),counts=new Map();
   for(const e of matched)counts.set(e.结果,1+(counts.get(e.结果)||0));
   const breakdown=[...counts].map(([k,n])=>k+' '+fmt(n)+' 次').join('，');
-  const body=group.map(e=>[!card&&(e.款号||e.开发号||'未配款'),e.版次,e.结果,e.原因?('“'+e.原因+'”'):'原表未写原因'].filter(Boolean).join(' · ')).join('\n');
+  const body=group.map(e=>[!card&&(e.款号||e.开发号||'未配款'),e.版次,e.评审阶段,e.评审岗位,e.颜色,e.结果,e.原因?('“'+e.原因+'”'):'原表未写原因'].filter(Boolean).join(' · ')).join('\n');
   say(prefix+breakdown,body+(matched.length>group.length?'\n先列 3 次，完整记录可在 Excel 的「评审回顾」查看。':''),
     group.map(e=>sourceAction(e.证据)),{picks:group.map(e=>sourceAction(e.证据)[1])});
 }
@@ -467,7 +468,7 @@ async function runTask(task,chosen){
   if(task.sample||task.kind==='sample'){
     if(library||hasInput())return say('示例必须单独打开','先保存当前进度并清空批次，锁定款式库后再试。');
     if(task.kind!=='sample')queueTask({...task,sample:false});
-    return photoOperate('caseTry',{dataset:{}});
+    return photoOperate(task.kind==='journey'?'flowTry':'caseTry',{dataset:{}});
   }
   if(!hasInput()){
     if(task.kind==='progress')return say('先重新选同一批原表和图片','文件顺序、批次代号、列对应要与保存时一致。整理后在「核对进度」中读取进度文件。');
@@ -488,6 +489,14 @@ async function runTask(task,chosen){
   if(task.kind==='issues'||task.kind==='unbound')return issueTask(task.kind==='unbound');
   if(task.kind==='missing')return missingTask(task);
   if(task.kind==='tags')return tagTask(task,chosen);
+  if(task.kind==='journey'){
+    if(!task.code&&task.follow){
+      const i=lookupTask(task);
+      if(i<0)return;
+      return showJourney(batch.result.cards[i].款号,task.tab);
+    }
+    return showJourney(task.code||'',task.tab);
+  }
   if(task.kind==='reviews')return reviewTask(task,chosen);
   if(task.kind==='evidence')return bindingTask(task,chosen);
   if(task.kind==='cards')return styleTask(task,chosen);

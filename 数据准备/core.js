@@ -1,6 +1,25 @@
 'use strict';
 // 同一套规则用于离线页和命令行。仅处理已裁列、已脱敏的同一批资料。
 function createKit(db) {
+  // 清洗、取数和款式库共用这些判定条件。结果、原因和数量不能替代评审事件。
+  function recordKeys(s,v){
+    if(s.id==='B02')return ['SKU编码'];
+    if(s.id==='D01'){
+      const id=v.款号?'款号':'开发号';
+      return v.评审事件号?[id,'评审事件号']:
+        [id,'版次','评审时间','稿件代号','评审阶段','评审岗位','颜色','渠道'];
+    }
+    if(s.id==='S02.order'){
+      const revision=['交期修订编号','修订序号','修订时间','修订原因'].find(k=>v[k]);
+      const base=['采购单号','行号','交付批','交付节点'];
+      // 仅有原因时作为并列说明保留，不据此判断先后或增加订量。
+      return revision?[...base,revision]:base;
+    }
+    return s.keys||s.key.split('+').map(k=>k.split('（')[0]);
+  }
+  function reviewDay(v){
+    return JSON.stringify(recordKeys({id:'D01'},v).map(k=>[k,k==='评审时间'?v[k].slice(0,10):v[k]??null]));
+  }
   const fail = msg => { throw new Error(msg) };
   const getSource = id => db.sources.find(x => x.id === id);
   const unsafe = (s,code=false) => {
@@ -97,7 +116,7 @@ function createKit(db) {
         if(Object.entries(r).some(([k,v])=>v && (v.length>800||unsafe(v,db.fields[k].type==='标识文本')||/^[=+@]|^-\D|[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v)))) {
           fail(src.name+'第 '+line+' 条疑含敏感内容、公式或过长字段。请在源表检查脱敏，整批未生成。');
         }
-        const numKeys=['款号','开发号','SKU编码','条码','版次','稿件代号'];
+        const numKeys=['款号','开发号','SKU编码','条码','版次','稿件代号','评审事件号'];
         const errors=src.required.filter(k=>!r[k]).map(k=>'缺'+k);
         if(numKeys.some(k=>r[k]&&(/^[+-]?\d+(?:\.\d+)?(?:e[+-]?\d+|\.0+)$/i.test(r[k])||/[\n\t]/.test(r[k])))) errors.push('编号可能被转成数字，请用原始文本');
         if(id==='D01') {
@@ -113,7 +132,7 @@ function createKit(db) {
           }
         }
         const key=id==='B02'?r.SKU编码:((r.款号||r.开发号)&&r.版次&&r.评审时间?
-          JSON.stringify([r.款号?'款号':'开发号',r.款号||r.开发号,r.版次,r.评审时间]):null);
+          JSON.stringify(recordKeys(src,r).map(k=>[k,r[k]??null])):null);
         if(errors.length) {if(key) badKeys.add(key);hold(line,errors.join('，'));continue}
         const ref={line};
         if(id==='D01' && recordIds) ref.record=recordIds[i-1];
@@ -158,6 +177,6 @@ function createKit(db) {
       matched,development:development.length,unmatched:unmatched.length,missingWhy};
     return {manifest,tables:{B02,D01},cards,development,unmatched,issues};
   }
-  return {decode,parse,headers,run,stamp,unsafe};
+  return {decode,parse,headers,run,stamp,unsafe,recordKeys,reviewDay};
 }
 if(typeof module!=='undefined') module.exports={createKit};

@@ -177,6 +177,14 @@ async function invoke(msg){
       }
       return null;
     }
+    case 'journey':{
+      if(msg.library){
+        if(!desk.book())throw Error('请先打开款式库。');
+        return engine.journey.report([...desk.book().rows.values()]);
+      }
+      if(!result?.zones.common)throw Error('请先整理普通业务资料。');
+      return engine.journey.report(result.rows);
+    }
     case 'bundle':return await output.bundle(msg.zone==='common'?cat.tags.apply(result,msg.tags):result,msg.zone);
     case 'excel':return output.excel(msg.zone==='common'?cat.tags.apply(result,msg.tags):result,msg.zone);
     case 'checkpoint':return mapping.checkpoint(result,msg.options,msg.zone,msg.tags);

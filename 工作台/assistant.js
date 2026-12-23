@@ -3,7 +3,7 @@
 function makeDeskAssistant(){
   const capabilities={
     summary:'整理这批资料',issues:'查需要核对的记录',unbound:'查未配款',missing:'找缺图的款',duplicates:'查重复记录',
-    tags:'看款式打标',reviews:'看过稿记录',cards:'按款看图',evidence:'核对配款依据',delivery:'查看导出结果',columns:'核对字段',
+    tags:'看款式打标',journey:'查看款式历程',reviews:'看过稿记录',cards:'按款看图',evidence:'核对配款依据',delivery:'查看导出结果',columns:'核对字段',
     progress:'保存或恢复进度',officeGuide:'了解办公表授权取数',photoGuide:'了解交图方式',goodsGuide:'分清款号和货号',templates:'找交图模板',departments:'看部门导出清单',sample:'试用示例',help:'看看能做什么'
   };
   // 完整短句用于中文语义近邻，只有用户再次选中建议才会继续。
@@ -13,6 +13,7 @@ function makeDeskAssistant(){
     missing:['哪几件衣服还没拍照','列出没有图片的商品','找还没交产品图的款式','给摄影师准备还要拍摄的款式名单'],
     duplicates:['查找重复记录','哪些行被合并了','内容录了两遍'],
     tags:['给衣服打标签','还有哪些款要选角色和特征'],
+    journey:['查看款式历程','核对交期变更','复盘品牌经验'],
     reviews:['设计稿没通过的理由','查看评审意见和修改记录'],
     cards:['我要看这个款的图片','查款式档案和尺码'],
     delivery:['把结果做成表格','整理好的文件在哪儿下载'],
@@ -61,7 +62,7 @@ function makeDeskAssistant(){
     if(/^(?:取消|停下|不用了|算了|不了|停)[!。?]*$|(?:不要|不用|别|取消|禁止|先不|不想|暂不)(?:再|帮我|自动|给我|把|直接|去|做|生成|清洗|下载|导出|查|看|找|打|保存|处理|整理|确认|补|改|选|用|跑|试)/.test(s))return {kind:'stop'};
     if(/飞书|钉钉|企业微信|企微|办公表|办公取数|mcp/.test(s)&&/连接|接入|登录|读取|拉取|获取|授权|直接导入|批量取|对接|同步|办公取数|mcp/.test(s)&&!/聊天|消息|通讯录|抓取|全盘|口令|附件/.test(s))return {kind:'officeGuide'};
     if(/企业微信|企微/.test(s)&&/聊天|消息|通讯录|抓取|附件/.test(s))return {kind:'unsupported'};
-    const sample=/示例|演示|样例|例子|用案例|试一遍|试试看|先体验|练习一下/.test(s);
+    const sample=/示例|演示|样例|例子|用案例|试一遍|试试看|先体验|练习一下|(?:试试|试用|演练).{0,4}(?:单款复盘|款式复盘)|单款复盘演练/.test(s);
     const follow=/这[一件个]*款|该款|它的|这一件|刚才那款|这件|这一款|上面那款|这个款/.test(s);
     const broad=/整批|全批|这批|本批|汇总|所有|全部|哪些|哪几|哪一款/.test(s);
     const move=/下(?:一)?款|下一件/.test(s)?1:/上(?:一)?款|上一件/.test(s)?-1:0;
@@ -73,7 +74,7 @@ function makeDeskAssistant(){
       !/^(?:sku|excel|xlsx?|csv|zip|wps|ai|json|[vV]\d{1,2}|html|erp|demo|pdf|ok|spu|s|m|l|xl)$/i.test(x)&&
       (/\d/.test(x)||terms.length===1&&(/^[a-z]{2,}$/i.test(raw)||/款号|编码|查|货号|搜索/.test(s))));
     const marked=raw.match(/(?:查找|查询|查|找|看|搜索)\s*(?:款号|sku(?:编码)?|货号)\s*(?:为|是|[:#])?\s*([\u3400-\u9fffa-z0-9][\u3400-\u9fffa-z0-9_.\/-]{0,59})[?。!]?$/i)?.[1];
-    const code=quoted||(marked&&!/评审|过稿|照片|图|细节|颜色|尺码|原因|的|问题|有没有|怎么|为什|多少/.test(marked)?marked:'')||codes[0]||'';
+    const code=quoted||(marked&&!/评审|过稿|照片|图|细节|颜色|尺码|原因|的|问题|有没有|怎么|为什|多少|历程|复盘|交期|首诺|货期/.test(marked)?marked:'')||codes[0]||'';
     const more=!quoted&&codes.length>1&&new Set(codes).size>1;
     const out=kind=>({kind,...(broad?{broad:true}:{}),...(sample?{sample:true}:{}),...(code?{code}:{}),...(follow?{follow:true}:{}),...(move?{move}:{})});
     if(/(?:图|照|拍).{0,8}(?:最多|几张|张数|角度|怎么交|怎么(?:起名|命名|放|传)|格式|文件名|能合|可[以否]合|合在一起|能不能合|必填|必须交|必须传)|(?:一款|每款|需[要不]|可以放|最多|至少|怎么交|怎样交|图片怎么|需要几).{0,7}(?:张图|张照|款图|平铺图|上身照)|交图要求|图片命名|正反面.{0,5}(?:合图|合一|分开)|(?:只|没有|没带)(?:有)?(?:图片|款图)(?:可以|能|怎么(?:办|导))/.test(s)&&
@@ -82,6 +83,8 @@ function makeDeskAssistant(){
     const how=guide(s);
     if(how&&!/过稿|审稿|评审原因|细节图|复核标签|查询|查款|利润率|销量|预测|补货量|退货率|打标|要我确认|我需要核对/.test(s))return how;
     if(/利润率|毛利|销售额|净利|手价|销量|卖得|退货率|投产比|成本|工资|总金额|营收|预测|推荐补单|补货量|爆款|改价|调用接口|下单|利润多少|给.*定价|生成图片|生成款图|帮我设计/.test(s))return {kind:'outside'};
+    if(/款式历程|款式复盘|单款复盘|品牌经验|过稿复盘|复盘评审|业务模式|(?:交期|货期)(?:核对|变更|修订|改了|改到|是|记录)|核对(?:交期|货期)|首诺|原承诺日|预计到货日|到货记录|验收记录|合格了多少|追溯转款/.test(s))
+      return more?{kind:'multiple'}:{...out('journey'),tab:/首诺|交期|货期|原承诺日|到货|验收记录|合格了多少/.test(s)?'plan':/品牌经验|评审|过稿|单款复盘/.test(s)?'review':'all'};
     if(/模板|空白表|交图规范|怎么交图/.test(s)&&!/缺图|补图/.test(s))return out('templates');
     if(/部门|岗位|取数清单|导出清单|下载清单|准备哪些|给我什么表|导什么|导哪些|要什么表/.test(s))return out('departments');
     if(/进度|下次|继续上次|恢复上次|接着做|接着上次|还没做完|没做完/.test(s))return out('progress');
@@ -101,7 +104,7 @@ function makeDeskAssistant(){
         /已通过|通过了|通过的|为什么通过|通过原因|通过理由/.test(s)?'passed':'';
       const edition=s.match(/(?:^|[^a-z0-9])v(\d{1,2})(?![a-z0-9])/)?.[1]||s.match(/第([一二三四五六七八九十]|\d{1,2})版/)?.[1];
       const index=' 一二三四五六七八九十'.indexOf(edition);
-      return {...out('reviews'),verdict,...(edition?{edition:'v'+(index>0?index:edition)}:{})};
+      return {...out('reviews'),verdict,...(code&&/开发号/.test(s)?{development:true}:{}),...(edition?{edition:'v'+(index>0?index:edition)}:{})};
     }
     if(/标签|打标|补标|待标|标注|角色|款式特征|识别特征|辨认特征|引流款|动销款|利润款|基础款|图案款|结构款|质感款/.test(s)){
       if((code||follow||move)&&!/打标|补标|标注|开始核|我要选/.test(s))return {...out('cards'),tags:true};

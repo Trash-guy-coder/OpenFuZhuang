@@ -165,3 +165,26 @@ test('淘系和抖店日表各自保留来源口径，不能同时用固定值�
    assert.throws(()=>validate({...c,fields:{...c.fields,店铺:'店铺'}}));
  }
 });
+
+test('飞书、钉钉、企业微信模拟同场评审和采购改期。相同事件冲突仍要核对',async()=>{
+  const mock=(source,rows)=>{
+    const records=rows.map((fields,i)=>source==='feishu'?{record_id:'rec'+i,fields}:
+      source==='dingtalk'?{id:'row'+i,fields}:{record_id:'r-'+i,values:fields});
+    if(source==='feishu')return fake(auth,{code:0,data:{has_more:false,items:records}});
+    if(source==='dingtalk')return fake({accessToken:'mock-token'},{hasMore:false,records});
+    return fake({errcode:0,access_token:'mock-token'},{errcode:0,has_more:false,records});
+  };
+  for(const source of ['feishu','dingtalk','wecom']){
+    const a={...data,阶段:'设计评审',岗位:'设计经理',编号:''};
+    const b={...data,阶段:'商业评审',岗位:'商品负责人',过稿结果:'暂缓',评审理由:'等复核报价',编号:''};
+    const config={...common,source,fields:{...fields,评审阶段:'阶段',评审岗位:'岗位',评审事件号:'编号'}};
+    const reviews=await go(config,mock(source,[a,b]));
+    assert.deepEqual(reviews.rows.map(x=>[x.评审阶段,x.结果]),[['设计评审','通过'],['商业评审','暂缓']],source);
+    const conflict=await go(config,mock(source,[{...a,编号:'R1'},{...b,编号:'R1'}]));
+    assert.equal(conflict.rows.length,0);
+    const raw={采购单号:'PO1',行号:'1',交付批:'B1',供方代号:'F1',SKU编码:'K17M',订量:'50',单位:'件',交付节点:'合格入仓',预计日:'2026-09-15',修订序号:'1'};
+    const plan={source,scope:common.scope,report:'S02.order',fields:Object.fromEntries(Object.keys(raw).map(k=>[k,k]))};
+    const revisions=await go(plan,mock(source,[raw,{...raw,预计日:'2026-09-12',修订序号:'2'}]));
+    assert.deepEqual(revisions.rows.map(x=>x.修订序号),['1','2'],source);
+  }
+});

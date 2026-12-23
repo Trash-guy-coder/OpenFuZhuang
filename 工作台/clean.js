@@ -1,15 +1,16 @@
 'use strict';
 function makeCleaner(db,kit,cat) {
+  const journey=(typeof makeJourney==='function'?makeJourney:require('./journey.js').makeJourney)();
   const linker=(typeof makeLinker==='function'?makeLinker:require('./linkage.js').makeLinker)(cat);
   const {assert,plain,own,compact,unsafeValue,codeOk,context,headersOf,catalog,verify}=cat;
   const lexicon={D01:['结果'],B02:['颜色','尺码'],B03:['颜色'],B04:['尺码']};
   const reasons=['已核对原表','已由部门确认','只保留确认版','不在本批范围'];
   const isId=k=>db.fields[k]?.type==='标识文本';
   const numeric=k=>['数值','非负数','十进制金额'].includes(db.fields[k]?.type);
-  const requiredId=(s,r)=>s.id==='D01'?[r.款号?'款号':'开发号',...s.keys]:s.keys;
+  const requiredId=kit.recordKeys;
   const tuple=(v,keys)=>JSON.stringify(keys.map(k=>[k,v[k]??null]));
-  const datePast=new Set(['业务日','评审时间','观察日','业务时间','快照时间','开播时间','下播时间','开始时间','结束时间','验证日']);
-  const noFraction=new Set(['展示顺序','件数','批准量','实退量','实检量','可复架量','异常量','观看人数','观看人次','访客数','成交笔数','整体成交订单数','成交订单数','展示次数','点击次数']);
+  const datePast=new Set(['业务日','评审时间','观察日','业务时间','快照时间','开播时间','下播时间','开始时间','结束时间','验证日','修订时间','转款确认日']);
+  const noFraction=new Set(['修订序号','展示顺序','件数','批准量','实退量','实检量','可复架量','异常量','观看人数','观看人次','访客数','成交笔数','整体成交订单数','成交订单数','展示次数','点击次数']);
   const blankMarker=v=>['-','--','—','暂无'].includes(v);
   const add=(r,msg)=>{if(!r.errors.includes(msg))r.errors.push(msg)};
   const note=(r,msg)=>{if(!r.notes.includes(msg))r.notes.push(msg)};
@@ -88,6 +89,10 @@ function makeCleaner(db,kit,cat) {
       }
       if(noFraction.has(k))v=v.replace(/\.0+$/,'');
     }
+    if(k==='修订序号'){
+      if(!/^\d{1,12}$/.test(v))add(r,'修订序号须为不超过 12 位的非负整数');
+      else v=String(Number(v));
+    }
     const mapped=rules.get(JSON.stringify([s.id,k,v]));
     if(k==='结果'&&s.id==='D01'){
       r.originalResult=v;
@@ -114,15 +119,29 @@ function makeCleaner(db,kit,cat) {
     business.check(s,r,ctx);
     switch(s.base){
       case 'B01':
+        if(['开发转款','已确认开发号'].includes(v.来源)){
+          if(v.店铺)add(r,'开发转款只适用于品牌内的开发号，不应混入店铺');
+          if(v.生效日>ctx.day||v.失效日&&v.失效日<=ctx.day)note(r,'转款未生效或已过期，不作为开发号对照');
+        }
         if(v.失效日&&v.生效日>=v.失效日)add(r,'生效日须早于失效日');
         if(/淘|天猫|抖|罗盘|生意参谋|京东|唯品|小红书|视频号|拼多多/.test(v.来源)&&!v.店铺)add(r,'平台编号对照缺少店铺');
         break;
       case 'D01':
         if(!v.原因)note(r,'评审原因未说明，保留空值');
-        if(!v.款号)note(r,'仅有开发号，单独保留');
+        if(v.转款状态&&(!v.开发号||!v.款号))note(r,'缺少转款两端编号，保留原稿');
         break;
       case 'D03':if(!v.到期日||v.到期日<=ctx.day)note(r,'授权到期或期限未核，不复用素材');break;
-      case 'S02.order':if(!v.首诺日)note(r,'缺少首诺日，不计算准时率');break;
+      case 'S02.order':
+        if(!v.首诺日)note(r,'缺少首诺日，不计算准时率');
+        if(v.修订原因&&!v.修订时间&&!v.修订序号)note(r,'修订原因仅作并列说明，不能据此排序');
+        break;
+      case 'C01':if(v.原因分类)note(r,'原因分类可能重叠，不能相加当作退货总量');break;
+      case 'O01':if(!v.店铺)note(r,'未提供来源店铺，不能跨店合并。导出只含一个店铺时可指定整表固定值');break;
+      case 'M07':if(v.轮次)note(r,'按原轮次保留，意向、签单、追单和撤单不能直接累计');break;
+      case 'T01':
+        if(!v.颜色&&!v.放行范围&&v.样板状态)note(r,'没有明确的适用颜色或放行范围，不外推到整款');
+        if(!v.样衣号&&!v.颜色)note(r,'未提供样衣号和颜色，无法区分完全相同的样衣行');
+        break;
       case 'S02.receipt':
         if(v.合格量&&+v.合格量>+v.数量)add(r,'合格量超过本行数量');
         if(/冲回|冲销/.test(v.动作)&&!v.原收货行号)add(r,'冲回需对应原收货行');
@@ -165,7 +184,9 @@ function makeCleaner(db,kit,cat) {
     for(const group of byKey.values()){
       if(group.length<2)continue;
       const first=group[0];
-      if(group.some(r=>r.errors.length||variants.get(r)!==variants.get(first))){
+      if(first.table==='O01'&&!first.values.店铺&&group.some(r=>r.part!==first.part)){
+        for(const r of group){add(r,'多个来源的海外库存缺少店铺，请核对每张表的来源店铺');r.group=first.id}
+      }else if(group.some(r=>r.errors.length||variants.get(r)!==variants.get(first))){
         for(const r of group){add(r,'同一业务键有不同内容或异常，请整组确认');r.group=first.id}
       }else{
         for(const r of group.slice(1))r.duplicateOf=first.id;
@@ -175,10 +196,7 @@ function makeCleaner(db,kit,cat) {
     const tables=groupBy(unique,r=>r.table);
     const list=id=>tables.get(id)||[];
     business.compare(list,groupBy,tuple);
-    const dates=groupBy(list('D01'),r=>{
-      const v=r.values;
-      return JSON.stringify([v.款号?'款':'开发',v.款号||v.开发号,v.版次,v.评审时间.slice(0,10)]);
-    });
+    const dates=groupBy(list('D01'),r=>cat.reviewDay(r.values));
     for(const group of dates.values()){
       if(group.length>1&&group.some(r=>r.values.评审时间.length===10))
         for(const r of group){add(r,'同稿当日多次评审需具体时间');r.group=group[0].id}
@@ -199,6 +217,33 @@ function makeCleaner(db,kit,cat) {
     const styles=new Set(skus.values());
     const orderKey=r=>tuple(r.values,['采购单号','行号','交付批']);
     const orders=groupBy(list('S02.order'),orderKey);
+    // 交期变更不创造新采购。原始身份或首诺矛盾时只保留核对记录。
+    for(const group of orders.values()){
+      const disagree=(items,k)=>new Set(items.map(r=>r.values[k]).filter(Boolean)).size>1;
+      if(['供方代号','SKU编码','单位'].some(k=>disagree(group,k))){
+        for(const r of group)add(r,'同一采购行和交付批的供方、SKU 或单位有冲突');
+      }
+      if(group.length<2)continue;
+      for(const items of groupBy(group,r=>r.values.交付节点).values()){
+        if(items.length<2)continue;
+        const inconsistent=['订量','首诺日'].some(k=>disagree(items,k));
+        for(const r of items){
+          if(inconsistent)add(r,'同一采购节点的首诺日或订量有冲突，请核对原回签');
+          else note(r,'同一交付批的改期记录，订量只计一次');
+        }
+      }
+    }
+    for(const [type,keys,dims] of [
+      ['M02',['店铺','业务日','商品代号','统计口径','观察日'],['SKU编码']],
+      ['G02',['计划期','款号','版次'],['渠道','颜色','尺码','SKU编码']],
+      ['R03',['门店代号','业务日','履约方式'],['渠道']],
+      ['O01',['海外地点','渠道SKU','快照时间'],['店铺']]
+    ]){
+      for(const group of groupBy(list(type),r=>tuple(r.values,keys)).values()){
+        if(group.length>1&&dims.some(k=>group.some(r=>r.values[k])&&group.some(r=>!r.values[k])))
+          for(const r of group)note(r,'同批存在不同明细范围，汇总与细行分开查看，不能叠加');
+      }
+    }
     const sessions=groupBy([...list('L01'),...list('compass-L01')],r=>tuple(r.values,['账号代号','场次号']));
     for(const r of unique){
       const v=r.values,s=catalog[r.table];
@@ -273,10 +318,15 @@ function makeCleaner(db,kit,cat) {
       }
       if(r.table!=='D01')continue;
       const v=r.values;
-      if(r.link&&cards.has(r.link.款号))cards.get(r.link.款号).评审.push({版次:v.版次,时间:v.评审时间,结果:v.结果,原因:v.原因,证据:r.id});
+      if(r.link&&cards.has(r.link.款号))cards.get(r.link.款号).评审.push({版次:v.版次,时间:v.评审时间,结果:v.结果,原因:v.原因,证据:r.id,...reviewContext(r)});
     }
     for(const c of cards.values())c.评审.sort((a,b)=>a.时间.localeCompare(b.时间));
     return [...cards.values()];
+  }
+  function reviewContext(r){
+    const details={已配款号:r.link?.款号,转款证据:r.values.开发号?r.link?.对照:null};
+    for(const k of ['系列','季节','穿着场景','评审阶段','评审岗位','评审事件号','颜色','渠道','原因类型'])if(r.values[k])details[k]=r.values[k];
+    return Object.fromEntries(Object.entries(details).filter(([,v])=>v));
   }
   function reviewFor(rows){
     const events=rows.filter(r=>r.table==='D01'&&r.status==='ok').sort((a,b)=>a.values.评审时间.localeCompare(b.values.评审时间));
@@ -285,7 +335,7 @@ function makeCleaner(db,kit,cat) {
     for(const g of buckets.values()){
       const v=g[0].values;
       groups.push({波段:v.波段,结果:v.结果,条数:g.length,有原因:g.filter(r=>r.values.原因).length,
-        证据:g.map(r=>({定位:r.id,评审时间:r.values.评审时间,款号:r.values.款号,开发号:r.values.开发号,版次:r.values.版次,原因:r.values.原因}))});
+        证据:g.map(r=>({定位:r.id,评审时间:r.values.评审时间,款号:r.values.款号,开发号:r.values.开发号,版次:r.values.版次,原因:r.values.原因,...reviewContext(r)}))});
     }
     return {total:events.length,missing:events.filter(r=>!r.values.原因).length,development:events.filter(r=>!r.values.款号).length,groups};
   }
@@ -451,8 +501,8 @@ function makeCleaner(db,kit,cat) {
     const cards=cardsFor(rows);
     cat.tags.collect(cards,rows,tagInputs,cat.pictureTable);
     for(const r of rows)if(r.tagName!==undefined)delete r.tagName;
-    return {...batch,sources,profiles,review:reviewFor(rows),stats:statsFor(rows),zones,cards};
+    return {...batch,sources,profiles,journey:journey.profile(rows),review:reviewFor(rows),stats:statsFor(rows),zones,cards};
   }
-  return {clean,lexicon,reasons,ruleMap,statsFor,groupBy,cardsFor,reviewFor,linker};
+  return {clean,journey,lexicon,reasons,ruleMap,statsFor,groupBy,cardsFor,reviewFor,linker};
 }
 if(typeof module!=='undefined')module.exports={makeCleaner};

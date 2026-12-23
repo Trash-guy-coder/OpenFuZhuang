@@ -110,7 +110,7 @@ function libManage(){
     <div class="btns">${btn('libBackup',icon('download')+'加密备份','primary')}</div>
     <p class="hint">备份包含历史批次和本地图片特征，不含原始报表或高清原图。请用原口令恢复，用另一个浏览器配置可演练恢复。</p>
     <div class="journal"><h3>累计业务资料</h3><p>导出当前款式、有效记录、未配清单、图片索引和来源。下载内容为明文，仅限经授权的内部使用。</p>
-    ${btn('libExport','导出累计资料','soft',x.count?'':'disabled')}</div>
+    ${btn('libJourney','累计复盘','soft',x.count?'':'disabled')}${btn('libExport','导出累计资料','soft',x.count?'':'disabled')}</div>
     ${hasInput()?notice('清空临时批次后才能回退或删除库。'):`<details><summary>回退与删除</summary><p>回退会移除最新一批的全部变化。删除会将这个品牌库从本浏览器中移除。操作前建议先做加密备份。</p>
     <div class="btns">${btn('libUndoAsk','回退最近一批','danger',x.latest?'':'disabled')}${btn('libRemoveAsk','删除本机库','danger')}</div></details>`}`);
 }
@@ -163,6 +163,7 @@ async function libOperate(op,el){
     case 'libBrowse':return libBrowse();
     case 'libPage':return libBrowse({...libFilter,page:+page});
     case 'libSearch':return libBrowse({...libFilter,query:$('libText').value.trim(),page:0});
+    case 'libJourney':return showJourney('','all',true);
     case 'libItem':return libBrowse({style});
     case 'libEvents':return libBrowse({mode:'events'});
     case 'libPending':return libBrowse({mode:'unbound'});

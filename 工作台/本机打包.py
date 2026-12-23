@@ -35,7 +35,7 @@ sel=['build.mjs','navigation.mjs','共用导航.css','core.js','feishu.mjs','run
 sel.extend(["choose.mjs","collect.mjs","commerce.mjs","connectors.test.mjs","office.mjs","ReadData.cmd","transport.mjs","xlsx_reader.py","连接器说明.md","示例/从本地读评审.json","示例/抖店商品日表.csv","示例/抖店商品日表.json","示例/淘系商品日表.csv","示例/淘系商品日表.json"])
 standards=json.loads((base/'数据准备'/'标准.json').read_text(encoding='utf8'))
 sel.extend('部门清单/'+d['file'] for d in standards['departments']+standards['specialists'])
-practice=['示例/部门演练/'+x+'.xlsx' for x in ('01_业务部门演练','02_财务演练_虚构','03_人事演练_虚构')]
+practice=['示例/部门演练/'+x+'.xlsx' for x in ('01_业务部门演练','02_财务演练_虚构','03_人事演练_虚构','04_单款复盘演练')]
 sel.extend(['部门演练.py','部门使用说明.txt',*practice])
 office_runtime=['office-cli.mjs','office-records.mjs','office-batch.mjs','office-service.mjs','office-ui.js','office.css','office.html','办公取数.md']
 office_runtime.extend(['三表试读/01_飞书_商品色码.xlsx','三表试读/02_钉钉_设计评审.xlsx','三表试读/03_企微_退回验货.xlsx'])
@@ -43,7 +43,7 @@ office_files=office_runtime+['office.test.mjs','办公取数压力.mjs','办公�
 sel.extend(office_files)
 sel.extend(["reports.js","reports.test.mjs","metrics.mjs","watch.mjs","经营报表.md","示例/sycm-M02.csv","示例/sycm-M02.json","示例/compass-M02.csv","示例/compass-M02.json","示例/compass-L01.csv","示例/compass-L01.json","示例/qianchuan-L03.csv","示例/qianchuan-L03.json"])
 
-studio=['app.js','build.mjs','catalog.js','department-exports.js','clean.js','intake.js','node.mjs','output.js','rules.js','theme.css','worker.js','批量.mjs','方案.md','使用说明.md','独立复核.py','第三方说明.md','验收记录.md','页面.html','本机打包.py',
+studio=['app.js','build.mjs','catalog.js','department-exports.js','journey.js','journey-view.js','clean.js','intake.js','node.mjs','output.js','rules.js','theme.css','worker.js','批量.mjs','方案.md','使用说明.md','独立复核.py','第三方说明.md','验收记录.md','页面.html','本机打包.py',
         '示例/退回验货.csv','示例/三表练习.xlsx','示例/生成三表练习.py','研究/开源选型与源码研究.md','研究/源码证据.json','研究/试用与开源研究.pdf',
         'test/basics.test.mjs','test/intake.test.mjs','test/linkage.test.mjs','test/domain.test.mjs','test/review.test.mjs','test/progress.test.mjs','test/标准样例.mjs','test/浏览器验收.py','test/逐表抽查.mjs',
         'vendor/papaparse.js','vendor/xlsx.js','vendor/fflate.js','vendor/lock.json','vendor/xlsx.LICENSE','vendor/fflate.LICENSE','vendor/papaparse.LICENSE']
@@ -71,6 +71,7 @@ models=json.loads((base/'工作台'/'模型'/'lock.json').read_text(encoding='ut
 studio.extend(['quick-start.js','quick-start.css','test/quick-start.test.mjs','test/快速上手验收.py'])
 studio.extend(['batch-tools.js','batch-ui.js','test/batch-tools.test.mjs','test/整批导入验收.py'])
 studio.append('test/大批量核对验收.py')
+studio.extend(['test/scenarios.test.mjs','test/journey.test.mjs','test/cross-team.test.mjs','test/复盘验收.py'])
 studio.extend(['assistant.js','assistant-ui.js','assistant.css','test/assistant.test.mjs','test/本机助手验收.py'])
 assert set(models)=={'bge.LICENSE','clip.LICENSE','ort.LICENSE','ort.NOTICE','ort-wasm-simd-threaded.mjs','ort-wasm-simd-threaded.wasm',
                     'ort.wasm.min.js','vision.onnx','zh.onnx','vocab.txt','参照.json','款式特征.json'}
@@ -84,7 +85,7 @@ for group,items in [('数据准备',sel),('工作台',studio)]:
         shutil.copyfile(base/group/k,out)
 tmpl=work/'数据准备'/'入口模板.html'
 tmpl.write_text(tmpl.read_text(encoding='utf8').replace('<a href="./galaxy_rfc_v3_6.html">按岗位分工</a>',''),encoding='utf-8',newline='\n')
-for name in ['部门与软件适配.md','images/departments.png','images/order-matrix.png','quick-start.md','images/office.png','images/office-result.png','images/start.png','images/result.png','images/assistant.png','images/tags.png','images/columns.png','images/folder.png','images/download.svg']:
+for name in ['款式历程与品牌经验.md','images/journey.png','images/purchase.png','部门与软件适配.md','images/departments.png','images/order-matrix.png','quick-start.md','images/office.png','images/office-result.png','images/start.png','images/result.png','images/assistant.png','images/tags.png','images/columns.png','images/folder.png','images/download.svg']:
     path=work/'docs'/name
     path.parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(base/'docs'/name,path)
@@ -166,7 +167,7 @@ for name in office_runtime+['标准.json','core.js','reports.js','feishu.mjs','c
     (agent/'数据准备'/name).parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(work/'数据准备'/name,agent/'数据准备'/name)
 allowed={'agent.mjs','agent-columns.mjs','agent-inference.mjs','agent-review.mjs','agent-pixels.mjs','助手预览.py','助手操作说明.md','批量.mjs',
-         'node.mjs','local-file.mjs','xlsx-output.js','xlsx-images.js','album.js','catalog.js','department-exports.js','clean.js','comparison.js','image-check.js',
+         'node.mjs','local-file.mjs','xlsx-output.js','xlsx-images.js','album.js','catalog.js','department-exports.js','journey.js','journey-view.js','clean.js','comparison.js','image-check.js',
          'inference.js','intake.js','linkage.js','assistant.js','output.js','registry.js','rules.js','streams.js','understand.js','vault.js',
          '款式图片.schema.json','示例/三表练习.xlsx','batch-tools.js'}
 for name in studio:

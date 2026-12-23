@@ -46,7 +46,7 @@ export async function reviewRows(folder,parts,plans,job,report,choices){
         const list=await recommend(row);
         if(list.length){
           line.suggestions=list;
-          choices.links.push({id:row.id,candidates:list,style:'',approved:false});
+          choices.links.push({id:row.id,candidates:list,style:'',approved:false,...(st.linker.identity(row)?.[0]==='开发号'?{confirmDevelopment:false}:{})});
         }
         suggested++;
       }
