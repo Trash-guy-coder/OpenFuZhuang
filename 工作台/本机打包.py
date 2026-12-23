@@ -48,7 +48,7 @@ studio.extend(['款式图片.schema.json','streams.js','xlsx-images.js','xlsx-ou
         'test/photos.test.mjs','test/款图验收.py','test/大文件样本.py','示例/分开交图示例/商品色码.xlsx','示例/分开交图示例/原图.zip',
         'vendor/zip-native.js','vendor/zipjs.LICENSE','vendor/sax.js','vendor/sax.LICENSE','vendor/noble-hashes.js','vendor/noble-hashes.LICENSE'])
 pair=['01_商品评审与款图.xlsx','02_验货与商品日报.xlsx']
-studio.append('test/发布验收.py')
+studio.extend(['test/发布验收.py','test/办公配款复核.mjs'])
 studio.extend(['inference.js','understand.js','linkage.js','registry.js','vault.js','vision.js','session.js','library-ui.js','matching-ui.js','studio.css',
         'test/跨批验收.py','test/learning.test.mjs','test/vault.test.mjs','先读我.txt','款式库上手指南.pdf','生成款式库指南.py','示例/生成跨批练习.py',
         '模型/README.md','模型/lock.json','模型/准备参照.py'])
