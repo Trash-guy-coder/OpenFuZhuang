@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile,writeFile,mkdtemp,readdir,rm} from 'node:fs/promises';
+import {readFile,writeFile,mkdtemp,readdir,realpath,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {execFileSync} from 'node:child_process';
@@ -9,7 +9,8 @@ import {connect} from 'node:net';
 import {once} from 'node:events';
 import {setTimeout as delay} from 'node:timers/promises';
 import {protocol} from '../办公取数.mjs';
-import {authLink,platforms,executable,runProcess} from './office-cli.mjs';
+import {authLink,platforms,executable,runProcess,connectProvider,wecomPixels} from './office-cli.mjs';
+import {consentArgs} from './office-connect.mjs';
 import {locate,suggest,headers,fetchApproved,reports,identify} from './office-records.mjs';
 import {deliver,prepare,collectBatch,checkPlan,exercise,demoBatch,previous,receive,remember,changeType,verifiedTarget} from './office-batch.mjs';
 import {createOffice,validatePreset} from './office-service.mjs';
@@ -20,7 +21,8 @@ import {runAgent} from '../工作台/agent.mjs';
 async function area(t){
   const dir=await mkdtemp(join(tmpdir(),'ofz-mcp-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
-  return dir;
+  // 交付服务返回真实路径。Windows 的 TEMP 可能经过盘符联接。
+  return realpath(dir);
 }
 const answer=plan=>({confirm:true,id:plan.id,remember:false,maps:plan.tables.map(t=>t.proposed)});
 const recCall=args=>args[0]==='api'?args[1]==='POST':args[0]==='aitable'?args[1]==='record':args[1]==='records';
@@ -240,13 +242,13 @@ test('固定官方登录和本机原生程序，拒绝混用无关的链接、�
   assert.equal(await executable('wecom',{PATH:'',OFZ_WECOM_CLI:process.execPath}),null);
   assert.equal(await executable('dingtalk',{PATH:'',OFZ_DWS_CLI:'./dws.cmd'}),null);
   await assert.rejects(executable('__proto__'));
-  assert.deepEqual(platforms.feishu.login,['auth','login','--scope','base:field:read base:record:retrieve']);
-  assert.deepEqual(platforms.dingtalk.login,['auth','login']);
-  assert.deepEqual(platforms.wecom.login,['auth','init','--noninteractive']);
+  assert.equal(platforms.feishu.login,undefined,'飞书连接不得触发通用智能体授权');
+  assert.deepEqual(platforms.dingtalk.login,['auth','login','--no-browser']);
+  assert.deepEqual(platforms.wecom.login,['auth','init','--noninteractive','--no-browser']);
 });
-async function web(t,driver=fixture().driver){
+async function web(t,driver=fixture().driver,onVisible,sendConsent){
   const root=await area(t),opened=[];
-  const session=await createOffice({root,driver,autoLaunch:false,launch:async p=>{opened.push(p)}});
+  const session=await createOffice({root,driver,onVisible,sendConsent,autoLaunch:false,launch:async p=>{opened.push(p)}});
   t.after(()=>session.close());
   const u=new URL(session.address);
   const call=(body,headers={})=>fetch(u.origin+'/local',{method:'POST',body:JSON.stringify(body),
@@ -263,6 +265,19 @@ async function web(t,driver=fixture().driver){
   }
   return {session,call,action,wait,u,root,opened};
 }
+test('连接页显示回执只通知本机启动器一次，不触发登录或读取',async t=>{
+  let count=0;
+  const {session,call,action,opened}=await web(t,undefined,()=>count++);
+  const initial=session.status();
+  assert.equal((await call({action:'visible'},{'x-office-session':'bogus'})).status,403);
+  assert.equal((await call({action:'visible',source:'feishu'})).status,400);
+  assert.equal(count,0);
+  assert.deepEqual(await action('visible'),{ok:true});
+  assert.deepEqual(await action('visible'),{ok:true});
+  assert.equal(count,1);
+  assert.deepEqual(session.status(),initial);
+  assert.deepEqual(opened,[]);
+});
 test('会话片段不进入 HTML、地址参数或 MCP 回执，拒绝跨站提交与任意调用',async t=>{
   const {u,call,session}=await web(t);
   const res=await fetch(u.origin);
@@ -279,6 +294,176 @@ test('会话片段不进入 HTML、地址参数或 MCP 回执，拒绝跨站提�
   assert.equal((await call({action:'login',source:'constructor'})).status,400);
   assert.equal((await call({a:'x'.repeat(65537)})).status,413);
   assert.equal(session.status().state,'idle');
+});
+test('飞书和钉钉只接受各自平台及本机回调，授权地址完整编码成单个参数',()=>{
+  const feishu='https://accounts.feishu.cn/open-apis/authen/v1/authorize?client_id=cli_example&response_type=code&redirect_uri='+
+    encodeURIComponent('http://127.0.0.1:17562/oauth/feishu')+'&state=sample&code_challenge=test&code_challenge_method=S256';
+  const ding='https://login.dingtalk.com/oauth2/auth?client_id=test&response_type=code&redirect_uri='+
+    encodeURIComponent('http://127.0.0.1:54321/callback')+'&scope=openid+test&prompt=consent';
+  assert.deepEqual(consentArgs('feishu',feishu),['--','--open-url=feishu://applink/client/web_url/open?mode=window&url='+encodeURIComponent(feishu)]);
+  assert.deepEqual(consentArgs('dingtalk',ding),['dingtalk://dingtalkclient/page/link?url='+encodeURIComponent(ding)+'&pc_slide=true']);
+  for(const [source,url,wrong] of [['feishu',feishu,ding],['dingtalk',ding,feishu]]){
+    for(const bad of [wrong,url.replace('127.0.0.1','example.org'),url.replace('https:','http:'),url+'&redirect_uri=x',url+'&client_secret=bad',
+      url+'#test',url.replace('https://','https://a@'),url.replace('?','/other?'),url+' --new-window',url.replace('code&','token&')])
+      assert.equal(consentArgs(source,bad),undefined);
+  }
+  assert.equal(consentArgs('feishu',feishu.replace('S256','plain')),undefined);
+  assert.equal(consentArgs('dingtalk',ding.replace('54321','99999')),undefined);
+  assert.equal(consentArgs('wecom',ding),undefined);
+});
+test('官方工具分块输出的企业微信扫码图仅转成像素，不保留终端文字或写图片',async()=>{
+  const grid=Array.from({length:29},()=>Array(29).fill(0));
+  for(const [x,y] of [[4,4],[4,18],[18,4]]){
+    for(let i=0;i<7;i++)for(let j=0;j<7;j++)grid[y+i][x+j]=Number(Math.max(Math.abs(i-3),Math.abs(j-3))!==2);
+  }
+  const block=[];
+  for(let i=0;i<29;i+=2)block.push(grid[i].map((v,j)=>' ▀▄█'[v+2*(grid[i+1]?.[j]??0)]).join(''));
+  const rows=grid.map(row=>row.join(''));
+  assert.deepEqual(wecomPixels(block),rows);
+  assert.equal(wecomPixels(block.slice(1)),undefined);
+  assert.equal(wecomPixels(block.map(r=>r.replaceAll('█',' '))),undefined);
+  const script="const out="+JSON.stringify('扫码\nhttps://work.weixin.qq.com/ai/qc/gen?scode=TEST\n'+block.join('\r\n')+'\r\n等待确认\n')+
+    ";process.stdout.write(out.slice(0,124));setTimeout(()=>process.stdout.write(out.slice(124)),15)";
+  const links=[],received=[];
+  assert.equal(await runProcess(process.execPath,['-e',script],{login:true,source:'wecom',onQr:q=>received.push(q),onLink:u=>links.push(u)}),true);
+  assert.equal(links.length,1);
+  assert.deepEqual(received,[rows]);
+});
+test('只向客户端转交一次，打开客户端不表示成功，打不开也不另开浏览器',async t=>{
+  const url='https://login.dingtalk.com/oauth2/auth?client_id=test&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1%3A54321%2Fcallback';
+  const {driver}=fixture();
+  const sent=[];
+  let finish;
+  driver.connect=async(s,signal,link)=>{
+    await link(url.replace('127.0.0.1','example.org'));
+    await link(url);await link(url);
+    return new Promise(resolve=>finish=resolve);
+  };
+  const {action,opened,session}=await web(t,driver,undefined,async(s,target)=>{sent.push([s,target]);return sent.length===1});
+  for(const mode of ['client','manual']){
+    await action('connect',{source:'dingtalk'});
+    const r=await action('state');
+    assert.equal(r.handoff,mode);
+    assert.equal(r.state,'login');assert.deepEqual(r.connected,[]);
+    assert.deepEqual(opened,[]);
+    assert.doesNotMatch(JSON.stringify(session.status()),/redirect_uri|authUrl/);
+    await action('cancelLogin');finish(true);
+    assert.equal((await action('state')).authUrl,'');
+  }
+  assert.deepEqual(sent,[['dingtalk',url],['dingtalk',url]]);
+});
+test('仅飞书个人入口可申请本人授权，没有设备链接时不能伪造授权结果',async t=>{
+  const {driver}=fixture(),sent=[];
+  const link='https://accounts.feishu.cn/oauth/v1/device/verify?user_code=TEST-DEMO';
+  let mode='oauth',finish;
+  driver.providers=()=>({feishu:{mode}});
+  driver.connect=async(s,signal,notify,qr,personal)=>{
+    assert.equal(personal,true);
+    await notify(link);
+    return new Promise(r=>finish=r);
+  };
+  const {action,session,call}=await web(t,driver,undefined,async(s,url)=>{sent.push([s,url]);return true});
+  const request={action:'connectFeishuUser',source:'feishu'};
+  assert.equal((await call(request)).status,400);
+  mode='personal';
+  assert.equal((await call({...request,source:'dingtalk'})).status,400);
+  assert.equal((await call({...request,url:link})).status,400);
+  assert.equal((await call(request)).status,200);
+  const waiting=await action('state');
+  assert.equal(waiting.handoff,'client');assert.equal(waiting.state,'login');
+  assert.deepEqual(sent,[['feishu',link]]);
+  assert.doesNotMatch(JSON.stringify(session.status()),/TEST-DEMO|user_code/);
+  await action('cancelLogin');finish(true);
+  assert.deepEqual((await action('state')).connected,[]);
+});
+test('企业微信扫码像素只在本机等待时可见，取消后迟到的回调失效',async t=>{
+  const {driver}=fixture();
+  const qr=Array(29).fill('0'.repeat(29));
+  let late,done;
+  driver.connect=async(s,signal,link,show)=>{
+    late=show;show(qr);link('https://work.weixin.qq.com/ai/qc/gen?scode=EXAMPLE');
+    return new Promise(resolve=>done=resolve);
+  };
+  const {action,session}=await web(t,driver);
+  await action('connect',{source:'wecom'});
+  const state=await action('state');
+  assert.deepEqual(state.qr,qr);assert.equal(state.authUrl,'');
+  assert.equal(session.status().qr,undefined);
+  await action('cancelLogin');late(qr);done(true);
+  assert.equal((await action('state')).qr,undefined);
+});
+test('钉钉确认登录后才继续，企业微信已有绑定不重复申请',async()=>{
+  const seen=[];
+  const desktop=async s=>{seen.push('open '+s);return true};
+  const feishu={verify:async()=>{seen.push('consent');return true}};
+  const call=async(s,args)=>{
+    seen.push(s+' '+args.join(' '));
+    if(s==='wecom')return 'authorized';
+    return {authenticated:true};
+  };
+  for(const s of ['feishu','dingtalk','wecom'])assert.equal(await connectProvider(s,{desktop,call,feishu}),true);
+  assert.deepEqual(seen,['consent','dingtalk auth status --readonly --format json','wecom auth show --status']);
+  await assert.rejects(connectProvider('dingtalk',{desktop,call:async()=>({authenticated:false})}),/尚未确认/);
+  const calls=[];
+  await assert.rejects(connectProvider('wecom',{desktop,call:async(s,args)=>{
+    calls.push(args.join(' '));return 'unauthorized';
+  }}),/尚未完成/);
+  assert.deepEqual(calls,['auth show --status','auth init --noninteractive --no-browser','auth show --status']);
+  await assert.rejects(connectProvider('other',{desktop,call}),/未支持/);
+});
+test('首次连接只打开官方授权请求，已有授权直接进入原页面，取消后不再请求授权',async()=>{
+  const calls=[];
+  let signed=false;
+  const call=async(s,args,o)=>{
+    calls.push(args[1]);
+    if(args[1]==='status')return {authenticated:signed};
+    assert.deepEqual(args,['auth','login','--no-browser']);
+    o.onLink('official');signed=true;return true;
+  };
+  const onLink=url=>calls.push(url);
+  assert.ok(await connectProvider('dingtalk',{call,onLink}));
+  assert.ok(await connectProvider('dingtalk',{call,onLink}));
+  assert.deepEqual(calls,['status','login','official','status','status']);
+  const cancel=new AbortController();
+  await assert.rejects(connectProvider('dingtalk',{signal:cancel.signal,call:async()=>{
+    cancel.abort();return {authenticated:false};
+  }}),{name:'AbortError'});
+  const checks=[];
+  const feishu={connectUser:async(_signal,notify)=>{
+    checks.push('check');
+    if(checks.length===1)notify('authorize');
+    return true;
+  }};
+  for(let i=0;i<2;i++)assert.ok(await connectProvider('feishu',{personal:true,feishu,onLink:a=>checks.push(a)}));
+  assert.deepEqual(checks,['check','authorize','check']);
+});
+test('取消登录作废本轮授权页，迟到回执不能接通另一平台，启动和授权都不读表',async t=>{
+  const {driver,calls}=fixture();
+  let finish,old;
+  driver.connect=async(s,signal,link)=>{
+    if(s==='wecom'){
+      old=signal;link('https://work.weixin.qq.com/ai/qc/gen?scode=EXAMPLE');
+      return new Promise(resolve=>finish=resolve);
+    }
+    link('https://work.weixin.qq.com/ai/qc/gen?scode=EXAMPLE');
+    return true;
+  };
+  const {session,action,call,wait}=await web(t,driver);
+  assert.deepEqual((await action('init')).connected,[]);
+  assert.equal((await call({action:'demo'})).status,400);
+  assert.equal((await call({action:'connect',source:'wecom',url:'bad'})).status,400);
+  await action('connect',{source:'wecom'});
+  assert.match((await action('state')).authUrl,/EXAMPLE/);
+  assert.doesNotMatch(JSON.stringify(session.status()),/EXAMPLE|https|authUrl/);
+  assert.equal((await action('cancelLogin')).authUrl,'');
+  assert.ok(old.aborted);
+  await action('connect',{source:'dingtalk'});
+  finish(true);
+  const state=await wait('idle');
+  assert.deepEqual(state.connected,['dingtalk']);
+  assert.equal(state.authUrl,'');
+  assert.equal(state.selected,'dingtalk');
+  assert.equal(calls.length,0);
 });
 test('本机页面确认与整批交付，旧确认不能重复读取，助手只见汇总',async t=>{
   const {driver,calls,input}=fixture(),{session,action,wait,call,root,opened}=await web(t,driver);

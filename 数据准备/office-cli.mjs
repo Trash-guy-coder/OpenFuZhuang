@@ -6,14 +6,20 @@ import {join,delimiter,isAbsolute,basename,resolve,dirname} from 'node:path';
 import {homedir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {IntakeError,check} from './transport.mjs';
+import {readOnlyFeishu,feishuPermissions} from './feishu-readonly.mjs';
+import {userTools,deviceLink} from './office-connect.mjs';
+import {loadAsset} from './office-assets.mjs';
+import {directoryCommand} from './office-file.mjs';
+import {searchArgs,searchPage,wikiArgs,wikiBase} from './feishu-choose.mjs';
+import {dingProfile,selectedReader} from './office-choose.mjs';
 
 export const platforms={
   feishu:{name:'飞书多维表格',cli:'lark-cli',pkg:'@larksuite/cli',install:'npm install -g @larksuite/cli',env:'OFZ_LARK_CLI',
-    login:['auth','login','--scope','base:field:read base:record:retrieve'],help:'首次使用先由管理员在本机运行 lark-cli config init，配置获准的飞书应用。'},
+    help:'个人授权只申请两项表格读取权限，飞书工具会同时申请持续访问以便续期。'},
   dingtalk:{name:'钉钉 AI 表格',cli:'dws',pkg:'dingtalk-workspace-cli',install:'npm install -g dingtalk-workspace-cli',env:'OFZ_DWS_CLI',
-    login:['auth','login'],help:'请在钉钉选择正确的组织。企业未开放 CLI 时需要管理员先开通。'},
+    login:['auth','login','--no-browser'],help:'请在钉钉选择正确的组织。企业未开放 CLI 时需要管理员先开通。'},
   wecom:{name:'企业微信智能表格',cli:'wecom-cli',pkg:'@wecom/cli',install:'npm install -g @wecom/cli',env:'OFZ_WECOM_CLI',
-    login:['auth','init','--noninteractive'],help:'按企业微信页面授权机器人，只用有权限的智能表格。已绑定时可直接读取列名。'}
+    login:['auth','init','--noninteractive','--no-browser'],help:'用手机企业微信扫码确认绑定。已绑定时可直接读取列名。'}
 };
 const project=fileURLToPath(new URL('../',import.meta.url));
 const win=process.platform==='win32';
@@ -50,7 +56,7 @@ export async function executable(source,env=process.env){
   return null;
 }
 // 只携带运行所需的操作系统环境，不转交宿主的模型密钥、应用密钥或自定义接口地址。
-function childEnvironment(){
+export function childEnvironment(){
   const env={NO_COLOR:'1',DWS_NO_UPDATE_CHECK:'true',DWS_DISABLE_TELEMETRY:'1'};
   for(const k of ['HOME','USER','USERPROFILE','APPDATA','LOCALAPPDATA','SystemRoot','WINDIR','ProgramFiles','ProgramFiles(x86)','Path','PATH','LANG','LC_ALL','TEMP','TMP','TMPDIR','OS','XDG_CONFIG_HOME','XDG_CACHE_HOME','XDG_DATA_HOME','XDG_RUNTIME_DIR','DBUS_SESSION_BUS_ADDRESS','DISPLAY','WAYLAND_DISPLAY','SYSTEMDRIVE','COMSPEC','PATHEXT','HOMEDRIVE','HOMEPATH']){
     if(process.env[k])env[k]=process.env[k];
@@ -69,8 +75,37 @@ export function authLink(source,chunk){
   }
   return '';
 }
-export function runProcess(path,args,{signal,source,login=false,onLink}={}){
-  const error=()=>new IntakeError(login?loginFailure:failure);
+// 官方 CLI 在管道中用每个字符表示上下两个像素。只转换二维码像素，
+// 不解码其内容，不保留其他控制台文字，不生成临时图片。
+export function wecomPixels(lines){
+  const width=lines[0]?.length;
+  if(!width||width<29||width>185||(width-29)%4||lines.length!==Math.ceil(width/2)||
+    lines.some(line=>line.length!==width||/[^ ▀▄█]/.test(line)))return;
+  const rows=lines.flatMap(line=>[
+    line.replace(/[▀█]/g,'1').replace(/[ ▄]/g,'0'),
+    line.replace(/[▄█]/g,'1').replace(/[ ▀]/g,'0')
+  ]).slice(0,width);
+  if(rows.some((r,i)=>i<4||i>=width-4?r.includes('1'):!/^0000.*0000$/.test(r)))return;
+  const finder=['1111111','1000001','1011101','1011101','1011101','1000001','1111111'];
+  for(const [x,y] of [[4,4],[width-11,4],[4,width-11]])
+    if(!finder.every((r,i)=>rows[y+i].slice(x,x+7)===r))return;
+  return rows;
+}
+// 固定参数。没有 --scope 时官方工具的默认登录会申请多个业务域。
+const deviceArgs=Object.freeze(['auth','login','--scope',feishuPermissions.join(' '),'--json']);
+const archiveArgs=Object.freeze(['auth','login','--scope',[...feishuPermissions,'base:table:read','search:docs:read','wiki:node:retrieve','docs:document.media:download','docx:document:readonly'].join(' '),'--json']);
+export function deviceEvent(line){
+  try{
+    const msg=JSON.parse(line);
+    if(msg.event==='device_authorization'&&typeof msg.user_code==='string')
+      return deviceLink(msg.verification_uri_complete,msg.user_code);
+  }catch{}
+}
+export function runProcess(path,args,{signal,source,login=false,onLink,onQr}={}){
+  const device=source==='feishu'&&login;
+  check(!device||([deviceArgs,archiveArgs].includes(args)&&typeof onLink==='function'),'飞书不发起通用智能体授权。请检查只读连接。');
+  const error=()=>new IntakeError(!login?failure:device?'飞书个人授权未完成。请核对飞书中的提示、账号和应用可用范围。':
+    source==='dingtalk'?'钉钉个人授权未完成。请检查所选组织是否允许使用钉钉 CLI。':loginFailure);
   return new Promise((ok,fail)=>{
     if(signal?.aborted)return fail(error());
     const child=spawn(path,args,{cwd:homedir(),env:childEnvironment(),shell:false,windowsHide:true,stdio:['ignore','pipe','pipe']});
@@ -80,16 +115,30 @@ export function runProcess(path,args,{signal,source,login=false,onLink}={}){
     timer.unref();
     signal?.addEventListener('abort',cancel,{once:true});
     const collect=(stream,keep)=>{
-      let rest='';
+      let rest='',block=[],rendered=false;
       stream.setEncoding('utf8');
       stream.on('data',data=>{
         bytes+=Buffer.byteLength(data);
         if(bytes>(login?256*1024:12*1024*1024)){cancel();return}
-        if(login&&!shown){
-          const lines=(rest+data).split(/[\r\n]/);
+        const scan=keep&&login&&source==='wecom'&&onQr&&!rendered;
+        if(login&&(!shown||scan)){
+          const lines=(rest+data).split(/\n/);
           rest=lines.pop().slice(-8192);
-          const href=authLink(source,lines.join('\n'));
+          if(device&&!keep)return;
+          const href=!shown&&(device?lines.map(deviceEvent).find(Boolean):authLink(source,lines.join('\n')));
+          if(device&&!href&&lines.some(l=>l.includes('"device_authorization"'))){cancel();return}
           if(href){shown=true;onLink?.(href)}
+          if(scan)for(const raw of lines){
+            const line=raw.replace(/\r$/,'');
+            if(!/^[ ▀▄█]{29,185}$/.test(line)){block=[];continue}
+            if(block.length&&line.length!==block[0].length)block=[];
+            block.push(line);
+            if(block.length===Math.ceil(line.length/2)){
+              const qr=wecomPixels(block);
+              block=[];
+              if(qr){rendered=true;onQr(qr);break}
+            }
+          }
         }
         if(!login&&keep)output.push(data);
       });
@@ -98,7 +147,7 @@ export function runProcess(path,args,{signal,source,login=false,onLink}={}){
     child.on('error',()=>{failed=true});
     child.on('close',code=>{
       clearTimeout(timer);signal?.removeEventListener('abort',cancel);
-      if(failed||code!==0||signal?.aborted)return fail(error());
+      if(failed||code!==0||signal?.aborted||(device&&!shown))return fail(error());
       if(login)return ok(true);
       if(source==='wecom'&&args.join(' ')==='auth show --status'){
         const state=output.join('').trim();
@@ -116,17 +165,83 @@ export function runProcess(path,args,{signal,source,login=false,onLink}={}){
     });
   });
 }
-export async function localDriver(env=process.env){
+export async function connectProvider(source,{signal,onLink,onQr,call,feishu,personal=false,full=false,renew=false,onDing}){
+  check(Object.hasOwn(platforms,source),'未支持的办公平台。');
+  signal?.throwIfAborted();
+  // 先查本人授权。仅在官方工具返回本轮授权地址时，由工作台唤起客户端。
+  if(source==='feishu'){
+    if(personal)return feishu.connectUser(signal,onLink,full,renew);
+    return feishu.verify(signal,onLink);
+  }
+  if(source==='wecom'){
+    const status=()=>call(source,['auth','show','--status'],{signal});
+    const current=await status();
+    signal?.throwIfAborted();
+    if(current==='authorized')return true;
+    check(current==='unauthorized','无法确认企业微信的绑定状态，请检查本机连接。');
+    await call(source,platforms[source].login,{login:true,signal,onLink,onQr});
+    check(await status()==='authorized','企业微信尚未完成绑定。请用企业微信扫码。');
+    signal?.throwIfAborted();
+    return true;
+  }
+  const status=()=>call(source,['auth','status','--readonly','--format','json'],{signal});
+  let result=await status();
+  signal?.throwIfAborted();
+  if(result?.authenticated===false){
+    await call(source,platforms[source].login,{login:true,signal,onLink});
+    signal?.throwIfAborted();
+    result=await status();
+    signal?.throwIfAborted();
+  }
+  check(result?.success!==false&&result?.authenticated===true,'钉钉尚未确认登录，请重新核对企业和账号。');
+  if(!signal?.aborted)onDing?.(dingProfile(result));
+  return true;
+}
+export async function localDriver(env=process.env,{full=false}={}){
   const paths={};
+  if(win&&env===process.env&&Object.values(platforms).some(p=>!env[p.env])){
+    const tools=await userTools(childEnvironment());
+    if(Object.keys(tools).length)env={...tools,...env};
+  }
   for(const key of Object.keys(platforms))paths[key]=await executable(key,env);
+  let profile='';
   function call(source,args,options){
     check(Object.hasOwn(paths,source)&&paths[source],'请先在本机安装对应的官方命令行工具，然后刷新。');
+    if(source==='dingtalk'&&profile&&args[0]!=='auth')args=[...args,'--profile',profile];
     return runProcess(paths[source],args,{...options,source});
   }
+  const feishu=readOnlyFeishu({env,call:(args,signal)=>call('feishu',args,{signal}),
+    loginUser:(signal,onLink,archive)=>call('feishu',archive?archiveArgs:deviceArgs,{login:true,signal,onLink})});
   return {
-    providers:()=>Object.fromEntries(Object.entries(platforms).map(([k,{name,cli,install,help}])=>[k,{name,cli,install,help,installed:!!paths[k]}])),
-    login:(source,signal,onLink)=>call(source,platforms[source].login,{login:true,signal,onLink}),
+    capabilities:()=>feishu.capabilities(),
+    ...(full?{listOfficeFiles:(...a)=>selectedReader(call,profile)(...a)}:{}),
+    ...(full&&!feishu.app&&!feishu.oauth?{
+      listBases:async(mode,cursor,signal)=>searchPage(await feishu.readAsset('browse',()=>call('feishu',searchArgs(mode,cursor),{signal}),signal)),
+      resolveWiki:async(key,signal)=>wikiBase(await feishu.readAsset('wiki',()=>call('feishu',wikiArgs(key),{signal}),signal),key)
+    }:{}),
+    async directory(file,signal){
+      check(full,'请从桌面完整资料入口读取子表目录。');
+      const args=directoryCommand(file);
+      const operation=()=>call(file.source,args,{signal});
+      return file.source==='feishu'?feishu.readAsset('directory',operation,signal):operation();
+    },
+    async asset(t,file,parent,signal){
+      check(full&&Object.hasOwn(platforms,t.source),'请从桌面完整资料入口连接。');
+      const operation=()=>loadAsset(paths[t.source],childEnvironment(),t,file,parent,signal,t.source==='dingtalk'?profile:'');
+      return t.source==='feishu'?feishu.readAsset(file?'media':'document',operation,signal):operation();
+    },
+    providers:()=>Object.fromEntries(Object.entries(platforms).map(([k,{name,cli,install,help}])=>{
+      if(k==='feishu'&&feishu.oauth)return [k,{name,cli:'飞书用户授权',mode:'oauth',install:'由管理员开通飞书用户授权',
+        help:'请本人确认读取字段和查询记录两项权限。',installed:!!(env.FEISHU_APP_ID&&env.FEISHU_APP_SECRET&&!feishu.app)}];
+      if(k==='feishu'&&feishu.app)return [k,{name:'飞书多维表格 · 企业只读应用',cli:'企业只读应用',mode:'app',install:'由企业管理员配置',
+        help:'仅可选择已向该应用共享为可阅读的指定表。通过本机导出。',installed:!!(env.FEISHU_APP_ID&&env.FEISHU_APP_SECRET)}];
+      return [k,{name,cli,install,help:full&&k==='feishu'?'个人授权可搜索表格、核对知识库节点、读取表格和文档、下载选定素材，并允许自动续期。':help,
+        installed:!!paths[k],...(k==='feishu'?{mode:'personal'}:{})}];
+    })),
+    connect:(source,signal,onLink,onQr,personal,renew)=>connectProvider(source,{signal,onLink,onQr,call,feishu,personal,full,renew,
+      onDing:value=>{if(full)profile=value}}),
+    login:(source,signal,onLink)=>source==='feishu'?feishu.verify(signal,onLink):call(source,platforms[source].login,{login:true,signal,onLink}),
     wecomStatus:signal=>call('wecom',['auth','show','--status'],{signal}),
-    read:(source,args,signal)=>call(source,args,{signal})
+    read:(source,args,signal,whole=false)=>source==='feishu'?feishu.read(args,signal,full&&whole===true):call(source,args,{signal})
   };
 }

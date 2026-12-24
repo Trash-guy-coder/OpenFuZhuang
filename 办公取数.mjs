@@ -122,10 +122,10 @@ async function main(args){
     return;
   }
   if(args.length===1&&args[0]==='--open'){
-    try{await createOffice();console.log('请在本机浏览器继续。结束后点「结束本批」或在此按 Ctrl+C。')}
+    try{await createOffice({full:true});console.log('请在本机浏览器继续。结束后点「结束本批」或在此按 Ctrl+C。')}
     catch{throw new IntakeError('请在有桌面浏览器的电脑上启动，或在本机终端使用 --link。')}
   }else if(args.length===1&&args[0]==='--link'){
-    const task=await createOffice({autoLaunch:false});
+    const task=await createOffice({autoLaunch:false,full:true});
     console.log('本机一次性地址，仅供本人打开，勿转发或放入聊天。\n'+task.address);
   }else if(args.length===1&&args[0]==='--demo'){
     console.log(JSON.stringify((await demoBatch()).summary));

@@ -24,7 +24,7 @@ export async function readKit(folder){
   if(!allowed.test(text))throw Error('kit');
   return makeSheets(text);
 }
-export async function startTrial({sheets=makeSheets(),driver,launch=openLocal,autoLaunch=true,ttl=inactivity,platform}={}){
+export async function startTrial({sheets=makeSheets(),driver,localEnv,launch=openLocal,autoLaunch=true,ttl=inactivity,platform}={}){
   const files=[['/','index.html','text/html'],['/office.css','../../../数据准备/office.css','text/css'],
     ['/trial.css','trial.css','text/css'],['/trial.js','trial.js','text/javascript']];
   const assets=new Map(await Promise.all(files.map(async([key,name,mime])=>
@@ -34,7 +34,7 @@ export async function startTrial({sheets=makeSheets(),driver,launch=openLocal,au
     if(closed)return;
     clearTimeout(timer);timer=setTimeout(close,ttl);timer.unref();
   }
-  const test=await createTrial({sheets,driver,onActivity:touch,platform});
+  const test=await createTrial({sheets,driver,localEnv,onActivity:touch,platform});
   const page=await serveLocalPage(assets,async o=>{
     if(o?.action==='close'&&Object.keys(o).length===1){
       setImmediate(close);

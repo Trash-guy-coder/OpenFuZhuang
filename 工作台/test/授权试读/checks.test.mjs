@@ -224,3 +224,25 @@ test('本机页面拒绝无准入码、其他来源和非本页操作。拒绝�
   assert.deepEqual(Object.keys(ready.platforms),['feishu']);
   assert.equal((await fetch(u.origin+'/trial.mjs')).status,403);
 });
+test('企业只读应用模式在试读页显示专用应用标识',async t=>{
+  const driver=simulated(sheets);
+  driver.providers=()=>({feishu:{installed:true,name:'飞书多维表格 · 企业只读应用',cli:'企业只读应用',install:'由企业管理员配置'}});
+  const {request}=await session(t,{driver,platform:'feishu'});
+  const state=await request('state');
+  assert.equal(state.platforms.feishu.cli,'企业只读应用');
+  assert.equal(state.platforms.feishu.name,'飞书多维表格 · 企业只读应用');
+  assert.equal(state.simulated,true);
+  assert.equal(state.results.feishu.mode,undefined);
+});
+test('独立传入的飞书应用配置在重新检测后仍生效，不泄露至摘要，也不自动联网',async t=>{
+  const localEnv={OFZ_FEISHU_READONLY_APP:'1',FEISHU_APP_ID:'only-for-test',FEISHU_APP_SECRET:'only-for-test'};
+  const app=await createTrial({sheets,localEnv,platform:'feishu'});
+  t.after(()=>app.close());
+  for(const action of ['state','detect','summary']){
+    const info=await app.action({action});
+    assert.equal(info.results.feishu.mode,'app');
+    assert.equal(info.results.feishu.login,'untested');
+    if(action!=='summary')assert.equal(info.platforms.feishu.cli,'企业只读应用');
+    assert.doesNotMatch(JSON.stringify(info),/only-for-test|FEISHU_APP/);
+  }
+});

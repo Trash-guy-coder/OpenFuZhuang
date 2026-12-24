@@ -1,0 +1,9 @@
+{
+  "scopes": {
+    "tenant": [
+      "base:field:read",
+      "base:record:retrieve"
+    ],
+    "user": []
+  }
+}

@@ -1,0 +1,50 @@
+.ofzView{max-width:1190px;margin:25px auto 42px;min-width:0;font:15px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif;color:#15283d;overflow-wrap:anywhere}
+.ofzView *{box-sizing:border-box}
+.ofzView [hidden]{display:none!important}
+.ofzView h1,.ofzView h2,.ofzView p{padding:0;margin:0;color:inherit}
+.ofzView .vHead,.ofzView .vTools,.ofzView .vPager,.ofzView .vBadge,.ofzView .vEnd{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+.ofzView .vHead{padding:0 0 20px;border-bottom:1px solid #d4deeb}
+.ofzView .vHead strong{font-size:21px;letter-spacing:-.8px}
+.ofzView .vBadge{gap:9px;font-weight:600;font-size:13px;color:#456180}
+.ofzView .vBadge:before{content:"";width:8px;height:8px;border-radius:50%;background:#2c9a72}
+.ofzView h1{font-size:clamp(23px,3.4vw,32px);letter-spacing:-.5px;margin:23px 0 4px;font-weight:730}
+.ofzView h2{font-size:17px;letter-spacing:0;line-height:1.6}
+.ofzView .vSmall{font-size:13px;color:#536984;line-height:1.65}
+.ofzView .vTabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:20px 0;padding:0;border:0}
+.ofzView button,.ofzView select,.ofzView a.vBtn{border:1px solid #cfdae8;border-radius:8px;background:white;padding:8px 14px;min-height:38px;font:inherit;font-size:14px;color:#244463;cursor:pointer;width:auto;max-width:100%}
+.ofzView .vTabs button{padding:12px 16px;text-align:left;line-height:1.5;border-radius:12px}
+.ofzView .vTabs b{display:block;font-size:26px;font-variant-numeric:tabular-nums;line-height:1.25}
+.ofzView button[aria-pressed=true]{background:#1652b6;color:white;border-color:#1652b6;box-shadow:0 3px 9px #3260aa20}
+.ofzView button:hover:not(:disabled),.ofzView a.vBtn:hover{border-color:#245ccb}
+.ofzView button:disabled{opacity:.52;cursor:default}
+.ofzView button:focus-visible,.ofzView a:focus-visible,.ofzView select:focus-visible{outline:3px solid #759ee9;outline-offset:3px}
+.ofzView .vTools{margin:10px 0 14px;justify-content:flex-start}
+.ofzView .vTools strong{font-size:18px}
+.ofzView .vTable{overflow:auto;max-height:min(65vh,820px);border:1px solid #d9e2ed;border-radius:12px;background:white}
+.ofzView table{width:100%;border-collapse:separate;border-spacing:0;font-size:14px;white-space:pre-wrap;text-align:left}
+.ofzView th,.ofzView td{border:0;border-bottom:1px solid #e6ebf3;text-align:left;padding:12px 14px;min-width:105px;max-width:410px;vertical-align:top;line-height:1.6}
+.ofzView th{background:#f7f7f7;position:sticky;top:0;font-weight:600;z-index:1;color:#334c6b}
+.ofzView th:first-child,.ofzView td:first-child{min-width:64px;font-variant-numeric:tabular-nums}
+.ofzView tr:last-child td{border-bottom:0}
+.ofzView tbody tr:hover{background:#fafafa}
+.ofzView a,.ofzView .vText{color:#104fb6;text-underline-offset:3px;text-decoration:underline;text-decoration-thickness:1px;cursor:pointer}
+.ofzView .vText{border:0;background:transparent;padding:0;text-align:left;font:inherit;min-height:0}
+.ofzView .vTag{display:inline-block;color:#2f5d88;background:#f5f5f5;border-radius:7px;padding:4px 9px}
+.ofzView .vStack{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,305px),1fr));gap:13px}
+.ofzView .vCard{background:#fff;border:1px solid #dae3ed;border-radius:12px;padding:17px;display:flex;flex-direction:column;align-items:flex-start;min-width:0;gap:7px}
+.ofzView .vCard a{font-weight:600;overflow-wrap:anywhere}
+.ofzView .vCard .vLink{font-size:17px;display:block;width:100%;text-decoration:none;font-weight:600}
+.ofzView .vCard .vLink:hover{text-decoration:underline}
+.ofzView .vDoc{white-space:pre-wrap;padding:20px;border:1px solid #d9e2ed;border-radius:12px;line-height:1.8}
+.ofzView .vUrl{display:block;margin-top:7px;font:13px/1.6 Consolas,monospace;color:#445c7b;overflow-wrap:anywhere}
+.ofzView .vGallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:15px}
+.ofzView .vImage{display:block;border:0;overflow:hidden;border-radius:10px;background:#fff;width:100%;height:248px;cursor:zoom-in;padding:0}
+.ofzView .vImage img{width:100%;height:100%;object-fit:contain;display:block}
+.ofzView .vPager{justify-content:center;margin-top:18px}
+.ofzView .vEnd{border-top:1px solid #dbe3ef;margin-top:22px;padding-top:14px;align-items:baseline}
+.ofzView .vBlank{color:#637891;text-align:center;background:white;border:1px dashed #c7d3e6;padding:44px 15px;border-radius:10px}
+.ofzView dialog{border:0;border-radius:14px;max-width:96vw;max-height:95vh;padding:10px;color:#15283d}
+.ofzView dialog::backdrop{background:#0b1729b5}
+.ofzView dialog img{display:block;max-height:78vh;max-width:88vw;object-fit:contain}
+.ofzView dialog .vTools{margin:10px 5px;justify-content:space-between}
+@media(max-width:620px){.ofzView{margin:16px auto 22px;font-size:14px}.ofzView .vTabs{gap:5px}.ofzView .vTabs button{padding:9px 2px;font-size:12px;text-align:center}.ofzView .vTabs b{font-size:21px}.ofzView td,.ofzView th{padding:9px}.ofzView .vGallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ofzView .vImage{height:170px}.ofzView .vCard{padding:11px;gap:6px}.ofzView .vHead{padding-bottom:12px}.ofzView .vHead strong{font-size:18px}.ofzView .vTools{gap:8px}.ofzView button{padding:7px 9px}}

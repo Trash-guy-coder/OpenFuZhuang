@@ -1,12 +1,19 @@
 import {createServer} from 'node:http';
 import {randomBytes} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
-import {spawn} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
+import {promisify} from 'node:util';
 import {join} from 'node:path';
-import {platforms,localDriver} from './office-cli.mjs';
+import {platforms,localDriver,childEnvironment,authLink} from './office-cli.mjs';
+import {openConsent,consentArgs,openDesktop} from './office-connect.mjs';
+import {loadReport,readPicture,readDocument,ordinaryLink} from './office-view.mjs';
+import {createPicker,pickerSources} from './office-picker.mjs';
+import {departments,department} from './office-department.mjs';
+import {planArchive,receiveArchive,showArchive} from './office-archive.mjs';
 import {reports,only,limits} from './office-records.mjs';
-import {prepare,present,changeType,receive,previous,remember,home,exercise,verifiedTarget} from './office-batch.mjs';
+import {prepare,present,changeType,receive,previous,remember,home,verifiedTarget} from './office-batch.mjs';
 import {check,IntakeError} from './transport.mjs';
+import {chooseWindowsFolder,readDestination,changeDestination,verifyDestination} from './office-destination.mjs';
 
 export const defaultTables=[{source:'feishu',report:'auto'}];
 export function validatePreset(items){
@@ -20,69 +27,195 @@ const stopping=new Set(['cancelled','done','expired']);
 const code=()=>randomBytes(16).toString('hex');
 const safeError=e=>e instanceof IntakeError?e.message:'未完成本批。请核对表格范围、授权及本机目录。请勿使用未完成的批次。';
 export function openLocal(target){
-  const win=process.platform==='win32';
-  const file=win?join(process.env.SystemRoot||'C:\\Windows','System32',target.startsWith('http:')?'rundll32.exe':'..\\explorer.exe'):
-    process.platform==='darwin'?'/usr/bin/open':'/usr/bin/xdg-open';
-  const args=win&&target.startsWith('http:')?['url.dll,FileProtocolHandler',target]:[target];
+  if(process.platform==='win32'){
+    const env=childEnvironment();
+    const shell=join(env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
+    // 仅隐藏分发进程。目标由工作台创建或校验，作为数据交给系统，不拼入命令。
+    const command="$ErrorActionPreference='Stop'; $s=[Diagnostics.ProcessStartInfo]::new(); "+
+      "$s.FileName=$env:OFZ_LOCAL_TARGET; $s.UseShellExecute=$true; $s.WindowStyle='Normal'; "+
+      "[void][Diagnostics.Process]::Start($s)";
+    return promisify(execFile)(shell,['-NoProfile','-NonInteractive','-Command',command],
+      {env:{...env,OFZ_LOCAL_TARGET:target},windowsHide:true,timeout:12000,maxBuffer:4096})
+      .catch(()=>{throw new IntakeError('系统未能打开。请在保存位置查看本批资料，或复制文件夹路径。')});
+  }
+  const file=process.platform==='darwin'?'/usr/bin/open':'/usr/bin/xdg-open';
+  const args=[target];
   return new Promise((resolve,reject)=>{
-    const child=spawn(file,args,{shell:false,detached:true,windowsHide:true,stdio:'ignore'});
+    const child=spawn(file,args,{env:childEnvironment(),shell:false,detached:true,windowsHide:true,stdio:'ignore'});
     child.once('error',reject);child.once('spawn',()=>{child.unref();resolve()});
   });
 }
-export async function createOffice({preset,driver,root=home(),launch=openLocal,ttl=limits.ttl,clock=Date.now,autoLaunch=true}={}){
+export async function createOffice({preset,driver,localEnv,root=home(),launch=openLocal,ttl=limits.ttl,clock=Date.now,autoLaunch=true,onVisible,onAuthorized,sendConsent,openWecom,selectFolder,full=false,desktop=false}={}){
   if(preset)preset=validatePreset(preset);
   const useLocal=!driver;
-  driver=driver??await localDriver();
+  if(useLocal)sendConsent??=openConsent;
+  if(useLocal)openWecom??=signal=>openDesktop('wecom',childEnvironment(),signal);
+  if(full&&useLocal&&process.platform==='win32')selectFolder??=chooseWindowsFolder;
+  const canChoose=full&&typeof selectFolder==='function';
+  let destination=canChoose?await readDestination(root):{root},choosingFolder,checkingFolder=false;
+  const location=()=>({root:destination.root,...(canChoose?{saveLocation:{
+    custom:destination.custom,unavailable:destination.unavailable,temporary:!!destination.temporary
+  }}:{})});
+  let picker,report,links;
+  driver=driver??await localDriver(localEnv,{full});
   const session=code();
-  let plan,simulation,output,connection,active,state='idle',hint='',authUrl='',progress,old=await previous(root);
+  let plan,output,connection,active,state='idle',hint='',authUrl='',progress,old=await previous(root);
+  let selected='';
+  let handoff='',qr;
+  function clearLogin(){
+    connection=null;authUrl='';handoff='';qr=undefined;
+  }
+  const connected=new Set();
   let timer,closed=false;
-  const files=await Promise.all(['office.html','office.css','office-ui.js'].map(n=>readFile(new URL(n,import.meta.url))));
-  const assets=new Map([['/',['text/html',files[0]]],['/office.css',['text/css',files[1]]],['/office-ui.js',['text/javascript',files[2]]]]);
+  const asset=filename=>readFile(new URL(filename,import.meta.url),'utf8');
+  const assets=new Map();
+  let html=await asset('office.html');
+  for(const filename of ['office.css','office-ui.js','office-view.js','office-view.css','office-picker.js','office-picker.css']){
+    assets.set('/'+filename,[filename.endsWith('.js')?'text/javascript':'text/css',await asset(filename)]);
+  }
+  html=html.replace('<!-- picker -->',await asset('office-picker.html'));
+  assets.set('/',['text/html',html]);
   const status=()=>({session,state,...(progress&&['reading','headers'].includes(state)?{progress}:{}),
     ...(output?{summary:output.summary,batch:output.folder.split(/[/\\]/).at(-1)}:{})});
+  const selectionOptions=()=>full&&pickerSources(driver).length?{departments,pickerSources:pickerSources(driver)}:{};
   function info(){
-    return {...status(),hint,authUrl,connection,root,simulation:!!simulation,...(state==='ready'&&plan?{preview:present(plan)}:{}),
+    return {...status(),hint,authUrl,connection,handoff,qr,...location(),selected,connected:[...connected],
+      ...(state==='picking'&&picker?{picker:{id:picker.id,team:picker.team,source:picker.source}}:{}),
+      ...(full&&connected.has('feishu')?{capabilities:driver.capabilities?.()}:{}),
+      ...(state==='ready'&&plan?{preview:plan.archive?showArchive(plan):present(plan)}:{}),
       ...(output?{folder:output.folder,remembered:output.remembered,review:output.review,hasTags:!!output.proof.tags}:{})};
   }
   function close(reason='cancelled'){
     if(closed)return;
     closed=true;clearTimeout(timer);
     if(!stopping.has(state))state=reason;
-    active?.abort();plan=null;authUrl='';connection=null;
-    page.close();
+    choosingFolder?.abort();active?.abort();picker?.close();picker=undefined;plan=null;clearLogin();
+    report=undefined;links=undefined;page.close();
   }
   function resetTimeout(){
     clearTimeout(timer);timer=setTimeout(()=>close('expired'),ttl);
     timer.unref();
   }
-  function begin(mode,operation){
+  function begin(mode,operation,provider=null){
     check(!closed&&!active&&resting.has(state),'请先完成当前步骤。');
     const control=new AbortController();
-    active=control;state=mode;hint='';progress=null;authUrl='';connection=null;
+    active=control;state=mode;hint='';progress=null;clearLogin();connection=provider;
     resetTimeout();
     const setStep=p=>{
       if(!closed&&control===active){progress=p;resetTimeout()}
     };
-    const options={signal:control.signal,clock,root,onStep:setStep,onClean:()=>{if(!closed){state='cleaning';progress=null}}};
-    Promise.resolve().then(()=>operation(options)).then(result=>{
+    const target=destination;
+    const options={signal:control.signal,clock,root:target.root,existingRoot:!!target.custom,settingsRoot:root,onStep:setStep,onClean:()=>{if(!closed){state='cleaning';progress=null}}};
+    Promise.resolve().then(()=>{
+      control.signal.throwIfAborted();
+      return operation(options);
+    }).then(result=>{
       if(closed||active!==control)return;
       if(mode==='headers'){plan=result;state='ready'}
-      else if(mode==='login'){state='idle';hint='平台登录步骤已结束。请确认当前企业和账号，再识别列名。'}
+      else if(mode==='login'){
+        const leftPage=['opening','client','manual'].includes(handoff);
+        state='idle';selected=connection;connected.add(selected);
+        if(leftPage&&onAuthorized)Promise.resolve().then(()=>!closed&&onAuthorized()).catch(()=>{});
+        hint=({feishu:full?'飞书已连接，工作台只执行读取。':'飞书只读权限已核验。',dingtalk:'钉钉已登录。',wecom:'企业微信已绑定。'})[selected]+'请核对企业和表格。';
+      }
       else{output=result;state='done'}
     }).catch(e=>{
-      if(!closed){state='error';hint=(progress?'第 '+(progress.index+1)+' 张表 · ':'')+safeError(e);plan=null}
+      if(!closed&&active===control){state='error';hint=(progress?'第 '+(progress.index+1)+(full?' 项 · ':' 张表 · '):'')+safeError(e);plan=null}
     }).finally(()=>{
-      if(active===control){active=null;authUrl='';connection=null;if(!closed)resetTimeout()}
+      if(active===control){active=null;clearLogin();if(!closed)resetTimeout()}
     });
   }
-  function action(o){
+  async function action(o){
     check(!closed&&typeof o?.action==='string','操作已失效。');
     const single=only(o,['action']);
-    if(single&&o.action==='init')return {...info(),providers:driver.providers(),reports,limits,preset:preset||defaultTables,
+    if(single&&o.action==='init')return {...info(),full,desktop:!!(full&&desktop),providers:driver.providers(),reports,limits,preset:preset||defaultTables,
+      ...selectionOptions(),
       old:old?{scope:old.scope,tables:old.tables}:null};
     if(single&&o.action==='state')return info();
+    if(o.action==='visible'&&(single||only(o,['action','fullscreen'])&&typeof o.fullscreen==='boolean')){
+      const notify=onVisible;onVisible=undefined;
+      notify?.(o.fullscreen===true);
+      return {ok:true};
+    }
     if(single&&o.action==='close'){
       setImmediate(()=>close());return {closed:true};
+    }
+    check(!checkingFolder,'正在核对保存位置，请稍候。');
+    if(canChoose&&single&&(o.action==='selectFolder'||o.action==='resetFolder')){
+      check(!active&&!choosingFolder&&(resting.has(state)||state==='picking'),'当前不能更改保存位置。');
+      const control=new AbortController();
+      choosingFolder=control;resetTimeout();
+      return changeDestination(root,destination,selectFolder,control.signal,o.action==='resetFolder').then(next=>{
+        check(!closed&&!control.signal.aborted,'本次选择已结束。');
+        if(!next.cancelled)destination=next;
+        return {...location(),cancelled:!!next.cancelled};
+      }).finally(()=>{choosingFolder=undefined;if(!closed)resetTimeout()});
+    }
+    if(choosingFolder&&!(o.action==='picker'&&['state','newest'].includes(o.command?.action)))
+      throw new IntakeError('请先完成或取消文件夹选择。');
+    if(single&&o.action==='cancelLogin'&&state==='login'){
+      const prior=active;active=null;prior.abort();state='idle';clearLogin();hint='';
+      resetTimeout();return info();
+    }
+    if(single&&o.action==='cancelPicker'&&state==='picking'&&picker){
+      picker.close();picker=undefined;state='idle';hint='';resetTimeout();return info();
+    }
+    // 在交出选表结果之前核对目录。移动盘已断开时保留已核对的子表和附件选择。
+    const submitting=state==='ready'&&(o.action==='read'||o.action==='archiveRead')||
+      state==='picking'&&o.action==='picker'&&picker?.id===o.id&&o.command?.action==='confirm';
+    if(submitting&&(destination.custom||destination.unavailable)){
+      checkingFolder=true;
+      try{await verifyDestination(destination)}
+      catch{
+        destination={root,custom:false,unavailable:true};
+        return {...location(),error:'保存位置不可用，请换一个文件夹或恢复默认。'};
+      }finally{checkingFolder=false}
+      check(!closed,'本次确认已结束。');
+    }
+    if(full&&state==='picking'&&picker&&o.action==='picker'&&only(o,['action','id','command'])){
+      check(picker.source===selected&&o.id===picker.id&&connected.has(selected),'本次选表已失效，请回到部门重新选择。');
+      return picker.action(o.command);
+    }
+    // 原字段与图片仅交给持有本次页面凭据的本人，不放入进度摘要或 MCP。
+    if(full&&state==='done'&&output?.summary?.archive){
+      if(single&&o.action==='report'){
+        resetTimeout();
+        return verifiedTarget(output,'folder').then(()=>loadReport(output)).then(data=>{
+          check(!closed,'本次确认已结束。');
+          report=data;
+          if(desktop){
+            links=[];
+            for(const table of report.tables)for(const row of table.rows)
+              for(const link of row.links||[])links[link[4]]=link[2];
+          }
+          return {report};
+        });
+      }
+      if(desktop&&o.action==='web'&&only(o,['action','index'])){
+        // 网页只提交本批链接序号，本机进程不会收取自定义网址，也不会获取网页内容。
+        const url=Number.isSafeInteger(o.index)&&o.index>=0&&links?.[o.index];
+        check(url&&ordinaryLink(url)===url,'本条链接无法直接打开，请回原表核对。');
+        resetTimeout();
+        return Promise.resolve(launch(url)).then(()=>({opened:true}));
+      }
+      if(o.action==='document'&&only(o,['action','number'])){
+        const table=report?.tables.find(t=>t.num===o.number);
+        check(table?.doc,'请选择本批保存的正文。');
+        resetTimeout();
+        return readDocument(output.folder,table).then(body=>{
+          check(!closed,'本次确认已结束。');
+          return {body};
+        });
+      }
+      if(o.action==='picture'&&only(o,['action','key'])){
+        const file=report?.files.find(item=>item.key===o.key);
+        check(file?.image,'请选择本批已经保存的图片。');
+        resetTimeout();
+        return readPicture(output.folder,file).then(src=>{
+          check(!closed,'本次确认已结束。');
+          return {src};
+        });
+      }
     }
     if(single&&['folder','workbook','tags'].includes(o.action)&&state==='done'&&output){
       resetTimeout();
@@ -92,31 +225,80 @@ export async function createOffice({preset,driver,root=home(),launch=openLocal,t
       }).then(()=>({opened:true}));
     }
     check(!active&&resting.has(state),'当前有任务或这批已经结束。');
+    if(full&&o.action==='pickDepartment'&&only(o,['action','department'])){
+      const d=department(o.department),source=selected;
+      check(connected.has(source)&&pickerSources(driver).includes(source)&&state!=='ready','请先选择平台并连接后再选表。');
+      const c=source==='feishu'?driver.capabilities?.():null;
+      check(source!=='feishu'||c?.table&&c?.directory&&c?.browse,
+        '请先连接飞书个人账号，并补充多维表格和云文档搜索权限。');
+      picker?.close();
+      const panel=createPicker({driver,source,teamId:d.id,clock,reset:resetTimeout,openWecom,
+        onRead:(current,approval)=>{
+          check(!closed&&state==='picking'&&picker===panel&&!panel.signal.aborted&&selected===source&&
+            current.file?.source===source&&current.department===d.id,'本次选表已结束。');
+          state='idle';begin('reading',opts=>receiveArchive(current,approval,driver,opts));
+          panel.close();picker=undefined;
+        }
+      });
+      picker=panel;state='picking';plan=null;hint='';resetTimeout();
+      return info();
+    }
+    if(picker){picker.close();picker=undefined}
     if(single&&o.action==='detect'&&state!=='ready'){
       resetTimeout();
-      return (useLocal?localDriver():Promise.resolve(driver)).then(d=>{
+      return (useLocal?localDriver(localEnv,{full}):Promise.resolve(driver)).then(d=>{
+        check(!active&&resting.has(state)&&state!=='ready'&&!closed,'连接状态已变化，请重新检测。');
+        if(d!==driver){selected='';connected.clear()}
         driver=d;
-        return {...info(),providers:driver.providers()};
+        return {...info(),providers:driver.providers(),...selectionOptions()};
       });
-    }else if(o.action==='login'&&only(o,['action','source'])&&typeof o.source==='string'&&Object.hasOwn(platforms,o.source)){
-      plan=null;simulation=null;
-      begin('login',({signal})=>driver.login(o.source,signal,url=>{if(!signal.aborted)authUrl=url}));
-      connection=o.source;
-    }else if(o.action==='headers'&&only(o,['action','input','reuse'])&&(o.reuse===undefined||typeof o.reuse==='boolean')){
-      plan=null;simulation=null;begin('headers',opts=>prepare(o.input,driver,{...opts,history:o.reuse?old:null}));
-    }else if(o.action==='type'&&only(o,['action','change'])&&state==='ready'&&plan){
-      plan=changeType(plan,o.change,clock);
-    }else if(o.action==='read'&&only(o,['action','approval'])&&state==='ready'&&plan){
+    }else if(['connect','login','connectFeishuUser','renewFeishuUser'].includes(o.action)&&only(o,['action','source'])&&typeof o.source==='string'&&Object.hasOwn(platforms,o.source)){
+      const source=o.source;
+      const renew=o.action==='renewFeishuUser',personal=renew||o.action==='connectFeishuUser';
+      if(renew)check(full&&connected.has('feishu')&&state!=='ready','请先在桌面入口连接飞书。');
+      if(personal)check(source==='feishu'&&driver.providers().feishu?.mode==='personal'&&typeof driver.connect==='function',
+        '当前连接不适用飞书个人授权。');
+      plan=null;connected.delete(source);
+      if(selected===source)selected='';
+      begin('login',({signal})=>{
+        const current=()=>!closed&&!signal.aborted&&state==='login'&&active?.signal===signal;
+        const onQr=rows=>{
+          if(!current()||source!=='wecom'||!Array.isArray(rows)||rows.length<29||rows.length>185||
+            !rows.every(row=>typeof row==='string'&&row.length===rows.length&&/^[01]+$/.test(row)))return;
+          qr=rows;authUrl='';handoff='qr';
+        };
+        const onLink=url=>{
+          if(!current()||qr||authUrl||typeof url!=='string'||authLink(source,url)!==url)return;
+          if(source!=='wecom'&&sendConsent&&!consentArgs(source,url))return;
+          authUrl=url;
+          if(source==='wecom'||!sendConsent){handoff='manual';return}
+          handoff='opening';
+          // 只向已核验的本机客户端分发一次。打开进程不能代替平台回执。
+          return Promise.resolve().then(()=>current()&&sendConsent(source,url,childEnvironment(),signal))
+            .catch(()=>false).then(ok=>{if(current())handoff=ok?'client':'manual'});
+        };
+        if(o.action!=='login'&&driver.connect)return driver.connect(source,signal,onLink,onQr,personal,renew).then(confirmed=>{
+          check(confirmed===true,'平台尚未确认授权。请重试。');
+        });
+        return driver.login(source,signal,onLink);
+      },source);
+    }else if(full&&o.action==='archiveHeaders'&&only(o,['action','input'])){
+      plan=null;begin('headers',opts=>planArchive(o.input,driver,connected,opts));
+    }else if(full&&o.action==='archiveRead'&&only(o,['action','approval'])&&state==='ready'&&plan?.archive){
       const current=plan;plan=null;
-      begin('reading',opts=>simulation?receive(current,o.approval,simulation.driver,{...opts,demo:true,day:'2026-09-30'}):receive(current,o.approval,driver,opts));
-    }else if(single&&o.action==='demo'){
-      plan=null;simulation=exercise();
-      simulation.input.tables.forEach(t=>{t.report='auto'});
-      begin('headers',opts=>prepare(simulation.input,simulation.driver,opts));
+      begin('reading',opts=>receiveArchive(current,o.approval,driver,opts));
+    }else if(o.action==='headers'&&only(o,['action','input','reuse'])&&(o.reuse===undefined||typeof o.reuse==='boolean')){
+      if(full)check(Array.isArray(o.input?.tables)&&o.input.tables.every(t=>connected.has(t?.source)),'请先连接对应平台。');
+      plan=null;begin('headers',opts=>prepare(o.input,driver,{...opts,history:o.reuse?old:null}));
+    }else if(o.action==='type'&&only(o,['action','change'])&&state==='ready'&&plan&&!plan.archive){
+      plan=changeType(plan,o.change,clock);
+    }else if(o.action==='read'&&only(o,['action','approval'])&&state==='ready'&&plan&&!plan.archive){
+      const current=plan;plan=null;
+      begin('reading',opts=>receive(current,o.approval,driver,opts));
     }else if(single&&o.action==='edit'){
-      plan=null;simulation=null;state='idle';hint='';resetTimeout();
+      plan=null;state='idle';hint='';resetTimeout();
     }else if(single&&o.action==='forget'){
-      old=null;plan=null;simulation=null;state='idle';resetTimeout();
+      old=null;plan=null;state='idle';resetTimeout();
       return remember(root,null).then(()=>info());
     }else throw new IntakeError('操作不在本次授权范围或已过期。');
     return info();

@@ -76,11 +76,11 @@ function confirm(plan,answer,clock){
     Array.isArray(answer.maps)&&answer.maps.length===plan.tables.length&&typeof answer.remember==='boolean',planError);
   plan.tables.forEach((t,i)=>selectionFor(plan.scope,t,t.fields,answer.maps[i]));
 }
-function safeDir(p){
+export function safeDir(p){
   const diff=relative(project,p);
   return !/^[/\\]{2}/.test(p)&&(diff==='..'||diff.startsWith('..\\')||diff.startsWith('../')||isAbsolute(diff));
 }
-async function rootDir(root){
+export async function rootDir(root,existing=false){
   root=resolve(root);
   check(safeDir(root),'结果目录须在项目之外的本机位置。');
   // 在创建子目录之前核实最近的已有父目录，防止链接把输出带回源码树。
@@ -94,7 +94,8 @@ async function rootDir(root){
   }
   const outside=resolve(await realpath(current),relative(current,root));
   check(safeDir(outside)&&!(await lstat(current)).isSymbolicLink(),'结果目录不可使用链接。');
-  await mkdir(root,{recursive:true,mode:0o700});
+  if(existing)check(current===root&&root===outside,'保存位置已变化，请重新选择文件夹。');
+  else await mkdir(root,{recursive:true,mode:0o700});
   const dir=await realpath(root);
   check(dir===outside&&safeDir(dir)&&!(await lstat(root)).isSymbolicLink(),'结果目录不可使用链接。');
   return dir;
@@ -152,7 +153,7 @@ export async function verifiedTarget(output,kind){
   try{
     const dir=await lstat(folder);
     check(dir.isDirectory()&&!dir.isSymbolicLink()&&await realpath(folder)===folder&&safeDir(folder),changedFile);
-    const path=join(folder,kind==='folder'?'本批完成.json':outputs[kind]);
+    const path=join(folder,kind==='folder'?'本批完成.json':kind==='workbook'&&output.summary?.archive?'资料索引.xlsx':outputs[kind]);
     const stat=await lstat(path);
     check(stat.isFile()&&!stat.isSymbolicLink()&&stat.size===proof[kind].size&&await realpath(path)===path,changedFile);
     check(digest(await readFile(path))===proof[kind].sha,changedFile);
@@ -161,10 +162,10 @@ export async function verifiedTarget(output,kind){
 }
 const stamp=data=>({sha:digest(data),size:Buffer.byteLength(data)});
 // 所有平台完整读完才进入写盘阶段。对外的结果目录仅在清洗和对账均完成后出现。
-export async function deliver(results,{root=home(),signal,demo=false,day}={}){
+export async function deliver(results,{root=home(),existingRoot=false,signal,demo=false,day}={}){
   signal?.throwIfAborted();
   const {runAgent}=await import('../工作台/agent.mjs');
-  const dir=await rootDir(root),scope=results[0].run.scope;
+  const dir=await rootDir(root,existingRoot),scope=results[0].run.scope;
   check(results.length<=limits.tables&&results.every(r=>r.run.scope===scope),'同一批只处理一个品牌。');
   const name=(demo?'模拟_':'批次_')+new Date().toISOString().replace(/\D/g,'').slice(0,14)+'_'+identifier().slice(0,10);
   const tmp=join(dir,'.未完成_'+name);
@@ -222,7 +223,7 @@ export async function receive(plan,answer,driver,opts={}){
   opts.onClean?.();
   const delivered=await deliver(results,opts);
   if(answer.remember&&!opts.demo){
-    try{await remember(opts.root||home(),plan,answer.maps);delivered.remembered=true}
+    try{await remember(opts.settingsRoot||opts.root||home(),plan,answer.maps);delivered.remembered=true}
     catch{delivered.remembered=false}
   }
   return delivered;

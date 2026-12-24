@@ -3,31 +3,90 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>办公表取数 · OpenFuZhuang</title>
+<title>连接办公平台 · OpenFuZhuang</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/office.css">
+<link rel="stylesheet" href="/office-view.css">
+<script defer src="/office-view.js"></script>
+<script defer src="/office-picker.js"></script>
 <script defer src="/office-ui.js"></script>
 </head>
 <body>
 <header><div class="wrap nav">
-<span class="left">办公表取数</span><b class="brand">OpenFuZhuang</b>
+<span class="left">办公资料只读 <span id="fullHint" hidden>· F11 退出全屏</span><button id="enlarge" type="button" class="text" hidden>全屏显示</button></span><b class="brand">OpenFuZhuang</b>
 <button type="button" class="text exit" id="close">结束本批</button>
 </div></header>
 <main class="wrap">
 <div id="top">
-<nav aria-label="取数进度">
-<span id="s1"><b>01</b> 选择表格</span><span id="s2"><b>02</b> 确认列名</span><span id="s3"><b>03</b> 查看结果</span>
-</nav>
-<div class="title"><h1 id="heading" tabindex="-1">连接办公表格</h1><button class="text" id="demo" hidden>用三张模拟表试一遍 ↗</button></div>
-<p id="intro">正在打开本机确认页…</p>
+<div id="flow" hidden>
+  <span id="connectedName"></span>
+  <ol aria-label="部门资料整理进度"><li>选部门</li><li>选表格</li><li>核对子表</li><li>看结果</li></ol>
 </div>
+<nav hidden id="steps" aria-label="取数进度">
+<span id="s1"><b>01</b> 选择资料</span><span id="s2"><b>02</b> 确认范围</span><span id="s3"><b>03</b> 查看结果</span>
+</nav>
+<div class="title"><h1 id="heading" tabindex="-1">连接办公平台</h1><button class="text" id="switch" hidden>返回平台选择</button></div>
+<p id="intro" aria-live="polite">正在打开本机确认页…</p>
+</div>
+<button id="closeWindow" class="primary" hidden>关闭窗口</button>
 <div id="notice" role="status" aria-live="polite" hidden></div>
+<section id="connect" hidden aria-label="选择办公平台">
+  <div class="portals">
+    <button class="portal" id="connect-feishu" data-source="feishu" aria-label="连接飞书">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#3274f4" d="M6 7 28 12 43 5 32 27 21 33Z"/><path fill="#12c3bd" d="m6 7 15 17 22-19-14 24-7 14-6-18Z"/><path fill="#fff" d="m16 25 4-1 16-13-15 17Z"/></svg>
+      <span><strong>飞书</strong><small id="feishuMode">多维表格</small></span><span class="go">连接飞书 <b>↗</b></span>
+    </button>
+    <button class="portal" id="connect-dingtalk" data-source="dingtalk" aria-label="连接钉钉">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#168aff" d="M4 6c15 4 24 5 38 5L29 31l5-1-15 14 3-12-6-1-3-6 15 2L9 20l-2-5 20 5L5 11Z"/></svg>
+      <span><strong>钉钉</strong><small>AI 表格</small></span><span class="go">连接钉钉 <b>↗</b></span>
+    </button>
+    <button class="portal" id="connect-wecom" data-source="wecom" aria-label="连接企业微信">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#2382eb" d="M4 20C4 10 14 5 24 5s20 6 20 16-9 18-20 18c-3 0-6 0-9-2L6 41l2-10C5 28 4 24 4 20Z"/><path fill="#fff" d="m12 20 9 4L38 13 22 31Z"/><path fill="#43c793" d="m25 30 8-9 10 1c-1 10-10 16-19 17Z"/></svg>
+      <span><strong>企业微信</strong><small>智能表格</small></span><span class="go">连接企业微信 <b>↗</b></span>
+    </button>
+  </div>
+  <p class="privacy" id="personalNote" hidden>飞书个人授权会申请读取字段、查询记录和持续访问（自动续期）。请在飞书里核对后确认。</p>
+  <p class="privacy" id="scopeNote">授权后由你选表。确认读取前，只核对列名和字段类型。</p>
+  <button id="cancelCheck" class="text" hidden>取消检查</button>
+  <button id="retryTools" class="text" hidden>重新检测本机工具</button>
+  <button id="resume" class="text" hidden>返回已选资料</button>
+</section>
+<div id="saveLocation" hidden>
+  <div class="destination">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h5l2.5 3H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 10h18"/></svg>
+    <strong>保存位置</strong>
+    <span id="savePath" dir="ltr"></span>
+    <div class="destinationControls">
+      <button type="button" id="selectFolder" aria-describedby="savePath">选择文件夹</button>
+      <button type="button" class="text" id="resetFolder" hidden>恢复默认</button>
+    </div>
+  </div>
+  <p role="status" id="saveMessage" hidden></p>
+</div>
+<section id="teams" hidden>
+<p class="readnote" id="needBrowse" hidden><span id="browseHint"></span> <button id="grantBrowse" class="text">在飞书补充只读授权 ↗</button></p>
+<div id="departmentGrid"></div>
+<div class="bar"><p>自动识别表头并生成本批编号，无需填写品牌或链接。</p><button class="text" id="manual">其他读取方式</button></div>
+</section>
+<section id="picking" hidden>
+<div class="row between pickNav"><strong id="pickerTeam"></strong><button id="cancelPicker" class="text">← 返回部门选择</button></div>
+<div id="filePicker"></div>
+<!-- picker -->
+</section>
 <section id="pick" hidden>
+<button type="button" class="text" id="showTeams" hidden>← 返回部门选表</button>
+<div class="modebar" id="modebar" hidden>
+  <button type="button" id="fullMode" aria-pressed="true">完整资料</button>
+  <button type="button" id="reportMode" aria-pressed="false">标准报表</button>
+</div>
+<p id="accountInfo" class="readnote" hidden></p>
+<button type="button" class="text" id="moreFeishu" hidden>在飞书补充只读授权 ↗</button>
 <div class="row between prior" id="prior" hidden>
 <button id="useLast">沿用上次选表</button><button class="text" id="forget">清除本机记忆</button>
 </div>
 <div class="scope"><label for="brand">品牌代号</label><input id="brand" placeholder="例如 BrandA" autocomplete="off" maxlength="32" spellcheck="false">
 <span>同一批只选同一品牌、同一套款号。</span></div>
+<label id="wholeFile" hidden><input type="checkbox" id="allSheets"><span><strong>读取这个文件的所有子表</strong><small>粘贴一个表格链接，自动列出子表供你核对。会包含视图筛掉的可读记录。</small></span></label>
 <div id="tables"></div>
 <button type="button" id="add" class="add">＋ 添加一张表</button>
 <div id="access"></div>
@@ -36,14 +95,18 @@
 <section id="confirm" hidden>
 <div id="columns"></div>
 <div class="consent">
-<label><input type="checkbox" id="accept">我已核对当前账号、品牌和表格范围，有权在本机保存所选列。</label>
-<label><input type="checkbox" id="remember">仅在这台电脑记住选表和对应列，下次仍需确认</label>
+<label id="fileChoice" hidden><input type="checkbox" id="download">同时下载所选列的图片和附件到本机。未勾选时只保存索引。</label>
+<label><input type="checkbox" id="accept"><span id="acceptText">我已核对当前账号、品牌和表格范围，有权在本机保存所选列。</span></label>
+<label id="rememberChoice"><input type="checkbox" id="remember">仅在这台电脑记住选表和对应列，下次仍需确认</label>
 </div>
-<div class="bar"><button type="button" id="back" class="text">← 返回选表</button><button type="button" id="read" class="primary" disabled>确认读取</button></div>
+<div class="bar"><button type="button" id="back" class="text">← 返回选择</button><button type="button" id="read" class="primary" disabled>确认读取</button></div>
 </section>
 <section id="busy" hidden>
-<div class="loader"></div><p class="status" id="progress" role="status"></p>
-<a id="authLink" target="_blank" rel="noreferrer noopener" hidden>打开官方授权页 ↗</a>
+<div class="loader" id="loader"></div>
+<canvas id="wecomQr" width="0" height="0" role="img" aria-label="请用手机企业微信扫码确认绑定" hidden></canvas>
+<p class="status" id="progress" role="status"></p>
+<a id="authLink" target="_blank" rel="noreferrer noopener" hidden>改用官方网页 ↗</a>
+<button id="cancelLogin" class="text" hidden>取消并返回</button>
 </section>
 <section id="done" hidden>
 <div class="totals" id="totals"></div>
@@ -52,9 +115,10 @@
 <div class="bar results"><button class="primary" id="openBook">打开核对表 ↗</button>
 <button id="openTags" hidden>补款式角色 ↗</button><button class="text" id="openDir">打开结果文件夹 ↗</button></div>
 <details id="more"><summary>查看各表行数和保存位置</summary><div id="sheets"></div>
-<p class="path" id="folder"></p><p class="quiet">需要配图时，在完整工作台选择这个批次文件夹，再补充原图。演练资料和企业资料请分开。</p></details>
+<p class="path" id="folder"></p><button class="text" id="copyFolder">复制文件夹路径</button><p class="quiet" id="resultNote">需要配图时，在完整工作台选择这个批次文件夹，再补充原图。</p></details>
 </section>
-<footer><div><strong>仅取选定表格</strong><p>只读，不改原表。聊天记录、附件、财务、人事和投放明细不在本次范围内。助手只收到进度与统计。</p></div>
+<section class="ofzView" id="archivePreview" hidden></section>
+<footer id="privacyFooter" hidden><div><strong>只读本次指定资料</strong><p>不改原表。外部网页仅在你点击时打开。请勿选择含聊天记录、人员信息或受限明细的资料。</p></div>
 <div><strong>保存在这台电脑</strong><p class="path" id="root"></p><p>15 分钟无操作会关闭本次确认。结束本批不会退出平台账号。</p></div></footer>
 </main>
 </body></html>

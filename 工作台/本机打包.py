@@ -37,9 +37,22 @@ standards=json.loads((base/'数据准备'/'标准.json').read_text(encoding='utf
 sel.extend('部门清单/'+d['file'] for d in standards['departments']+standards['specialists'])
 practice=['示例/部门演练/'+x+'.xlsx' for x in ('01_业务部门演练','02_财务演练_虚构','03_人事演练_虚构','04_单款复盘演练')]
 sel.extend(['部门演练.py','部门使用说明.txt',*practice])
-office_runtime=['office-cli.mjs','office-records.mjs','office-batch.mjs','office-service.mjs','office-ui.js','office.css','office.html','办公取数.md']
+office_runtime=[
+    'feishu-choose.mjs','feishu-readonly.mjs','飞书只读权限.json','飞书只读接入.md',
+    'office-connect.mjs','office-cli.mjs','office-records.mjs','office-batch.mjs',
+    'office-service.mjs','office-ui.js','office.css','office.html',
+    '办公取数.md','office-archive.mjs','office-assets.mjs','office-choose.mjs',
+    'office-department.mjs','office-destination.mjs','office-file.mjs','office-index.mjs',
+    'office-picker.css','office-picker.html','office-picker.js','office-picker.mjs',
+    'office-values.mjs','office-view.css','office-view.js','office-view.mjs',
+    'office-window.mjs',
+]
 office_runtime.extend(['三表试读/01_飞书_商品色码.xlsx','三表试读/02_钉钉_设计评审.xlsx','三表试读/03_企微_退回验货.xlsx'])
-office_files=office_runtime+['office.test.mjs','办公取数压力.mjs','办公取数验收.py','生成试读表.mjs']
+office_files=office_runtime+[
+    'feishu-readonly.test.mjs','office-archive-fixture.mjs','office-archive.test.mjs','office-destination.test.mjs',
+    'office-file.test.mjs','office-picker.test.mjs','office-view.test.mjs','office.test.mjs',
+    '办公取数验收.py','办公取数压力.mjs','生成试读表.mjs',
+]
 sel.extend(office_files)
 sel.extend(["reports.js","reports.test.mjs","metrics.mjs","watch.mjs","经营报表.md","示例/sycm-M02.csv","示例/sycm-M02.json","示例/compass-M02.csv","示例/compass-M02.json","示例/compass-L01.csv","示例/compass-L01.json","示例/qianchuan-L03.csv","示例/qianchuan-L03.json"])
 
@@ -94,7 +107,7 @@ intro=(base/'README.md').read_text(encoding='utf-8').split('<!-- 本地附录 --
 shutil.copyfile(base/'.gitignore',work/'.gitignore')
 shutil.copyfile(base/'.gitattributes',work/'.gitattributes')
 shutil.copyfile(base/'GitHub发布设置.json',work/'GitHub发布设置.json')
-assistant_files=['AGENTS.md','自动整理.mjs','办公取数.mjs','打开办公取数.cmd','交给AI整理.txt','LICENSE']
+assistant_files=['AGENTS.md','自动整理.mjs','办公取数.mjs','start-office.mjs','打开办公取数.cmd','交给AI整理.txt','LICENSE']
 for name in assistant_files:
     shutil.copyfile(base/name,work/name)
 launcher=(work/'打开办公取数.cmd').read_bytes()
@@ -184,20 +197,33 @@ for file in sorted(agent.rglob('*')):
     rel=file.relative_to(agent)
     if rel.parts[0]=='工作台':
         if rel.parts[1] in ('模型','示例') or file.name in {'助手操作说明.md','助手预览.py'}:continue
-    elif rel.parts[0]!='数据准备' and file.name not in {'办公取数.mjs','打开办公取数.cmd','LICENSE'}:continue
+    elif rel.parts[0]!='数据准备' and file.name not in {'办公取数.mjs','start-office.mjs','打开办公取数.cmd','LICENSE'}:continue
     (office/rel).parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(file,office/rel)
 guide=(work/'AGENTS.md').read_text('utf8').split('## 先确定资料范围')[0].split('## 明确要求')[1]
 guide=guide.replace('已有本机原表就直接按下文整理。','原表和款图的离线导入请使用完整 AI 助手包或离线网页。')
 (office/'AGENTS.md').write_text('# 明确要求'+guide.strip()+'\n',encoding='utf8',newline='\n')
 (office/'先读我.txt').write_text(
-    'OpenFuZhuang · 办公取数\n\n'
-    '1. 整包解压到本机，使用前读 LICENSE。需要 Node.js 22。\n'
-    '2. Windows 双击「打开办公取数.cmd」。先用三张模拟表试一遍，无需账号。\n'
-    '3. 真实表需要对应的官方工具和企业授权。本人登录后，每行粘贴一条链接，识别列名并确认范围。\n'
-    '4. 直接看核对表。需配图时，将一个已完成的真实批次文件夹拖进完整离线工作台。\n'
-    '首次测试可用「数据准备/三表试读」的 3 份虚构表，共 303 行，预期可用 302 行、待核 1 行。\n'
-    '接入助手请看「数据准备」目录里的「办公取数.md」。登录链接、密钥和原表请勿发给助手。\n',
+    'OpenFuZhuang · 连接办公平台\n'
+    '整包解压后双击「打开办公取数.cmd」。需要 Node.js 22。\n'
+    'Windows 优先用 Chrome 或 Edge 全屏启动。按 F11 可退出全屏。\n'
+    '首页三个平台按钮下方可点「选择文件夹」，核对子表时也能改。请选项目目录以外的本机文件夹。\n'
+    '工作台会记住保存位置，每批新建一个文件夹。点「恢复默认」可以改回原目录，已保存的资料不会移动。\n'
+    '已有有效授权，点平台直接进入部门选择。首次授权时，在飞书或钉钉确认，企业微信用手机扫码。\n'
+    '连接后选部门，点一份表格，核对子表后点「确认全量读取并清洗」。不用填品牌、编号或链接。\n'
+    '选部门后，表格列表就在原页面。飞书选多维表格，钉钉选 AI 表格，企业微信选智能表格。\n'
+    '也可点「去企微选表」，在企业微信打开智能表格，回原工作台点表名。没有更新可点「刷新列表」。\n'
+    '选表页由本机工作台提供。企微先筛选最近浏览的文件列表，只显示智能表格，一分钟内短暂同步最近一项。\n'
+    '所有可读行都在范围内，包括视图筛掉的行。请确认同一品牌并核对权限。需要原图时另勾选下载。\n'
+    '点记录、标签、保存文件、链接或待核事项的数字，就能查看对应内容。点图片可放大，点网址才会打开网页。\n'
+    '日后可双击「查看本批资料.html」离线看索引。保留整个结果目录，避免丢失附件。Excel 里的「链接」页也可点开普通网址。\n'
+    '点「打开结果文件夹」查看「部门清洗」。类型不明确的子表先做基础清洗，单独留待核对。\n'
+    '需要指定视图、标准报表、文档正文或手动选列时，点「其他读取方式」。\n'
+    '完整资料模式支持表格、标签、文档正文及可选附件下载。飞书个人授权会同时申请持续访问以自动续期。\n'
+    '已有账号可能有编辑权限。工作台只会读取你确认的资料，不会改动平台上的文件。\n'
+    '授权完成后回到原窗口继续。页面过期后重新双击「打开办公取数.cmd」。\n'
+    '员工无需输入应用凭据。授权前请核对企业和账号，确认列之前不会读取表中记录。\n'
+    '管理员接入条件见「数据准备/办公取数.md」。请遵守 LICENSE。',
     encoding='utf-8-sig',newline='\r\n')
 def check_office(folder):
     for opt in ['--config','--check']:

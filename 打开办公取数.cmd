@@ -1,14 +1,18 @@
 @echo off
-chcp 65001 >nul
-setlocal
+setlocal DisableDelayedExpansion
 set "NoDefaultCurrentDirectoryInExePath=1"
+set "NODE_OPTIONS="
+set "NODE_PATH="
+set "NODE_DEBUG="
+title OpenFuZhuang
+cd /d "%~dp0"
 where.exe "$PATH:node.exe" >nul 2>&1
 if errorlevel 1 (
-  echo 请先安装 Node.js 22，再重新打开。
+  echo OpenFuZhuang requires Node.js 22.
   pause
   exit /b 1
 )
-node.exe "%~dp0办公取数.mjs" --open
+node.exe start-office.mjs
 if errorlevel 1 (
   pause
   exit /b 1

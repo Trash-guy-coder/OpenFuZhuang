@@ -1,11 +1,13 @@
 import {localDriver,platforms,authLink} from '../../../数据准备/office-cli.mjs';
 import {only,locate,limits} from '../../../数据准备/office-records.mjs';
 import {IntakeError} from '../../../数据准备/transport.mjs';
+import {FeishuSetupError} from '../../../数据准备/feishu-readonly.mjs';
 import {sources,inspect,readSheet,joint,recheck,TrialError} from './trial.mjs';
 
 const valid=(ok,code='request')=>{if(!ok)throw new TrialError(code)};
 const exact=(obj,keys=[])=>only(obj,['action',...keys])&&Object.keys(obj).length===keys.length+1;
 function issue(error,stage){
+  if(error instanceof FeishuSetupError)return error.kind;
   if(error instanceof TrialError)return error.message;
   if(error instanceof IntakeError){
     if(/分页|所有页|游标|记录或字段编号/.test(error.message))return 'pagination';
@@ -17,19 +19,20 @@ function issue(error,stage){
 }
 
 // 独立于业务取数，不沿用已保存的表、映射或审批。只有本次会话持有表格位置。
-export async function createTrial({sheets,driver,clock=Date.now,onActivity=()=>{},platform}){
+export async function createTrial({sheets,driver,localEnv,clock=Date.now,onActivity=()=>{},platform}){
   valid(!platform||sources.includes(platform),'setup');
   const enabled=platform?[platform]:sources;
   const simulated=!!driver;
-  let client=driver??await localDriver();
+  let client=driver??await localDriver(localEnv);
   const results={},targets={},verified={};
   let state='idle',source='',pending,active,progress,reason='',link='',combined=null,closed=false;
   const installed=s=>!!client.providers()[s].installed;
-  const blank=()=>({login:'untested',header:'untested',rows:'untested',permission:'untested'});
-  for(const s of enabled)results[s]=blank();
+  const blank=s=>({login:'untested',header:'untested',rows:'untested',permission:'untested',
+    ...(s==='feishu'&&!simulated?{mode:client.providers().feishu.mode==='app'?'app':'user'}:{})});
+  for(const s of enabled)results[s]=blank(s);
   function reset(s,all=false){
     delete targets[s];delete verified[s];combined=null;
-    results[s]={...blank(),login:all?'untested':results[s].login};
+    results[s]={...blank(s),login:all?'untested':results[s].login};
   }
   const summary=()=>({
     format:'OpenFuZhuang/trial-1',simulated,checkedAt:new Date(clock()).toISOString(),
@@ -39,10 +42,14 @@ export async function createTrial({sheets,driver,clock=Date.now,onActivity=()=>{
     if(pending&&state==='ready'&&clock()>=pending.plan.expiry){
       pending=null;state='error';reason='expired';
     }
+    const current=client.providers();
     return {...summary(),progress,link,preview:pending?.preview,
       platforms:Object.fromEntries(enabled.map(s=>[s,{
-        installed:installed(s),name:platforms[s].name,cli:platforms[s].cli,
-        install:platforms[s].install,title:sheets[s].title,filename:sheets[s].name
+        installed:!!current[s]?.installed,
+        name:current[s]?.name||platforms[s].name,
+        cli:current[s]?.cli||platforms[s].cli,
+        install:current[s]?.install||platforms[s].install,
+        title:sheets[s].title,filename:sheets[s].name
       }]))};
   }
   function cancel(){
@@ -98,7 +105,7 @@ export async function createTrial({sheets,driver,clock=Date.now,onActivity=()=>{
     onActivity();
     if(o.action==='detect'&&exact(o)&&!pending){
       if(!simulated){
-        const next=await localDriver();
+        const next=await localDriver(localEnv);
         valid(!active&&!pending&&!closed,'busy');
         client=next;
       }

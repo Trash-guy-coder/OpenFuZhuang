@@ -8,8 +8,8 @@ const help={
   feishu:{
     type:'多维表格',entry:'目标视图链接',placeholder:'粘贴含 table 和 view 的原表链接',
     tip:'使用无筛选的原表视图。请从多维表格直接复制链接，知识库 /wiki/ 地址不能定位到试读视图。',
-    login:'已有授权可直接到第 3 步。首次使用先配置获准的飞书应用，再由本人授权。',
-    setup:'请管理员运行 lark-cli config init。Windows 本机试读包可双击「飞书首次配置.cmd」。按企业规定配置获准应用，核实字段读取和记录查询权限、表格访问权及当前身份。'
+    login:'只检查已配置的只读权限，不触发智能体注册。可直接选试读表，每次都会核对权限。',
+    setup:'请管理员为专用应用仅开通读取字段、查询记录两项权限，并仅共享目标表的阅读权。没有合适授权时，请用飞书导出的本机文件。'
   },
   dingtalk:{
     type:'AI 表格',entry:'Base ID 或原表链接',placeholder:'填写 Base ID 或钉钉原表链接',
@@ -28,6 +28,9 @@ const messages={
   request:'本次操作无效，请返回重试。',busy:'有操作正在进行，请稍候。',
   missing:'没有检测到官方工具。请先完成安装并重新检测。',
   login:'授权尚未完成。请在官方页面核对组织、应用权限或机器人配置，再重试。',
+  appCredentials:'飞书未接受应用凭据。请管理员在本机核对应用、最新密钥和认证方式，再重新启动。请勿在聊天中发送凭据。',
+  appDisabled:'请管理员核对应用是否已在当前企业发布、安装并启用。',
+  appScopes:'请核对已发布版本的应用身份是否开通读取字段、查询记录两项权限。无需增加写权限。',
   alreadyBound:'已有企业微信机器人绑定，未再次发起扫码。请核对所属企业。',
   loginFinished:'官方登录步骤已结束。请核对当前企业和账号，继续验证试读表。',
   location:'请核对平台、原表地址和子表信息。不要填分享口令、登录链接或凭据。',
@@ -92,7 +95,7 @@ function prepareForm(){
   $('loginHelp').textContent=guide.login;$('details').textContent=guide.setup;
   $('install').hidden=app.installed;$('detect').hidden=app.installed;
   $('installCmd').textContent=app.install;$('login').hidden=!app.installed;
-  $('login').textContent=active==='wecom'?'检查绑定或扫码 ↗':names[active]+'登录 ↗';
+  $('login').textContent=active==='feishu'?'检查只读权限':active==='wecom'?'检查绑定或扫码 ↗':names[active]+'登录 ↗';
   if(!app.installed)$('setup').open=true;
   $('addressLabel').textContent=guide.entry;$('address').placeholder=guide.placeholder;
   $('sheetInput').hidden=active==='feishu';$('form').classList.toggle('split',active!=='feishu');
@@ -136,18 +139,21 @@ function render(data,selecting=false){
     if(v.rows==='matched'&&v.permission==='untested')b.lastElementChild.className='matched';
     b.onclick=()=>choose(s);$('sources').append(b);
   }
-  $('save').hidden=busy||ready||!ids.some(s=>Object.values(data.results[s]).some(v=>v!=='untested'));
+  $('save').hidden=busy||ready||!ids.some(s=>Object.entries(data.results[s]).some(([k,v])=>k!=='mode'&&v!=='untested'));
   $('pick').hidden=!pick;$('confirm').hidden=!ready;$('busy').hidden=!busy;$('done').hidden=!done;
   $('authLink').hidden=!data.link;
   if(data.link)$('authLink').href=data.link;else $('authLink').removeAttribute('href');
-  alertText(selecting?'':messages[data.reason],data.stage==='error'||['stillReadable','probeUnknown','joint'].includes(data.reason));
+  const readonly=active==='feishu'&&!data.simulated;
+  const msg=readonly&&data.reason==='loginFinished'?'只读权限核验通过，尚未读表。':readonly&&data.reason==='login'?'未取得仅含两项权限的只读连接。未申请新授权，请改用本机文件或让管理员核对设置。':messages[data.reason];
+  alertText(selecting?'':msg,data.stage==='error'||['stillReadable','probeUnknown','joint'].includes(data.reason));
   if(pick){
     $('title').textContent=ids.length===1?names[active]+'授权试读':'先试一张表';
-    $('intro').textContent=data.simulated?'当前仅用于本机模拟，未调用官方平台。':ids.length===1?
+    $('intro').textContent=data.simulated?'当前仅用于本机模拟，未调用官方平台。':row.mode==='app'?
+      '当前使用企业只读应用。请先检查两项权限，再选择单独共享给该应用的虚构试读表。':ids.length===1?
       '用你的账号读取 101 行虚构表。由本人完成登录和选表确认。':'选一家即可。用真实账号读取虚构数据，三家都通过后自动核对配款。';
     prepareForm();
   }else if(busy){
-    $('title').textContent=({login:'请本人在官方页面授权',headers:'正在核对列名',reading:'正在核对试读内容',probe:'正在复查列权限'})[data.stage];
+    $('title').textContent=({login:readonly?'检查飞书只读权限':'请本人在官方页面授权',headers:'正在核对列名',reading:'正在核对试读内容',probe:'正在复查列权限'})[data.stage];
     $('intro').textContent=data.stage==='login'?'核对企业与授权范围。无需把二维码、验证码或授权地址发给助手。':'仅处理本次指定的试读表。';
     $('progress').textContent=names[active]+' · '+(data.progress?'已读 '+data.progress.read+' 行，'+data.progress.pages+' 页':'请稍候');
     clearTimeout(timer);timer=setTimeout(()=>send('state'),450);

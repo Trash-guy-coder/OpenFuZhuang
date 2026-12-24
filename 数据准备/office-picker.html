@@ -1,0 +1,23 @@
+<template id="pickerTemplate">
+<link rel="stylesheet" href="/office-picker.css">
+<p id="warn" role="alert" hidden></p>
+<section id="library" hidden>
+<nav aria-label="表格范围" id="modes"></nav>
+<div id="sync" hidden><span id="syncInfo" role="status"></span><div class="buttons"><button id="openWecom">去企微选表 ↗</button><button id="refresh">刷新列表</button></div></div>
+<div class="cards" id="files"></div>
+<button class="action" id="more" hidden>加载更多</button>
+<p class="foot" id="foot"></p>
+</section>
+<section id="scope" hidden>
+<div id="sheets" class="cards"></div>
+<div class="confirm">
+<label id="assetChoice"><input type="checkbox" id="download">同时保存表内图片和附件原件</label>
+<p>请确认各子表属于同一品牌，且你有权在这台电脑保存所列资料。将读取全部可读行，包括视图筛掉的行。原表保持不变。</p>
+<div class="buttons"><button id="back">重新选表</button><button id="approve" class="primary">确认全量读取并清洗</button></div>
+</div>
+</section>
+<div class="buttons" id="retry" hidden>
+<button id="retryBack">返回表格列表</button>
+<button id="retryChoose" class="primary" hidden>重新核对这份表</button>
+</div>
+</template>
