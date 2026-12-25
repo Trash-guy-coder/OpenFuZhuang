@@ -121,10 +121,10 @@ def main(tab,tmp):
     print('PASS 岗位、ERP、外协、内置中文模型建议及取消，敏感信息不回显')
     assert 'V2' in ask('看示例的过稿原因')
     photo()
-    sku='JK001-PK-M' if args.pink else 'JK001-BL-M'
+    sku='JK001-PK-M' if args.pink else 'JK001-GY-M'
     assert sku in ask('查 JK001 的 SKU')
-    first='胸前图案' if args.pink else '口袋条纹错位'
-    second='小狗刺绣' if args.pink else '口袋对齐条纹'
+    first='胸前图案' if args.pink else '前襟容易散开'
+    second='小狗刺绣' if args.pink else '前襟加了绳结'
     answer=ask('这款为什么没过稿')
     assert 'V1' in answer and '改后再看' in answer and first in answer and second not in answer
     photo()

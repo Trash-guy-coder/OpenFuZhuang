@@ -25,6 +25,14 @@ def exercise(play, args, tmp):
         assert [z.read(f'xl/media/image{i}.png') for i in range(1, 6)] == original
     digests = [sha256(x).hexdigest() for x in original]
     assert len(set(digests)) == 5
+    demo, demo_labels, demo_images = book, LABELS, original
+    if args.case_dir.resolve() == DEFAULT.resolve():
+        demo = DEFAULT / '实拍' / '04_实拍款图.xlsx'
+        demo_labels = ['正面平铺图', *LABELS[1:]]
+        with ZipFile(demo) as z:
+            demo_images = [z.read(f'xl/media/image{i}.jpeg') for i in range(1, 6)]
+        sources = json.loads((demo.parent / '照片来源.json').read_text('utf8'))['styles']['JK001']['images']
+        assert [sha256(b).hexdigest() for b in demo_images] == [p['sha256'] for p in sources]
     width = 1440
     browser = play.chromium.launch(channel=args.browser, headless=True)
     ctx = browser.new_context(offline=True, accept_downloads=True, locale='zh-CN',
@@ -92,7 +100,7 @@ def exercise(play, args, tmp):
         assert '已配图 1 款' in L('.photoLine').inner_text()
         assert '待核 0 款' in L('.photoLine').inner_text()
 
-    def audit(tag):
+    def audit(tag, expected=original):
         click('delivery')
         L('.delivery').wait_for()
         data = get('download', tag + '-common.zip')
@@ -101,7 +109,7 @@ def exercise(play, args, tmp):
             assert all(v['款号'] == 'JK001' for v in entries)
             assert [v['图片类型'] for v in entries] == GROUPS
             assert [v['序号'] for v in entries] == [1, 1, 2, 1, 2]
-            assert [v['SHA256'] for v in entries] == digests
+            assert [v['SHA256'] for v in entries] == [sha256(b).hexdigest() for b in expected]
             assert len({v['路径'] for v in entries}) == 5
             assert json.loads(z.read('款式证据.jsonl'))['图片'] == entries
         click('photoSave')
@@ -109,7 +117,7 @@ def exercise(play, args, tmp):
         with ZipFile(media) as z:
             assert z.testzip() is None and len(z.namelist()) == 6
             assert json.loads(z.read('款式图片索引.json'))['原图'] == entries
-            assert [z.read(x['路径']) for x in entries] == original
+            assert [z.read(x['路径']) for x in entries] == expected
         if args.output:
             args.output.mkdir(parents=True, exist_ok=True)
             for p in (data, media):
@@ -157,7 +165,7 @@ def exercise(play, args, tmp):
             wb.close()
         shot('two-details')
         L('dialog [data-page="practice"]').click()
-        assert get('caseBook').read_bytes() == book.read_bytes()
+        assert get('caseBook').read_bytes() == demo.read_bytes()
         click('close')
         for i, total in [(0, 1), (1, 2), (2, 2), (-1, 5)]:
             L(f'.filterKey[data-i="{i}"]').click()
@@ -184,7 +192,7 @@ def exercise(play, args, tmp):
         print('PASS 5 张封面、四种筛选、键盘切换、放大、四种空表、17 档宽度')
         click('caseTry')
         L('#tableKind').wait_for()
-        assert L('select[data-angle]').evaluate_all('a=>a.map(x=>x.value)') == [NAMES[0], *GROUPS[1:]]
+        assert L('select[data-angle]').evaluate_all('a=>a.map(x=>x.value)') == [demo_labels[0], *GROUPS[1:]]
         assert L('#scope').input_value() == 'DEMO-JK001'
         shot('mapping', True)
         verify_check()
@@ -195,7 +203,7 @@ def exercise(play, args, tmp):
         assert L('#zoomPhoto img').get_attribute('src') == L('.viewGrid img').nth(3).get_attribute('src')
         page.keyboard.press('Escape')
         assert not L('#zoomPhoto').is_visible()
-        assert L('.viewGrid h4').all_text_contents() == LABELS
+        assert L('.viewGrid h4').all_text_contents() == demo_labels
         assert L('.noThumb').count() == 0
         shot('gallery')
         for w in (820, 390, 320):
@@ -209,7 +217,7 @@ def exercise(play, args, tmp):
             page.keyboard.press('Escape')
             assert L('dialog[open]').count() and not L('#zoomPhoto').is_visible()
         click('close')
-        audit('demo')
+        audit('demo', demo_images)
         assert L('[data-do="libAdopt"]').count() == 0
         print('PASS 试用批次五张全部展示、逐张放大关闭、三类连续序号、原图交付内容一致')
         for tag, files in [('xlsx', [book]), ('zip', [folder / '款号清单.csv', folder / '原图.zip'])]:

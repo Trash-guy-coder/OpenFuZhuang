@@ -2,15 +2,15 @@
 
 这份教程演示单文件离线工作台。使用 Windows 桌面版导入 ERP 报表、给设计人分工或选择办公表格，请看 [R26 桌面操作图解](./desktop.md)。
 
-[下载工作台](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.14.0/OpenFuZhuang.html)　·　[回项目首页](../README.md)
+[下载单文件实拍版](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/office-r26/OpenFuZhuang-Photos.html)　·　[4 份 Excel 样表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/office-r26/OpenFuZhuang-Photo-Examples.zip)　·　[回项目首页](../README.md)
 
 想先看跨部门的例子，可以在空工作台按 Ctrl + K，输入 **试试单款复盘**。进入「评审与取舍」查 `DK17`，点「查看该款后续」，再点「交期核对」。用完点「退出示例」。[查看每个数字怎样核对](./款式历程与品牌经验.md)
 
-## 1　打开文件，先试一件衬衫
+## 1　打开文件，先试一件夹克
 
-等 `OpenFuZhuang.html` 完整下载，用电脑上的 Chrome 或 Edge 打开。文件约 164 MB，内含识别模型。无需解压、安装、登录或填写公司情况。
+等 `OpenFuZhuang-Photos.html` 完整下载，用电脑上的 Chrome 或 Edge 打开。文件约 165 MiB，内含识别模型。无需解压、安装、登录或填写公司情况。
 
-在「雾蓝条纹衬衫」一行点右侧的 **用示例试一遍**。保留默认设置即可。
+在「细条纹宽袖夹克」一行点 **用示例试一遍**。五张[实拍照片](../工作台/示例/实拍/README.md)都来自同一件馆藏夹克。款号、尺码和评审意见为演示编写。旧版首页的雾蓝衬衫是早期绘图示例。
 
 ![工作台首页。上方放资料，示例款右侧有「用示例试一遍」](./images/start.png)
 
@@ -30,9 +30,9 @@
 
 | 从哪里来 | 看哪里 | 应该看到什么 |
 | --- | --- | --- |
-| 商品色码表 | 款图下方 | 雾蓝色 S、M、L 三个色码 |
-| 款式图片表 | 五张缩略图 | 正反平铺合图、两张上身照、两张细节图。点图能放大 |
-| 设计评审表 | 设计评审 | 第一版口袋条纹错位，第二版对齐后通过。点「查看来源」可查原记录 |
+| 商品色码表 | 款图下方 | 灰色 S、M、L 三个色码 |
+| 款式图片表 | 五张缩略图 | 正面平铺、人台正面和背面、前襟绳结、斜袋与条纹。点图能放大 |
+| 设计评审表 | 设计评审 | 第一版前襟容易散开，第二版加了绳结后通过。点「查看来源」可查原记录 |
 
 右边的 **6 条可用记录** 是 1 行图片记录、3 行商品记录和 2 次评审。它们只对应 1 款。先点 **下载 Excel** 就可以完成第一次练习。
 

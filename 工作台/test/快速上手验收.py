@@ -1,4 +1,4 @@
-"""在离线 Chrome 验证首次使用。默认使用公开自绘示例和虚构的短表。"""
+"""在离线 Chrome 验证首次使用。默认使用公开实拍示例和虚构的短表。"""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
@@ -92,7 +92,7 @@ def run(p,tmp):
         tab.goto(args.app.resolve().as_uri(),timeout=65000)
         q('#dropzone').wait_for()
         assert not q('#inspectFirst').is_checked()
-        assert ('粉色短款外套' if args.pink else '雾蓝条纹衬衫') in q('#lookTitle').inner_text()
+        assert ('粉色短款外套' if args.pink else '细条纹宽袖夹克') in q('#lookTitle').inner_text()
         fit('入口')
         capture('start',858)
         if op('departmentSheets').count():
@@ -131,12 +131,15 @@ def run(p,tmp):
         fit('示例')
         assert '6'==q('.delivery .headcount').inner_text()
         assert '3 个色码' in q('.styleProof').inner_text() and len(q('.story .event').all())==2
-        assert ('小狗刺绣' if args.pink else '口袋对齐条纹') in q('.story').inner_text() and not op('libAdopt').count()
+        assert ('小狗刺绣' if args.pink else '前襟加了绳结') in q('.story').inner_text() and not op('libAdopt').count()
         capture('result',1028)
         act('styleTags')
         q('.tgAi[data-state="proposed"]:visible').wait_for(timeout=45000)
         assert q('.tgRoles [aria-checked=true]').count()==0
         assert q('.tgFeatures [aria-pressed=true]').count()
+        q('.tgThumbs button').nth(1).click()
+        assert q('.tgThumbs button').nth(1).get_attribute('aria-pressed')=='true'
+        tab.wait_for_function("()=>{const i=document.querySelector('.tgShow img');return i&&i.complete&&i.naturalWidth>0}")
         capture('tags',832)
         tab.keyboard.press('8')
         tab.keyboard.press('Space')

@@ -96,7 +96,7 @@ def main():
             if not (ROOT/name).is_file():
                 parser.error('请先运行 node 数据准备/build.mjs 和 node 工作台/build.mjs --standalone。')
         if (ROOT/'工作台/本地案例').exists():
-            parser.error('浏览器发布验收使用公开自绘示例。请在公开源码副本中构建后运行。')
+            parser.error('浏览器发布验收使用公开示例。请在公开源码副本中构建后运行。')
     tests=sorted((ROOT/'数据准备').glob('*test.mjs'))+sorted(TEST.glob('*.test.mjs'))
     tests.append(TEST/'授权试读'/'checks.test.mjs')
     result=check('Node 回归','node','--test','--test-reporter=tap','--test-concurrency=3',*tests,capture=True)

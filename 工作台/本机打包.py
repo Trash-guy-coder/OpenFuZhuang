@@ -15,7 +15,7 @@ if not project_license.strip():
     raise SystemExit('项目许可为空，无法制作发布包。')
 ap=argparse.ArgumentParser()
 ap.add_argument('output',type=Path,help='新的本机发布目录')
-ap.add_argument('--local-case',action='store_true',help='只在试用和品牌交图包放入本机案例。源码包始终使用自绘图。')
+ap.add_argument('--local-case',action='store_true',help='只在试用和品牌交图包放入本机案例。源码包只收录公开示例。')
 ap.add_argument('--github',action='store_true',help='使用 GitHub 附件名，另附可直接打开的单文件版。只接受公开示例。')
 args=ap.parse_args()
 if args.github and args.local_case:
@@ -105,6 +105,8 @@ studio.extend(['inference.js','understand.js','linkage.js','registry.js','vault.
         'test/跨批验收.py','test/learning.test.mjs','test/vault.test.mjs','先读我.txt','款式库上手指南.pdf','生成款式库指南.py','示例/生成跨批练习.py',
         '模型/README.md','模型/lock.json','模型/准备参照.py'])
 studio.extend('示例/跨批练习/'+name for name in pair)
+photo_examples=['01_聚水潭商品档案.xlsx','02_设计原表.xlsx','03_款号台账.xlsx','04_实拍款图.xlsx','照片来源.json','README.md']
+studio.extend('示例/实拍/'+name for name in photo_examples)
 studio.extend(['agent.mjs','agent-columns.mjs','agent-inference.mjs','agent-review.mjs','agent-pixels.mjs','助手预览.py','助手操作说明.md','test/agent.test.mjs','test/助手验收.py'])
 tagging=['tagging.js','tag-page.mjs','tagger.js','tagger.css','tag-relink.js','feature-vision.js','feature-stream.js','browser-model.js']
 studio.extend(tagging+['tag-adapter.js','tag-reader.js','tag-standalone.js','tag-stream.js','test/tagging.test.mjs','test/打标验收.py','test/feature.test.mjs','test/特征验收.py','模型/准备特征.py'])
@@ -115,7 +117,7 @@ studio.extend(['test/界面验收.py','款式图片.v0.7.1.schema.json','款式�
 models=json.loads((base/'工作台'/'模型'/'lock.json').read_text(encoding='utf-8'))
 studio.extend(['quick-start.js','quick-start.css','test/quick-start.test.mjs','test/快速上手验收.py'])
 studio.extend(['batch-tools.js','batch-ui.js','test/batch-tools.test.mjs','test/整批导入验收.py'])
-studio.append('test/大批量核对验收.py')
+studio.extend(['test/大批量核对验收.py','test/实拍示例.test.mjs'])
 studio.extend(['test/scenarios.test.mjs','test/journey.test.mjs','test/cross-team.test.mjs','test/复盘验收.py'])
 studio.extend(['assistant.js','assistant-ui.js','assistant.css','test/assistant.test.mjs','test/本机助手验收.py'])
 assert set(models)=={'bge.LICENSE','clip.LICENSE','ort.LICENSE','ort.NOTICE','ort-wasm-simd-threaded.mjs','ort-wasm-simd-threaded.wasm',
@@ -322,6 +324,10 @@ def include_optional(folder):
     for name in optional:
         shutil.copyfile(work/'工作台'/'示例'/name,extra/name)
 include_optional(slim)
+if not args.local_case:
+    (slim/'实拍示例').mkdir()
+    for name in photo_examples:
+        shutil.copyfile(work/'工作台'/'示例'/'实拍'/name,slim/'实拍示例'/name)
 case=local if args.local_case else work/'工作台'/'示例'
 shutil.copyfile((local if args.local_case else work/'工作台')/'品牌交图说明.pdf',slim/'品牌交图说明.pdf')
 shutil.copyfile(case/'合图与多视角案例.xlsx',slim/'合图与多视角案例.xlsx')

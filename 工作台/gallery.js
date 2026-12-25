@@ -18,18 +18,18 @@ function viewOptions(chosen){
 }
 const photoNo=i=>String(i).padStart(2,'0');
 const plateData=[
-  [0,'正反面平铺合图','正面与背面合在一张，按一张原图归档。'],
-  [1,'正面','上身照按实际拍摄角度提供。'],
-  [1,GALAXY_CASE.local?'侧面':'背面','第二张可以是侧面、背面或其他角度。'],
-  [2,GALAXY_CASE.local?'白色挂钩特写':'门襟与纽扣','默认一张设计细节，可用单处特写或细节拼版。'],
-  [2,GALAXY_CASE.local?'小狗刺绣特写':'胸袋明线特写','有第二个细节时可以再加一张，最多两张。']
+  GALAXY_CASE.local?[0,'正反面平铺合图','正面与背面合在一张，按一张原图归档。']:[0,'正面平铺','从正面查看宽袖和斜袋的位置。'],
+  [1,GALAXY_CASE.local?'正面':'人台正面','上身照按实际拍摄角度提供。'],
+  [1,GALAXY_CASE.local?'侧面':'人台背面','第二张可以是侧面、背面或其他角度。'],
+  [2,GALAXY_CASE.local?'白色挂钩特写':'前襟绳结','默认一张设计细节，可用单处特写或细节拼版。'],
+  [2,GALAXY_CASE.local?'小狗刺绣特写':'斜袋与条纹','有第二个细节时可以再加一张，最多两张。']
 ];
-const caseName=GALAXY_CASE.local?'粉色短款外套':'雾蓝条纹衬衫';
+const caseName=GALAXY_CASE.local?'粉色短款外套':'细条纹宽袖夹克';
 function plateURL(i){
   if(!plateURLs[i]){
     const src=GALAXY_CASE.plates[i];
     const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(src):Uint8Array.from(atob(src),c=>c.charCodeAt(0));
-    plateURLs[i]=URL.createObjectURL(new Blob([bytes],{type:'image/png'}));
+    plateURLs[i]=URL.createObjectURL(new Blob([bytes],{type:GALAXY_CASE.local?'image/png':'image/jpeg'}));
   }
   return plateURLs[i];
 }
@@ -37,7 +37,7 @@ let plateIndex=0;
 function lookbook(){
   return `<section class="lookbook" aria-labelledby="lookTitle">
     <div class="lookTop">
-      <div class="lookName"><span class="redFlag">${GALAXY_CASE.local?'仅本机':'示例'}</span><h2 id="lookTitle">${caseName}</h2><span class="caseCode">JK001</span></div>
+      <div class="lookName"><span class="redFlag">${GALAXY_CASE.local?'仅本机':'实拍示例'}</span><h2 id="lookTitle">${caseName}</h2><span class="caseCode">JK001</span></div>
       <div class="plateFilters" role="group" aria-label="查看案例图片">
         ${['全部',...plateTypes].map((t,i)=>btn('plateFilter',t+'<sup>'+[5,1,2,2][i]+'</sup>','filterKey',`data-i="${i-1}" aria-pressed="${!i}"`)).join('')}
       </div>
@@ -136,7 +136,7 @@ function resources(page='templates'){
   const getFile=(op,label='下载表格')=>btn(op,icon('download',15)+label,'small');
   const example=(op,downloadOp)=>`${canTry?btn(op,'试用','small'):''}${getFile(downloadOp)}`;
   modal('模板与练习',nav+(practice?`<div class="practiceList">
-    ${group('合图与多视角','JK001 · '+caseName+'，含两张细节图。',getFile('caseBook','下载案例表'))}
+    ${group(GALAXY_CASE.local?'合图与多视角':'实拍款图','JK001 · '+caseName+'，含两张细节图。',getFile('caseBook','下载案例表'))}
     ${group('正背分开交图','正背分列，保留原始拍摄方向。',example('exercise','photoDemo'))}
     ${group('单款复盘','K17 · 看同款改稿、下单和两次改期。12 张虚构表，无需补图。',example('flowTry','flowBook'))}
     ${group('三表联查','对照款图，练习按 SKU 核对验货数量和评审记录。',example('demo','sample'))}
@@ -388,7 +388,7 @@ async function photoOperate(op,el){
       const name=$('templateForm').dataset.book;
       return download(asXlsx(name),'Galaxy-'+name+'.xlsx');
     }
-    case 'caseBook':return download(asXlsx('合图与多视角案例'),'Galaxy-合图与多视角案例.xlsx');
+    case 'caseBook':return download(asXlsx(GALAXY_CASE.caseTitle),'Galaxy-'+GALAXY_CASE.caseTitle+'.xlsx');
     case 'plate':return showPlate(+i);
     case 'plateTurn':return turnPlate(+i);
     case 'plateZoom':{
@@ -409,13 +409,13 @@ async function photoOperate(op,el){
     }
     case 'caseTry':{
       if(library||hasInput())return;
-      const files=[asXlsx('合图与多视角案例')];
+      const files=[asXlsx(GALAXY_CASE.caseTitle)];
       // 案例也走真实的导入与配款流程。逐列练习沿用原先那张图表。
       if(!inspectFirst){
         const csv=(name,rows)=>new File(['\uFEFF'+rows.join('\r\n')],name+'.csv',{type:'text/csv'});
-        const pink=GALAXY_CASE.local,colour=pink?'粉色':'雾蓝色',suffix=pink?'PK':'BL';
+        const pink=GALAXY_CASE.local,colour=pink?'粉色':'灰色',suffix=pink?'PK':'GY';
         const [first,second]=pink?['胸前图案太抢眼，缩小一点再看。','小狗刺绣缩小后更干净，保留粉色和立领。']:
-          ['口袋条纹错位，穿在外套里显得太花。','口袋对齐条纹，保留明线，正面更干净。'];
+          ['前襟容易散开，试穿时两侧不齐。','前襟加了绳结，保留两侧斜袋。'];
         files.push(csv('商品色码',['款号,SKU编码,颜色,尺码',...['S','M','L'].map(size=>'JK001,JK001-'+suffix+'-'+size+','+colour+','+size)]),
           csv('设计评审',['款号,开发号,版次,评审时间,结果,原因',
             'JK001,K17,V1,2026-09-01 14:00,改后再看,'+first,

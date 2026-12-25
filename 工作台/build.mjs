@@ -39,7 +39,7 @@ if(!localCase)for(const name of ['商品色码','飞书评审','退回验货']){
 // 在三表练习中保留三份 CSV 的来源编号。首行引用与下载工作簿相同的五张款图。
 const {unzipSync,zipSync}=createRequire(import.meta.url)('./vendor/fflate.js');
 const drawings=unzipSync(await readFile(url('示例/分开交图示例/原图.zip')));
-const raw=unzipSync(await readFile(url(caseDir+'/多视角/原图.zip')));
+const raw=localCase?unzipSync(await readFile(url(caseDir+'/多视角/原图.zip'))):null;
 const practice=localCase?raw:drawings,code=localCase?'JK001':'00127';
 const drawn=Object.keys(practice).filter(n=>n.startsWith(code+'_'));
 const csv=demo[0].text.split('\n');
@@ -72,19 +72,29 @@ for(const lib of lock){
 const pics=Object.fromEntries(await Promise.all(['品牌款图模板','分图模板','合图双细节模板','分图双细节模板','款图练习'].map(async n=>[n,(await readFile(url('示例/'+n+'.xlsx'))).toString('base64')])));
 pics['04_单款复盘演练']=(await readFile(url('../数据准备/示例/部门演练/04_单款复盘演练.xlsx'))).toString('base64');
 pics['三表练习']=(await readFile(url(caseDir+'/三表练习.xlsx'))).toString('base64');
-const caseBook=await readFile(url(caseDir+'/合图与多视角案例.xlsx'));
-pics['合图与多视角案例']=caseBook.toString('base64');
+// 公开试用只从指定的 CC0 示例表读取照片。内部品牌案例保留原来的独立目录和逐图核验。
+const caseTitle=localCase?'合图与多视角案例':'实拍款图';
+const caseBook=await readFile(url(localCase?'本地案例/合图与多视角案例.xlsx':'示例/实拍/04_实拍款图.xlsx'));
+pics[caseTitle]=caseBook.toString('base64');
 const embedded=unzipSync(caseBook);
+const source=localCase?null:JSON.parse(await get('示例/实拍/照片来源.json'));
+const credits=source?.styles.JK001;
+if(!localCase){
+  if(source.license!=='CC0 1.0'||credits?.images?.length!==5||new Set(credits.images.map(p=>p.sha256)).size!==5)
+    throw Error('公开案例须提供 5 张不同实拍图及来源');
+  notices.push(['JK001 实拍示例',source.institution,credits.title,credits.record,source.license,source.licenseUrl,
+    ...credits.images.map(p=>p.name+' · '+p.id),'示例编号、色码、标签和评审内容均为虚构。'].join('\n'));
+}
 const plates=['正反面平铺合图','模特上身多视角01','模特上身多视角02','设计细节图01','设计细节图02'].map((title,i)=>{
-  const b=raw['JK001_'+title+'.png'];
-  if(!b||!Buffer.from(b).equals(embedded['xl/media/image'+(i+1)+'.png']))throw Error('示例与图片不一致 '+title);
-  // 独立打标页同时读入合图和分图示例。跨款复用原图会触发真实导入的串图保护。
-  if(Object.values(drawings).some(image=>Buffer.from(b).equals(image)))throw Error('打标示例跨款重复使用图片 '+title);
-  return Buffer.from(b).toString('base64');
+  const b=Buffer.from(embedded['xl/media/image'+(i+1)+(localCase?'.png':'.jpeg')]||[]);
+  const match=localCase?b.equals(raw['JK001_'+title+'.png']):createHash('sha256').update(b).digest('hex')===credits.images[i].sha256;
+  if(!b.length||!match)throw Error('示例与图片不一致 '+(i+1));
+  if(Object.values(drawings).some(image=>b.equals(image)))throw Error('打标示例跨款重复使用图片 '+(i+1));
+  return b.toString('base64');
 });
 for(const name of ['01_商品评审与款图','02_验货与商品日报'])pics[name]=(await readFile(url('示例/跨批练习/'+name+'.xlsx'))).toString('base64');
 const compareUI=await get('compare-ui.js');
-const picsScript='const GALAXY_CASE='+JSON.stringify({local:localCase,plates})+';\n'+(await get('batch-ui.js'))+'\n'+(await get('gallery.js'))+'\n'+compareUI;
+const picsScript='const GALAXY_CASE='+JSON.stringify({local:localCase,caseTitle,plates})+';\n'+(await get('batch-ui.js'))+'\n'+(await get('gallery.js'))+'\n'+compareUI;
 const studioScript=(await get('journey-view.js'))+'\n'+(await get('library-ui.js'))+'\n'+(await get('matching-ui.js'));
 const assistantUI=await get('assistant-ui.js');
 const tagScript=await uiSources();
@@ -100,7 +110,7 @@ const html=(await get('页面.html')).replace('/*THEME*/',()=>styles).replace('<
   .replace('__WORKER__',()=>Buffer.from(worker).toString('base64')).replace('/*APP*/',()=>quick+'\n'+app)
   .replace('<!--WEIGHTS-->',()=>weights.join('\n'))+'\n';
 await writeFile(url('../工作台.html'),html);
-console.log('工作台.html',Buffer.byteLength(html),'bytes',localCase?'本机品牌案例':'公开自绘案例');
+console.log('工作台.html',Buffer.byteLength(html),'bytes',localCase?'本机品牌案例':'公开实拍案例');
 // 单文件入口内置部门表、岗位分表及总表，不依赖旁边的 index.html，也不读取网络文件。
 if(process.argv.includes('--standalone')){
   const std=JSON.parse(db);
@@ -126,7 +136,7 @@ if(process.argv.includes('--standalone')){
   await writeFile(url('../OpenFuZhuang.html'),page);
   console.log('OpenFuZhuang.html',Buffer.byteLength(page),'bytes');
 }
-const tagDemo=[{name:'示例款图.xlsx',data:pics['合图与多视角案例']}];
+const tagDemo=[{name:'示例款图.xlsx',data:pics[caseTitle]}];
 for(const name of ['商品色码.xlsx','原图.zip']){
   tagDemo.push({name,data:(await readFile(url('示例/分开交图示例/'+name))).toString('base64')});
 }

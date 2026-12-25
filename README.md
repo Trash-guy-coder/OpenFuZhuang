@@ -20,11 +20,13 @@
 | 为每个岗位分派第一份任务，查看交回和验收情况 | [企业看板](#企业-ai-前置准备) · [部门清单](#按部门分工) |
 | 先用虚构资料查一款的设计改稿、工厂交期和售后反馈 | [离线试用](#先试一款) · [交给 AI 助手](#交给-ai-助手) |
 
-截图使用虚构款式和本机模拟数据，保存路径已遮挡。已有本机表格时无需开通平台接口。
+**拿实拍款图试一次**　[下载 4 份 Excel 样表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/office-r26/OpenFuZhuang-Photo-Examples.zip) · [下载单文件实拍版](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/office-r26/OpenFuZhuang-Photos.html) · [看操作步骤和照片来源](./工作台/示例/实拍/README.md)
+
+样表使用 5 款服装的 17 张馆藏实拍，来自 [Smithsonian Open Access](https://www.si.edu/openaccess/faq)。款号、尺码、人员和业务记录均为虚构。图片已嵌入文件，导入样表无需登录。
 
 ## 导入 ERP 报表和款图
 
-点「选择报表」或对应的 ERP。下图的 4 款短袖各有 3 个尺码。先核对 SKU，再点开商品主图、背面图和口袋细节。获得保留图片的许可后，勾选写入 Excel 图册。
+点「选择报表」或对应的 ERP。导入样表里的 `01_聚水潭商品档案.xlsx`，4 款服装各有 3 个尺码。先核对 SKU，再点开牛仔夹克的正面、背面和领口细节。获得保留图片的许可后，勾选写入 Excel 图册。
 
 ![聚水潭格式的商品档案，12 个 SKU 对应 4 款，36 处图片引用共用 12 张图](./docs/images/erp-import.png)
 
@@ -45,11 +47,11 @@
 ### 设计经理如何把款式分给设计人
 
 1. 点 **设计打标 → 上传款式表**。本机的原表与款号台账可分别导入最大 **2 GB（2,048 MiB）** 的带图 XLSX。原表缺款号时，选择「导入已有台账」或「从飞书选款号台账」。
-2. 对照图片和编号依据。示例中原表第 2 行与台账第 4 行的唯一 SKU 相同，系统找回了款号 `TS-26001`。证据不明确的行保留待核。
+2. 依次导入 `02_设计原表.xlsx` 和 `03_款号台账.xlsx`。原表第 2 行与台账第 4 行的 SKU 均为 `JK01-S`，系统找回了款号 `JK-26001`。证据不明确的行保留待核。
 3. 勾选本次参与的设计人。同款多色只派一次，未选择或归属不明的款交设计经理。通过平台发送时，再由本人核对收件人并确认。
 4. 设计人按款多选 **基础款、图案款、质感款、结构款**。经理确认后合并到清洗结果，保留原表和更正记录。后续可在设计初稿增加「款式标签」列。
 
-![小禾的两款任务，原图和台账图并排显示，可点选四类特征并保存](./docs/images/design-labels.png)
+![小禾的两款任务，双袋牛仔夹克与提花盘扣上衣的正背面并排显示](./docs/images/design-labels.png)
 
 [原图与台账对照](./docs/images/design-match.png) · [选择设计人](./docs/images/design-assign.png) · [设计打标指南](./数据准备/设计款式打标.md) · [飞书选台账](./数据准备/设计编号自动匹配.md) · [通过平台分发](./数据准备/设计任务分发.md)
 
@@ -93,11 +95,11 @@ R26 包内有 **三表试读**。3 份虚构 Excel 各 101 行，可以先离线
 
 ## 先试一款
 
-下载 [单文件离线工作台 v0.14.0](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.14.0/OpenFuZhuang.html)（约 164 MB，含本机模型），用 Chrome 或 Edge 打开。无需安装 Node.js。[离线图文教程](./docs/quick-start.md)
+下载 [单文件离线工作台 · 实拍版](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/office-r26/OpenFuZhuang-Photos.html)（约 165 MiB，含本机模型），用 Chrome 或 Edge 打开。无需安装 Node.js。[离线图文教程](./docs/quick-start.md)
 
 ![单文件离线工作台，可输入要求、拖入文件或直接粘贴表格](./docs/images/start.png)
 
-1. 打开 `OpenFuZhuang.html`，点 **用示例试一遍**。无需安装、注册或填写公司情况。
+1. 打开 `OpenFuZhuang-Photos.html`，在「细条纹宽袖夹克」旁点 **用示例试一遍**。无需安装、注册或填写公司情况。
 2. 输入 **这款为什么没过稿**，按回车。再问 **那第二版呢**。点回答下方的原始记录，可以对照 5 张图和两次评审原话。
 3. 点 **下载 Excel**。第一张工作表可以直接跳到明细。换自家资料前，先点 **退出示例**。
 
@@ -204,7 +206,7 @@ R26 包内有 **三表试读**。3 份虚构 Excel 各 101 行，可以先离线
 <details>
 <summary><strong>完整离线包、款式库和大批量交图</strong></summary>
 
-下载 [完整离线包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.14.0/OpenFuZhuang-v0.14.0-Offline.zip) 并全部解压。打开 `工作台.html` 整理资料，`款式打标.html` 可单独打标，`index.html` 可查部门清单和连接配置。
+需要原有绘图练习时，下载 [v0.14.0 完整离线包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.14.0/OpenFuZhuang-v0.14.0-Offline.zip) 并全部解压。打开 `工作台.html` 整理资料，`款式打标.html` 可单独打标，`index.html` 可查部门清单和连接配置。
 
 - 第一次想存历史，先新建品牌款式库。以后打开同一个库，只交新增资料。清理浏览器或换电脑前请另存加密备份，口令和原图分开保管。
 - 每款最多 6 张图，正反平铺可合可分，模特上身角度不限，细节图默认 1 张、最多 2 张。支持带图 XLSX 或商品表加图片 ZIP。
@@ -238,7 +240,7 @@ node 工作台/build.mjs --standalone
 node 自动整理.mjs --demo
 ```
 
-构建会生成 `OpenFuZhuang.html`、`工作台.html` 和 `款式打标.html`。助手演练另用三表样例，故意保留一条待核，退出码 2 符合预期。
+构建会生成 `OpenFuZhuang.html`、`工作台.html` 和 `款式打标.html`。单文件实拍版发布时另存为 `OpenFuZhuang-Photos.html`。助手演练另用三表样例，故意保留一条待核，退出码 2 符合预期。
 
 维护者可用 `python 工作台/test/发布验收.py` 在本机跑回归。加 `--stress` 可覆盖 12 万行表格、4 万张小图、带图 Excel 和跨批恢复。[验收环境与步骤](./工作台/使用说明.md#维护者本机验收)
 
@@ -250,7 +252,7 @@ node 自动整理.mjs --demo
 
 ## 资料和许可
 
-**仅使用已授权、已去除个人信息的资料。** 单文件工作台无需联网。选择在线取数时会连接相应平台。请勿将业务原表、原图、口令、备份、核对页或打标结果提交到公开仓库、Issues 或外部模型。公开款图均为自绘示例，演练使用虚构数据。
+**仅使用已授权、已去除个人信息的资料。** 单文件工作台无需联网。选择在线取数时会连接相应平台。请勿将业务原表、原图、口令、备份、核对页或打标结果提交到公开仓库、Issues 或外部模型。首页和桌面样表使用[馆方标为 CC0 的实拍照片](./工作台/示例/实拍/README.md)。分图模板、专项练习和早期版本仍有自绘示意图。
 
 项目采用 [OpenFuZhuang 企业内用许可 1.0](./LICENSE)，按源码可用方式发布。企业可免费内用和二次开发，外包可按项目收实施人工费。禁止销售软件、改版、模板包或提供收费托管。NO CLAUDE 条款限制 Anthropic 为自身利益使用、抓取、训练或评测，独立用户可自选工具。该许可不属于 OSI 开源许可。[第三方组件沿用各自许可](./工作台/第三方说明.md)。
 
