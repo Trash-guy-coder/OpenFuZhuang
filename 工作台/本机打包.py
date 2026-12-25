@@ -8,7 +8,7 @@ staging=ExitStack()
 atexit.register(staging.close)
 def staging_dir(prefix):
     # 只回收本次新建的临时副本。发布目录和项目原件不在回收范围。
-    return Path(staging.enter_context(tempfile.TemporaryDirectory(prefix=prefix,ignore_cleanup_errors=True)))
+    return Path(staging.enter_context(tempfile.TemporaryDirectory(prefix=prefix,ignore_cleanup_errors=True))).resolve()
 base=Path(__file__).resolve().parents[1]
 project_license=(base/'LICENSE').read_bytes()
 if not project_license.strip():
@@ -23,7 +23,7 @@ if args.github and args.local_case:
 if not __debug__:
     raise SystemExit('打包检查需要启用 Python 断言。')
 version=re.search(r"const version='(\d+\.\d+\.\d+)'",(base/'工作台'/'output.js').read_text(encoding='utf8')).group(1)
-suffix={'办公取数':'Office-MCP','试用':'Offline','AI助手':'AI-Assistant','品牌交图':'Photo-Templates','源码':'Source-Offline'}
+suffix={'办公取数':'Office-MCP','试用':'Offline','AI助手':'AI-Assistant','品牌交图':'Photo-Templates','实拍样表':'Photo-Examples','源码':'Source-Offline'}
 dest=args.output.resolve()
 local=base/'工作台'/'本地案例'
 if args.local_case:
@@ -191,14 +191,15 @@ def package(folder,kind):
             if p.suffix not in {'.xlsx','.pdf','.zip','.png','.ico'} and 'vendor' not in p.parts and '模型' not in p.parts and '第三方许可' not in p.parts:
                 text=b.decode('utf-8-sig')
                 assert not any(f in text for f in ['\uFFFD', 'C:'+chr(92)+'Users'+chr(92), 'D:'+chr(92)+'Orca'+chr(92),'file:'+'///']),p
-            info=zipfile.ZipInfo(p.relative_to(folder).as_posix(),(2026,12,23,0,0,0))
+            info=zipfile.ZipInfo(p.relative_to(folder).as_posix(),(2026,12,25,0,0,0))
             z.writestr(info,b,compress_type=zipfile.ZIP_DEFLATED,compresslevel=9)
     with zipfile.ZipFile(zname) as z:
         if z.read('LICENSE')!=project_license:
             raise ValueError(kind+'压缩包中项目许可不一致')
         assert z.testzip() is None and len(z.namelist())==len(files)
+        root=folder.resolve()
         for u in z.namelist():
-            assert (folder/u).resolve().is_relative_to(folder)
+            assert (folder/u).resolve().is_relative_to(root)
             assert z.read(u)==(folder/u).read_bytes()
     print(zname.name,len(files),zname.stat().st_size,hashlib.sha256(zname.read_bytes()).hexdigest())
 assert not (work/'工作台'/'本地案例').exists()
@@ -348,6 +349,34 @@ for name in ['品牌交图说明.pdf','品牌款图模板.xlsx','分图模板.xl
     shutil.copyfile(slim/name,handoff/name)
 include_optional(handoff)
 package(handoff,'品牌交图')
+if args.github:
+    photos_pack=staging_dir('galaxy-photo-examples-')
+    shutil.copyfile(work/'LICENSE',photos_pack/'LICENSE')
+    for name in photo_examples:
+        shutil.copyfile(work/'工作台'/'示例'/'实拍'/name,photos_pack/name)
+    (photos_pack/'先看这里.txt').write_text(
+        f'OpenFuZhuang v{version} · 服装实拍样表\n\n'
+        '完整解压后，每次只选下面一步需要的文件。所有照片已嵌入 Excel。\n\n'
+        '先看款式配图\n'
+        '打开 Windows 桌面版，点「选择报表」，选择 01_聚水潭商品档案.xlsx。\n'
+        '预期看到 4 款、12 个 SKU、36 处图片引用。点牛仔夹克的细节图可以放大。\n\n'
+        '试一次自动找款号\n'
+        '点「设计打标 → 上传款式表」，选择 02_设计原表.xlsx。\n'
+        '保留「同步显示款图」，确认整理。点「导入已有台账」，选择 03_款号台账.xlsx。\n'
+        '4 款应全部匹配，左侧是正面、右侧是同款背面。核对后点「确认合并 4 行」。\n'
+        '勾选小禾和小岚，生成本机任务表。小禾分到 2 款，小岚 1 款，经理 1 款。\n'
+        '点小禾的「直接打标」即可练习，无需登录或发送任务。\n\n'
+        '看五个角度\n'
+        '用 Chrome 或 Edge 打开单文件离线工作台 OpenFuZhuang.html。\n'
+        '点「用示例试一遍」，试着问「这款为什么没过稿」。\n'
+        '也可单独导入 04_实拍款图.xlsx，只查看这件细条纹夹克的五张照片。\n\n'
+        f'桌面版与单文件工作台可从发布页下载\nhttps://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/v{version}\n\n'
+        '请将演示样表和企业数据分开。样表的款号、人员、尺码和业务记录均为虚构。\n'
+        '17 张实拍照片来自 Smithsonian National Museum of African American History and Culture。\n'
+        '馆方标记为 CC0 1.0，逐款来源详见 README.md 和照片来源.json。\n'
+        'https://www.si.edu/openaccess/faq\n',
+        encoding='utf-8-sig',newline='\r\n')
+    package(photos_pack,'实拍样表')
 attachments=sorted(p for p in dest.iterdir() if p.suffix in ('.zip','.html'))
-assert len(attachments)==(7 if args.github else 5)
+assert len(attachments)==(8 if args.github else 5)
 (dest/('SHA256SUMS.txt' if args.github else 'SHA256.txt')).write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in attachments),encoding='utf-8',newline='\n')

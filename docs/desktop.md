@@ -1,10 +1,10 @@
-# Windows 桌面版 R26 图解
+# Windows 桌面版 v0.15.0 图解
 
-[下载桌面版 ZIP](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/office-r26/OpenFuZhuang-Office-R26.zip) · [版本说明与校验值](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/office-r26) · [回项目首页](../README.md)
+[下载桌面版 ZIP](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.15.0/OpenFuZhuang-v0.15.0-Office-MCP.zip) · [版本说明与校验值](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/v0.15.0) · [回项目首页](../README.md)
 
 完整解压，安装 Node.js 22，再双击 **打开办公取数.cmd**。已打开旧版的电脑，先保存工作，点「结束本批」再重新启动。本机文件可直接处理。连接云端表格时，还需要对应平台的官方工具和本人可用的权限。
 
-**[下载 4 份实拍样表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/office-r26/OpenFuZhuang-Photo-Examples.zip)**，解压后按步骤选表。照片来自[史密森学会公开馆藏](../工作台/示例/实拍/README.md)。工作室、设计人、商品编号和业务数据均为虚构。以下是 R26 的实际页面，办公平台列表与结果来自离线模拟，保存路径已遮挡。
+**[下载 4 份实拍样表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.15.0/OpenFuZhuang-v0.15.0-Photo-Examples.zip)**，解压后按步骤选表。照片来自[史密森学会公开馆藏](../工作台/示例/实拍/README.md)。工作室、设计人、商品编号和业务数据均为虚构。以下是 v0.15.0（含 R26 桌面功能）的实际页面，办公平台列表与结果来自离线模拟，保存路径已遮挡。
 
 ![首页可以直接导入报表，也可以连接办公平台、打开 ERP 或进入设计打标](./images/desktop-start.png)
 
@@ -73,4 +73,4 @@
 
 ![企业准备看板显示已归档、符合标准、依据已核和经验可复用，示例有 1 个部门通过验收](./images/company-board.png)
 
-[如何设置企业、分发任务和验收](../数据准备/企业AI准备.md) · [回到桌面版下载](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/office-r26)
+[如何设置企业、分发任务和验收](../数据准备/企业AI准备.md) · [回到桌面版下载](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/v0.15.0)

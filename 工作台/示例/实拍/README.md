@@ -1,6 +1,6 @@
 # 用服装实拍试一次配图和打标
 
-[下载 4 份 Excel 样表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/office-r26/OpenFuZhuang-Photo-Examples.zip) · [桌面版 R26](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/office-r26/OpenFuZhuang-Office-R26.zip) · [单文件实拍版](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/office-r26/OpenFuZhuang-Photos.html)
+[下载 4 份 Excel 样表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.15.0/OpenFuZhuang-v0.15.0-Photo-Examples.zip) · [Windows 桌面版 v0.15.0](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.15.0/OpenFuZhuang-v0.15.0-Office-MCP.zip) · [单文件离线工作台](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.15.0/OpenFuZhuang.html)
 
 先解压样表，再选下面任意一种练习。**每次只打开这一步要用的文件。** 照片已嵌入表格，断网也能看。示例工作室、款号、SKU、尺码、人员、标签和评审意见均为虚构，请与企业资料分开使用。
 
@@ -16,7 +16,7 @@
 
 ## 看同款的五个角度
 
-用 Chrome 或 Edge 打开 `OpenFuZhuang-Photos.html`，点「用示例试一遍」。可查看细条纹宽袖夹克的正面平铺、人台正面、人台背面、前襟绳结和斜袋。想单独导入五张图时，先退出示例，再拖入 `04_实拍款图.xlsx`。
+用 Chrome 或 Edge 打开 `OpenFuZhuang.html`，点「用示例试一遍」。可查看细条纹宽袖夹克的正面平铺、人台正面、人台背面、前襟绳结和斜袋。想单独导入五张图时，先退出示例，再拖入 `04_实拍款图.xlsx`。
 
 ## 照片来自哪里
 
