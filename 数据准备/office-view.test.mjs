@@ -48,14 +48,14 @@ async function example(t,{desktop=true,full=true}={}){
   };
   return {root,driver,calls,launched,grants,visible,service,act,wait,collect};
 }
-test('全屏只接受一次性的工作台首页，不让原浏览器接管，也不锁住退出键',()=>{
+test('桌面独立窗口默认最大化并保留标签栏和地址栏，只接受一次性的工作台首页',()=>{
   const page='http://127.0.0.1:51001/#'+'c'.repeat(64);
   for(const edge of [false,true]){
     const args=windowArgs(page,'D:/临时 目录',edge);
     assert.equal(args.at(-1),page);
-    assert.ok(args.includes('--start-fullscreen')&&args.includes('--new-window'));
+    assert.ok(args.includes('--start-maximized')&&args.includes('--new-window'));
     assert.ok(args.includes('--user-data-dir=D:/临时 目录')&&args.includes(edge?'--inprivate':'--incognito'));
-    assert.ok(!args.some(x=>x.includes('kiosk')||x.startsWith('--app=')));
+    assert.ok(!args.some(x=>x.includes('kiosk')||x.includes('fullscreen')||x.startsWith('--app=')));
   }
   for(const x of [page.replace('127.0.0.1','example.test'),page+'#x',page+'?help',page.replace('51001','66666'),page.replace('/#','/path#'),'--arg',null])
     assert.throws(()=>windowArgs(x,'tmp'));
@@ -74,8 +74,8 @@ test('飞书仅在缺少登录态时交给客户端，已有授权直接进部�
   driver.connect=(source,signal,onLink)=>connectProvider(source,{feishu:verify,signal,onLink,full:true,personal:true});
   assert.equal((await act('init')).desktop,true);
   assert.deepEqual(grants,[]);
-  await act('visible',{fullscreen:true});await act('visible',{fullscreen:false});
-  assert.deepEqual(visible,[true]);
+  await act('visible',{fullscreen:false});await act('visible',{fullscreen:true});
+  assert.deepEqual(visible,[false]);
   for(let i=0;i<2;i++){
     await act('connectFeishuUser',{source:'feishu'});
     const r=await wait('idle');

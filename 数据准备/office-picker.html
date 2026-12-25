@@ -4,6 +4,12 @@
 <section id="library" hidden>
 <nav aria-label="表格范围" id="modes"></nav>
 <div id="sync" hidden><span id="syncInfo" role="status"></span><div class="buttons"><button id="openWecom">去企微选表 ↗</button><button id="refresh">刷新列表</button></div></div>
+<div id="cloudTools" hidden>
+  <input type="search" id="findFile" placeholder="在已加载的表格里查找" aria-label="在已加载的表格里查找">
+  <button id="openFeishu">去飞书打开台账 ↗</button>
+  <button id="refreshFeishu">刷新最近打开</button>
+</div>
+<p id="noFile" hidden>已加载的列表中没有这份表格。可以加载更多，或去飞书打开台账后刷新。</p>
 <div class="cards" id="files"></div>
 <button class="action" id="more" hidden>加载更多</button>
 <p class="foot" id="foot"></p>
@@ -11,8 +17,11 @@
 <section id="scope" hidden>
 <div id="sheets" class="cards"></div>
 <div class="confirm">
+<p id="designConsent" hidden>设计人列的显示名仅在本机用于选择设计人，不读取通讯录。读取后可把未选款式交给设计经理。建议从设计初稿起增加「款式标签」列。</p>
+<label id="pictureChoice" hidden><input type="checkbox" id="designPhotos">同步显示款图并保存到本批，其他附件仅保留索引</label>
 <label id="assetChoice"><input type="checkbox" id="download">同时保存表内图片和附件原件</label>
-<p>请确认各子表属于同一品牌，且你有权在这台电脑保存所列资料。将读取全部可读行，包括视图筛掉的行。原表保持不变。</p>
+<p id="ledgerNotice" hidden></p>
+<p id="scopeNotice">请确认各子表属于同一品牌，且你有权在这台电脑保存所列资料。将读取全部可读行，包括视图筛掉的行。原表保持不变。</p>
 <div class="buttons"><button id="back">重新选表</button><button id="approve" class="primary">确认全量读取并清洗</button></div>
 </div>
 </section>

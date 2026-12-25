@@ -6,7 +6,7 @@ function makeStyleTags(){
   const format='galaxy-style-tags/1';
   const aliases=new Map();
   for(const k of ['款式角色','款式角色(单选)','款式角色(仅限选一)','商品角色','产品角色','款式角色标签','货品角色','stylerole','style_role'])aliases.set(k,'款式角色');
-  for(const k of ['款式特征','款式特征(多选)','款式特征(可多选)','款式特征标签','商品特征','stylefeatures','style_features'])aliases.set(k,'款式特征');
+  for(const k of ['款式标签','款式标签(多选)','款式标签(可多选)','styletag','styletags','style_tag','style_tags','款式特征','款式特征(多选)','款式特征(可多选)','款式特征标签','商品特征','stylefeatures','style_features'])aliases.set(k,'款式特征');
   const label=raw=>aliases.get(String(raw||'').normalize('NFKC').toLowerCase().replace(/\s/g,''));
   function columns(table,plan,headers){
     if(table?.zone!=='common')return [];

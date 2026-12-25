@@ -41,18 +41,50 @@ office_runtime=[
     'feishu-choose.mjs','feishu-readonly.mjs','飞书只读权限.json','飞书只读接入.md',
     'office-connect.mjs','office-cli.mjs','office-records.mjs','office-batch.mjs',
     'office-service.mjs','office-ui.js','office.css','office.html',
+    'design-feishu.mjs','design-cloud.mjs','design-pictures.mjs','design-feishu-ui.js','design-pictures-ui.js',
+    '设计编号自动匹配.md','design-identifiers.mjs','design-ledger.mjs','design-archive.mjs','design-review.mjs','design-match-ui.js',
+    '设计任务分发.md','design-platform.mjs','design-dispatch.mjs','design-send-ui.js',
+    '设计款式打标.md','design-fields.mjs','design-model.mjs','design-service.mjs','design-store.mjs',
+    'design-workbooks.mjs','design-ui.js','design.css',
+    '企业AI准备.md','prep-model.mjs','prep-card.mjs','prep-store.mjs','prep-service.mjs','prep-file.mjs','prep-ui.js','prep.css',
     '办公取数.md','office-archive.mjs','office-assets.mjs','office-choose.mjs',
     'office-department.mjs','office-destination.mjs','office-file.mjs','office-index.mjs',
     'office-picker.css','office-picker.html','office-picker.js','office-picker.mjs',
     'office-values.mjs','office-view.css','office-view.js','office-view.mjs',
     'office-window.mjs',
 ]
+# 桌面版从明确的文件清单构建。授权状态、工作目录和用户选取的文件不在清单内。
+office_runtime.extend([
+    'local-workbook.mjs','report-sources.mjs','report-file.mjs','report-workbook.mjs','免接口导表.md',
+    'erp-authorization.mjs','erp-export.mjs','erp-scope.mjs','erp-service.mjs','erp-ui.js','erp.css','ERP商品导出.md',
+    'erp-file.mjs','erp-inbox.mjs','erp-profiles.mjs','erp-local-rows.mjs','三家ERP导表.md','七家ERP导表.md',
+    'erp-pictures.mjs','erp-photo-request.mjs','erp-photo-download.mjs','erp-photo-files.mjs','erp-storage.mjs',
+    'erp-style-sheet.mjs','jst-oauth-client.mjs','jst-oauth-gateway.mjs','jst-callback-check.mjs',
+    '聚水潭OAuth接入.md','聚水潭申请.html',
+])
+icons=['feishu.svg','dingtalk.png','wecom.png','jst.png','wdt.png','km.png','burgeon.png','compass.png','douyin.ico',
+       'guanyi.ico','huaao.ico','jackyun.ico','jd.png','pdd.ico','qianchuan.ico','qinsi.ico','regent.ico','ross.ico',
+       'sycm.png','taobao.png','wanliniu.ico','wdgj.ico','xhs.ico']
+origin=(base/'数据准备'/'platform-icons'/'来源.md').read_text(encoding='utf8')
+for icon in icons:
+    sha=hashlib.sha256((base/'数据准备'/'platform-icons'/icon).read_bytes()).hexdigest()
+    assert any('(./'+icon+')' in line and sha in line for line in origin.splitlines()),icon
+office_runtime.extend('platform-icons/'+name for name in ['来源.md',*icons])
 office_runtime.extend(['三表试读/01_飞书_商品色码.xlsx','三表试读/02_钉钉_设计评审.xlsx','三表试读/03_企微_退回验货.xlsx'])
 office_files=office_runtime+[
+    'prep.test.mjs','准备看板验收.py','design.test.mjs','设计打标验收.py',
+    'design-feishu.test.mjs','飞书台账验收.py',
+    'design-match.test.mjs','编号核对验收.py',
+    'design-delivery-fixture.mjs','design-delivery.test.mjs','设计分发验收.py',
     'feishu-readonly.test.mjs','office-archive-fixture.mjs','office-archive.test.mjs','office-destination.test.mjs',
     'office-file.test.mjs','office-picker.test.mjs','office-view.test.mjs','office.test.mjs',
     '办公取数验收.py','办公取数压力.mjs','生成试读表.mjs',
 ]
+office_files.extend([
+    'office-window.test.mjs','report-file.test.mjs','erp.test.mjs','erp-plus.test.mjs','erp-profiles.test.mjs',
+    'erp-file.test.mjs','erp-download.test.mjs','jst-oauth.test.mjs','jst-local.mjs',
+    '示例/免接口虚构报表.mjs','示例/三家ERP虚构导出.mjs','示例/七家ERP多图虚构导出.mjs',
+])
 sel.extend(office_files)
 sel.extend(["reports.js","reports.test.mjs","metrics.mjs","watch.mjs","经营报表.md","示例/sycm-M02.csv","示例/sycm-M02.json","示例/compass-M02.csv","示例/compass-M02.json","示例/compass-L01.csv","示例/compass-L01.json","示例/qianchuan-L03.csv","示例/qianchuan-L03.json"])
 
@@ -91,6 +123,7 @@ assert set(models)=={'bge.LICENSE','clip.LICENSE','ort.LICENSE','ort.NOTICE','or
 for name,digest in models.items():
     assert Path(name).name==name and hashlib.sha256((base/'工作台'/'模型'/name).read_bytes()).hexdigest()==digest
     studio.append('模型/'+name)
+studio.append('test/桌面带图大表验收.py')
 for group,items in [('数据准备',sel),('工作台',studio)]:
     for k in items:
         out=work/group/k
@@ -98,7 +131,8 @@ for group,items in [('数据准备',sel),('工作台',studio)]:
         shutil.copyfile(base/group/k,out)
 tmpl=work/'数据准备'/'入口模板.html'
 tmpl.write_text(tmpl.read_text(encoding='utf8').replace('<a href="./galaxy_rfc_v3_6.html">按岗位分工</a>',''),encoding='utf-8',newline='\n')
-for name in ['款式历程与品牌经验.md','images/journey.png','images/purchase.png','部门与软件适配.md','images/departments.png','images/order-matrix.png','quick-start.md','images/office.png','images/office-result.png','images/start.png','images/result.png','images/assistant.png','images/tags.png','images/columns.png','images/folder.png','images/download.svg']:
+for name in ['desktop.md','images/desktop-start.png','images/desktop-departments.png','images/office-pick.png','images/erp-import.png','images/company-board.png','images/design-match.png','images/design-assign.png','images/design-labels.png','images/design-start.png','images/design-before.png',
+             '款式历程与品牌经验.md','images/journey.png','images/purchase.png','部门与软件适配.md','images/departments.png','images/order-matrix.png','quick-start.md','images/office.png','images/office-result.png','images/start.png','images/result.png','images/assistant.png','images/tags.png','images/columns.png','images/folder.png','images/download.svg']:
     path=work/'docs'/name
     path.parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(base/'docs'/name,path)
@@ -107,8 +141,8 @@ intro=(base/'README.md').read_text(encoding='utf-8').split('<!-- 本地附录 --
 shutil.copyfile(base/'.gitignore',work/'.gitignore')
 shutil.copyfile(base/'.gitattributes',work/'.gitattributes')
 shutil.copyfile(base/'GitHub发布设置.json',work/'GitHub发布设置.json')
-assistant_files=['AGENTS.md','自动整理.mjs','办公取数.mjs','start-office.mjs','打开办公取数.cmd','交给AI整理.txt','LICENSE']
-for name in assistant_files:
+assistant_files=['聚水潭授权服务.mjs','AGENTS.md','自动整理.mjs','办公取数.mjs','start-office.mjs','打开办公取数.cmd','交给AI整理.txt','LICENSE']
+for name in [*assistant_files,'聚水潭同机联调.cmd','聚水潭同机联调.mjs']:
     shutil.copyfile(base/name,work/name)
 launcher=(work/'打开办公取数.cmd').read_bytes()
 assert launcher.count(b'\r\n')==launcher.count(b'\n')>0,'Windows 中文启动器必须保留 CRLF'
@@ -152,7 +186,7 @@ def package(folder,kind):
             if p.suffix=='.zip':
                 with zipfile.ZipFile(p) as sub:
                     assert sub.testzip() is None and len(sub.namelist())==(5 if p.parent.name=='多视角' else 6) and all(s.endswith('.png') and '/' not in s for s in sub.namelist())
-            if p.suffix not in {'.xlsx','.pdf','.zip','.png'} and 'vendor' not in p.parts and '模型' not in p.parts and '第三方许可' not in p.parts:
+            if p.suffix not in {'.xlsx','.pdf','.zip','.png','.ico'} and 'vendor' not in p.parts and '模型' not in p.parts and '第三方许可' not in p.parts:
                 text=b.decode('utf-8-sig')
                 assert not any(f in text for f in ['\uFFFD', 'C:'+chr(92)+'Users'+chr(92), 'D:'+chr(92)+'Orca'+chr(92),'file:'+'///']),p
             info=zipfile.ZipInfo(p.relative_to(folder).as_posix(),(2026,12,23,0,0,0))
@@ -197,16 +231,29 @@ for file in sorted(agent.rglob('*')):
     rel=file.relative_to(agent)
     if rel.parts[0]=='工作台':
         if rel.parts[1] in ('模型','示例') or file.name in {'助手操作说明.md','助手预览.py'}:continue
-    elif rel.parts[0]!='数据准备' and file.name not in {'办公取数.mjs','start-office.mjs','打开办公取数.cmd','LICENSE'}:continue
+    elif rel.parts[0]!='数据准备' and file.name not in {'办公取数.mjs','start-office.mjs','打开办公取数.cmd','聚水潭授权服务.mjs','LICENSE'}:continue
     (office/rel).parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(file,office/rel)
 guide=(work/'AGENTS.md').read_text('utf8').split('## 先确定资料范围')[0].split('## 明确要求')[1]
 guide=guide.replace('已有本机原表就直接按下文整理。','原表和款图的离线导入请使用完整 AI 助手包或离线网页。')
 (office/'AGENTS.md').write_text('# 明确要求'+guide.strip()+'\n',encoding='utf8',newline='\n')
 (office/'先读我.txt').write_text(
-    'OpenFuZhuang · 连接办公平台\n'
+    'OpenFuZhuang · 企业 AI 前置准备与办公取数\n'
     '整包解压后双击「打开办公取数.cmd」。需要 Node.js 22。\n'
-    'Windows 优先用 Chrome 或 Edge 全屏启动。按 F11 可退出全屏。\n'
+    'Windows 优先用 Chrome 或 Edge 最大化打开，保留标签栏、地址栏和系统任务栏。点「全屏显示」可隐藏浏览器工具栏，按 Esc 返回。\n'
+    '首页可直接导入报表，选择对应的 ERP 可按款号和 SKU 核对图片。\n'
+    '设计打标原表和款号台账各支持 2 GB 的带图 XLSX，分别计算。\n'
+    '设计部可点「从飞书选款号台账」直接选同品牌多维表格，也能导入本机台账。\n'
+    '核对子表，确认读取后自动匹配。点原图或台账图放大核对，确认合并后本机可看图打标。详见「数据准备/设计编号自动匹配.md」。\n'
+    '设计经理点「设计打标」，上传款式表，勾选参加打标的同事。未选的款合成一张经理表。\n'
+    '在「单独发给设计人」选择飞书、钉钉或企业微信，按提示授权，核对收件人和款式，点确认发送。\n'
+    '每人仅收自己的打标表。企微使用智能机器人近期单聊。详见「数据准备/设计任务分发.md」。\n'
+    '设计人点「收到任务」，打开自己的 XLSX，点选标签并保存交回表。经理点「导入打标表」合并。\n'
+    '新款从初稿就加「款式标签」列。可下载空白初稿表，详见「数据准备/设计款式打标.md」。\n'
+    '负责人点「设置企业」，选经营方式和产品来源，确认分工后按岗位生成任务单。\n'
+    '需要分别投递时，为相应岗位选择经授权的本机文件夹。生成岗位任务单时不发消息。\n'
+    '同事点「收到任务」，选择自己的任务单，再选择有权限的原表。异地只交回汇总回执。\n'
+    '看板在本机保存。负责人点「查看进度」核对原始依据和交接问题。详见「数据准备/企业AI准备.md」。\n'
     '首页三个平台按钮下方可点「选择文件夹」，核对子表时也能改。请选项目目录以外的本机文件夹。\n'
     '工作台会记住保存位置，每批新建一个文件夹。点「恢复默认」可以改回原目录，已保存的资料不会移动。\n'
     '已有有效授权，点平台直接进入部门选择。首次授权时，在飞书或钉钉确认，企业微信用手机扫码。\n'
@@ -214,7 +261,7 @@ guide=guide.replace('已有本机原表就直接按下文整理。','原表和�
     '选部门后，表格列表就在原页面。飞书选多维表格，钉钉选 AI 表格，企业微信选智能表格。\n'
     '也可点「去企微选表」，在企业微信打开智能表格，回原工作台点表名。没有更新可点「刷新列表」。\n'
     '选表页由本机工作台提供。企微先筛选最近浏览的文件列表，只显示智能表格，一分钟内短暂同步最近一项。\n'
-    '所有可读行都在范围内，包括视图筛掉的行。请确认同一品牌并核对权限。需要原图时另勾选下载。\n'
+    '所有可读行都在范围内，包括视图筛掉的行。请确认同一品牌并核对权限。设计开发的款图可同步到当前页，其他附件按需勾选。\n'
     '点记录、标签、保存文件、链接或待核事项的数字，就能查看对应内容。点图片可放大，点网址才会打开网页。\n'
     '日后可双击「查看本批资料.html」离线看索引。保留整个结果目录，避免丢失附件。Excel 里的「链接」页也可点开普通网址。\n'
     '点「打开结果文件夹」查看「部门清洗」。类型不明确的子表先做基础清洗，单独留待核对。\n'

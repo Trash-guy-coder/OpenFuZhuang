@@ -1,6 +1,6 @@
 'use strict';
 // 输入使用浏览器 File 或 Node openAsBlob。对报表分片，对 ZIP 只打开被引用的成员。
-function makeStreams(cat,{zip,GalaxyHash,GalaxySax,Papa,notify=()=>{}}){
+function makeStreams(cat,{zip,GalaxyHash,GalaxySax,Papa,createSha256,notify=()=>{}}){
   const {assert}=cat, MiB=1024*1024, GiB=1024*MiB;
   const limits=Object.freeze({files:18,bytes:8*GiB,total:16*GiB,text:192*MiB,xls:24*MiB,json:32*MiB,
     rows:120000,perBatch:180000,columns:100,cells:3000000,parts:32,images:40000,image:32*MiB,
@@ -22,7 +22,7 @@ function makeStreams(cat,{zip,GalaxyHash,GalaxySax,Papa,notify=()=>{}}){
     }
   }
   async function digest(blob,code){
-    const h=GalaxyHash.sha256.create();
+    const h=createSha256?createSha256():GalaxyHash.sha256.create();
     await chunks(blob,4*MiB,(b,n)=>{
       h.update(b);notify(code+' · 核对文件指纹',n,blob.size);
     });
@@ -176,12 +176,15 @@ function makeStreams(cat,{zip,GalaxyHash,GalaxySax,Papa,notify=()=>{}}){
         throw Error('工作簿内部数据不完整或不是标准 XML，请另存为 XLSX。');
       }
     }
-    async function rels(owner){
+    async function rels(owner,hyperlinks){
       const i=owner.lastIndexOf('/')+1, path=owner.slice(0,i)+'_rels/'+owner.slice(i)+'.rels';
       const links=new Map();
       await xml(path,{open(tag,a){
         if(tag!=='Relationship')return;
         assert(a.Id&&!links.has(a.Id),'工作簿引用编号缺失或重复。');
+        // 外部超链接不参与工作簿内部路径解析。只有调用方显式提供临时索引才保留目标。
+        if(hyperlinks&&a.TargetMode?.toLowerCase()==='external'&&/\/hyperlink$/.test(a.Type)&&typeof a.Target==='string')
+          hyperlinks.set(a.Id,a.Target);
         links.set(a.Id,a.TargetMode&&a.TargetMode.toLowerCase()!=='internal'?'':resolve(owner,a.Target));
       }},true);
       return links;

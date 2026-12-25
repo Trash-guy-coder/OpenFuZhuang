@@ -34,3 +34,13 @@ input{width:17px;height:17px;accent-color:#235bc8}
 .fresh .icon{color:#17654c;background:#d4f2e5}
 .fresh small{color:#196248}
 @media(max-width:500px){.cards button{padding:13px;gap:10px}nav{gap:0}nav button{padding:6px 8px}.buttons button{flex:1 1 auto}}
+
+#cloudTools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
+#cloudTools input{flex:1 1 220px;min-width:0;height:auto;padding:10px;color:inherit;background:#fff;border:1px solid #cbd5e1;border-radius:8px;font:inherit}
+.ledgerRow{padding:14px 18px;overflow-wrap:anywhere}
+.ledgerRow+.ledgerRow{border-top:1px solid #e9edf4}
+.ledgerRow label{cursor:pointer}
+.ledgerRow small{margin:3px 0 0 25px}
+.ledgerRow input{flex:none;margin:0}
+.ledgerRow:has(input:disabled){color:#626c79}
+.confirm .primary:disabled{cursor:not-allowed}

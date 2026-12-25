@@ -1,5 +1,6 @@
 // 读取已授权的指定子表。数据来源不提供 URL、shell 或可调用方法名。
 import {readFileSync} from 'node:fs';
+import {designerField,designPersonType,styleField,devField} from './design-fields.mjs';
 import {cell} from './office.mjs';
 import {createKit} from './core.js';
 import {makeCatalog} from '../工作台/catalog.js';
@@ -195,7 +196,7 @@ const badColumn=/手机|买家|客户|工资|薪资|联系方式|身份证|员�
 const blockedType=/attachment|contact|person|user|phone|file|location|url|member|image|email|creator|modifier|ww_group|lookup|association|formula|two_way_link|reference/i;
 export async function headers(t,driver,opts){
   const all=await pages(t,driver,null,opts);
-  const fields=all.filter(f=>f.name.length<=60&&safeLabel(f.name)&&!badColumn.test(fold(f.name))&&!blockedType.test(f.kind)&&
+  const fields=all.filter(f=>!designerField(f.name)&&f.name.length<=60&&safeLabel(f.name)&&!badColumn.test(fold(f.name))&&!blockedType.test(f.kind)&&
     (t.source!=='feishu'||!['11','13','15','17','18','19','20','21','22','23','1003','1004'].includes(f.kind)));
   check(fields.length>0,'没有可读取的普通字段，请先核对原表。');
   check(new Set(fields.map(f=>f.name)).size===fields.length,'表中有重名列，请先在子表里明确列名。');
@@ -220,8 +221,16 @@ function richKind(source,kind){
 }
 export async function archiveHeaders(t,driver,opts){
   const all=await pages(t,driver,null,opts);
-  const fields=all.map(f=>({...f,type:richKind(t.source,f.kind)})).filter(f=>f.type&&
-    safeLabel(f.name.replace(/附件|链接/g,'资料'))&&!privateColumn.test(fold(f.name))&&!['__proto__','constructor','prototype'].includes(f.name));
+  const design=t.whole&&t.design===true&&all.some(f=>(styleField(f.name)||devField(f.name))&&['text','tag','number','lookup','formula'].includes(richKind(t.source,f.kind)));
+  const fields=all.flatMap(f=>{
+    const type=richKind(t.source,f.kind);
+    if(designerField(f.name)){
+      if(design&&(designPersonType(t.source,f.kind)||['text','tag'].includes(type)))return [{...f,type:'designer'}];
+      return [];
+    }
+    return type&&safeLabel(f.name.replace(/附件|链接/g,'资料'))&&!privateColumn.test(fold(f.name))&&
+      !['__proto__','constructor','prototype'].includes(f.name)?[{...f,type}]:[];
+  });
   check(fields.length||t.whole,'没有可选的资料列。请核对权限及字段类型。');
   check(new Set(fields.map(f=>f.name)).size===fields.length,'存在同名列，请先在原表明确列名。');
   return {fields,excluded:all.length-fields.length};

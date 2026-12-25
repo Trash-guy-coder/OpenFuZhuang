@@ -1,5 +1,6 @@
 // 桌面完整资料包。MCP 及标准报表继续使用各自的字段清单和交付格式。
 import {randomBytes} from 'node:crypto';
+import {designDepartment,designerValues,designPersonType,foldDesign,pictureAttachment} from './design-fields.mjs';
 import {mkdir,writeFile,rename,rm,realpath,lstat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {check,IntakeError} from './transport.mjs';
@@ -36,7 +37,7 @@ function sourceInfo(t){
   return t.source==='feishu'?{address:'https://'+w.host+'/base/'+w.app+'?table='+w.table+'&view='+w.view,sheet:''}:
     {address:w.base||w.docid,sheet:w.table||w.sheet_title};
 }
-export async function planArchive(input,driver,connected,{signal,clock=Date.now,onStep=()=>{}}={}){
+export async function planArchive(input,driver,connected,{signal,clock=Date.now,onStep=()=>{},department}={}){
   check(only(input,['scope','tables','allSheets'])&&(input.allSheets===undefined||input.allSheets===true)&&typeof input.scope==='string'&&/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(input.scope)&&
     Array.isArray(input.tables)&&input.tables.length&&input.tables.length<=limits.tables,error);
   const used=new Set();
@@ -70,6 +71,7 @@ export async function planArchive(input,driver,connected,{signal,clock=Date.now,
       check(t.document?caps.document:caps.table,t.document?'当前飞书应用缺少新版文档阅读权限。请开通 docx:document:readonly，或先移除此文档。':'飞书缺少表格读取权限。');
       t.broader=!!caps.broader;t.noMedia=!caps.media;
     }
+    if(t.whole&&department===designDepartment)t.design=true;
     if(!t.document)Object.assign(t,await archiveHeaders(t,driver,{signal}));
   }
   check(!file||tables.some(t=>t.fields.length),'这份文件没有支持的业务列，请检查表格和字段权限。');
@@ -86,8 +88,9 @@ export function showArchive(plan){
   }))};
 }
 function confirmArchive(plan,a,clock){
-  check(plan?.archive&&clock()<plan.expiry&&only(a,['id','confirm','maps','download','allSheets'])&&a.allSheets===(plan.file?true:undefined)&&a.id===plan.id&&a.confirm===true&&
+  check(plan?.archive&&clock()<plan.expiry&&only(a,['id','confirm','maps','download','allSheets','picturesOnly'])&&a.allSheets===(plan.file?true:undefined)&&a.id===plan.id&&a.confirm===true&&
     typeof a.download==='boolean'&&Array.isArray(a.maps)&&a.maps.length===plan.tables.length,error);
+  check(a.picturesOnly===undefined||a.picturesOnly===true&&!a.download&&plan.department===designDepartment&&plan.file,error);
   return a.maps.map((given,i)=>{
     const t=plan.tables[i];
     const map=plan.file&&given?.columns==='all'?{...given,columns:t.fields.map((_,n)=>n)}:given;
@@ -177,6 +180,7 @@ async function download(tasks,tmp,driver,opts){
       opts.signal?.throwIfAborted();
       ext=attachmentType(data,asset.name);
       if(asset.size&&asset.size!==data.length){fail('附件大小与原记录不符');continue}
+      if(opts.picturesOnly&&!['.png','.jpg','.gif','.bmp','.webp'].includes(ext)){fail('附件不是可显示的款图，仅留索引');continue}
       if(file.image&&!['.png','.jpg','.gif','.bmp','.webp','.tif'].includes(ext)){fail('图片内容无法确认');continue}
     }catch{
       opts.signal?.throwIfAborted();
@@ -202,7 +206,14 @@ export async function receiveArchive(plan,approval,driver,opts={}){
   const tmp=join(root,'.未完成_'+name),folder=join(root,name);
   await mkdir(tmp,{mode:0o700});
   try{
-    const tables=[],tasks=[];
+    const tables=[],tasks=[],designers=new Map(),aliases=new Map(),ambiguous=new Set();
+    // 平台若已在所选列返回标识，仅在本次读取内排除同名不同人的情况，标识不进入分工记录。
+    function observe(name,identifier){
+      if(typeof identifier!=='string'||!identifier)return;
+      const k=foldDesign(name);
+      if(aliases.has(k)&&aliases.get(k)!==identifier)ambiguous.add(k);
+      aliases.set(k,identifier);
+    }
     let count=0,cells=0;
     for(const [i,t] of plan.tables.entries()){
       signal?.throwIfAborted();
@@ -224,21 +235,45 @@ export async function receiveArchive(plan,approval,driver,opts={}){
         const rows=await archiveRows(t,table.fields,driver,{signal,onPage,max,audit:table.audit});
         cells+=rows.length*table.fields.length;
         check(cells<=500000,'本批资料超过 50 万个单元格，请分批归档。');
+        // 设计人只进入本机分工流程，不进入原始索引、通用清洗表、MCP 或回执。
+        const people=table.fields.filter(f=>f.type==='designer');
+        if(people.length){
+          check(plan.department===designDepartment&&t.design===true,error);
+          designers.set(table.number,rows.map(r=>people.flatMap(f=>{
+            const raw=r.values[f.name];
+            return designerValues(raw,{person:designPersonType(t.source,f.kind),observe});
+          })));
+          table.fields=table.fields.filter(f=>f.type!=='designer');
+          table.available-=people.length;
+        }
         count+=rows.length;normalize(table,rows,tasks);
       }
     }
     signal?.throwIfAborted();
     await checkDirectory(plan,driver,signal);
     if(team)team.checkBrands(tables);
-    associate(tables);
+    if(ambiguous.size)for(const lists of designers.values())for(const names of lists)
+      if(names.some(n=>ambiguous.has(foldDesign(n))))names.push(null);
+    aliases.clear();ambiguous.clear();
+    associate(tables); // 设计开发的最终编号由部门清洗层再次核对尺码、转款和冲突。
     if(approval.download)await download(tasks,tmp,driver,opts);
+    else if(approval.picturesOnly){
+      const images=tasks.filter(({asset,t})=>!t.noMedia&&pictureAttachment(asset));
+      for(const {asset} of images)asset.pictureRequested=true;
+      await download(images,tmp,driver,{...opts,picturesOnly:true});
+    }
     signal?.throwIfAborted();opts.onClean?.();
     const {publishArchive}=await import('./office-index.mjs');
-    const clean=team?await team.cleanDepartment(tmp,tables,plan.scope,plan.department,signal):null;
-    const output=await publishArchive(tmp,tables,plan.scope,approval.download,signal,plan.file,clean);
+    const clean=team?await team.cleanDepartment(tmp,tables,plan.scope,plan.department,signal,designers):null;
+    const output=await publishArchive(tmp,tables,plan.scope,approval.download||!!approval.picturesOnly,signal,plan.file,clean,approval.picturesOnly);
     signal?.throwIfAborted();
     await rename(tmp,folder);
-    return {...output,folder};
+    const reportCounts={};
+    for(const t of tables){
+      const c=t.cleaning;
+      if(c?.report)reportCounts[c.report]=(reportCounts[c.report]||0)+(c.stats?.ok||0);
+    }
+    return {...output,folder,...(team?{reportCounts}:{}),...(clean?.design?{design:clean.design}:{})};
   }catch(e){
     if(!(await lstat(tmp)).isSymbolicLink()&&await realpath(tmp)===tmp)await rm(tmp,{recursive:true,force:true,maxRetries:2});
     throw e;

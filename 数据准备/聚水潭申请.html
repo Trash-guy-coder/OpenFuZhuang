@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; img-src data:">
+<title>聚水潭服务商应用申请 · OpenFuZhuang</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#112744;font:16px/1.7 system-ui,"Microsoft YaHei",sans-serif;background:white;overflow-wrap:anywhere}
+header{border-bottom:1px solid #e1e7ef}.wrap{width:min(900px,100% - 40px);margin:auto}
+nav,.row,.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+nav{min-height:64px;justify-content:space-between}nav strong{letter-spacing:-.6px;font-size:21px}nav span{font-size:13px;color:#32654f}
+main{padding:34px 0}h1,h2,h3,p{margin:0}h1{font-size:clamp(25px,4vw,34px);line-height:1.4}
+h2{font-size:21px;margin-bottom:8px}h3{font-size:16px}p,li{color:#49617c}p{margin:6px 0}
+section{display:grid;grid-template-columns:40px minmax(0,1fr);gap:18px;border-bottom:1px solid #dee5ed;padding:26px 0}
+.num{background:#1757b3;color:white;font-weight:700;border-radius:50%;width:35px;height:35px;display:grid;place-items:center}
+a{color:#1856ae;text-underline-offset:4px}a:hover{text-decoration-thickness:2px}
+button,.primary{font:inherit;font-size:14px;line-height:20px;padding:10px 16px;background:#fff;color:#1754a7;border:1px solid #b6c9df;border-radius:9px;cursor:pointer;text-decoration:none}
+button:hover{border-color:#1856ae}.primary{color:#fff;background:#1757b3;border-color:#1757b3;font-weight:600}
+button:disabled{opacity:.52;cursor:default}.actions{margin-top:14px}
+.field{border:1px solid #d7e1ee;border-radius:12px;padding:14px 18px;margin-top:12px}
+.row{justify-content:space-between;gap:8px}
+.field p{color:#102d51;margin:6px 0;user-select:all}
+.field h3,label{color:#435d7b;font-size:14px}
+small{font-size:13px;color:#586e87}ul{margin:10px 0;padding-left:1.2em}
+input{box-sizing:border-box;font:inherit;border:1px solid #aec1db;border-radius:8px;width:100%;padding:9px 12px;margin:8px 0}
+#path{font-family:Consolas,monospace;font-size:15px;overflow-wrap:anywhere}
+#msg{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#183957;color:white;padding:10px 20px;border-radius:10px;font-size:14px;max-width:85%}
+footer{padding:22px 0;display:flex;gap:18px;flex-wrap:wrap;font-size:14px}
+:focus-visible{outline:3px solid #5192ed;outline-offset:3px}
+@media(max-width:600px){section{display:block}.num{margin-bottom:9px;width:29px;height:29px;font-size:14px}.field{padding:10px 12px}nav{gap:4px}.wrap{width:calc(100% - 30px)}}
+@media print{button,.primary,#msg{display:none}section{break-inside:avoid}main{padding:0}}
+</style>
+</head>
+<body>
+<header><nav class="wrap"><strong>OpenFuZhuang</strong><span>本机填写参考 · 不提交资料</span></nav></header>
+<main class="wrap">
+<h1>申请聚水潭服务商应用</h1>
+<p>这份申请稿适用于向多家服装商家提供接入服务。手机号、密码、验证码和证照只在聚水潭官网处理。</p>
+<section><div class="num">1</div><div>
+<h2>注册开发者账号，完成资质认证</h2>
+<p>已有开放平台账号可以直接登录。在控制台选择「资质认证」，按页面要求填写实际开发主体的资料，提交后等待审核。</p>
+<div class="actions"><a class="primary" href="https://openweb.jushuitan.com/user/register" target="_blank" rel="noopener noreferrer">注册开放平台账号 ↗</a>
+<a href="https://openweb.jushuitan.com/user/login" target="_blank" rel="noopener noreferrer">已有账号，去登录 ↗</a></div>
+</div></section>
+<section><div class="num">2</div><div>
+<h2>创建应用</h2>
+<p>资质通过后，在应用列表中创建「服务商应用」。如果实际只对接自家一家 ERP 商户，请先按<a href="https://openweb.jushuitan.com/doc?docId=2" target="_blank" rel="noopener noreferrer">官方入驻说明</a>核对「自有商城应用」的接入方式。</p>
+<div class="field"><div class="row"><h3>应用名称建议</h3><button data-copy="name">复制名称</button></div>
+<p id="name">OpenFuZhuang 服装商品资料整理</p></div>
+<div class="field"><div class="row"><h3>应用描述草稿</h3><button data-copy="desc">复制应用描述</button></div>
+<p id="desc">面向服装商家提供商品档案整理工具。商家主账号在聚水潭完成授权后，由使用者选择并确认商品编码或修改时间范围。应用调用商品 API 中的普通商品资料查询（按 SKU 查询，/open/sku/query），提取款式编码、商品编码、颜色及规格等字段，在商家本机整理商品色码表和待核明细。仅查询，未确认的规格保留待核，不修改 ERP 数据，不查询订单或客户信息。</p></div>
+<p><small>提交前请核实实际服务对象、名称与用途，按要求上传开发方有权使用的标志。</small></p>
+</div></section>
+<section><div class="num">3</div><div>
+<h2>登记回调地址和接口出口 IP</h2>
+<p>请使用部署方控制的 HTTPS 域名。下方只在本机拼接地址，不访问你输入的域名。先由部署人员确认该地址能够回到授权服务，再提交给聚水潭。</p>
+<div class="field"><label for="host">只填回调域名，可带端口</label>
+<input id="host" type="text" placeholder="填写实际域名" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="260">
+<div class="row"><h3>回调地址</h3><button id="copyPath" data-copy="path" disabled>复制回调地址</button></div>
+<p id="path" aria-live="polite">待填写域名</p></div>
+<ul><li>回调路径固定为 <code>/oauth/jst/callback</code>，登记时不要添加参数。</li>
+<li>IP 白名单填写授权服务请求聚水潭接口时使用的公网出口 IP，向部署人员核实。办公电脑的内网地址不能直接使用。</li></ul>
+</div></section>
+<section><div class="num">4</div><div>
+<h2>申请商品查询权限，验证正式连接</h2>
+<p>在应用详情中只申请商品目录下的<a href="https://openweb.jushuitan.com/dev-doc?docId=14&amp;docType=2" target="_blank" rel="noopener noreferrer">普通商品资料查询（按 SKU 查询） ↗</a>。待应用和接口权限均获批后，由部署人员在受控服务主机配置应用参数。</p>
+<div class="field"><div class="row"><h3>接口申请用途草稿</h3><button data-copy="intent">复制申请用途</button></div>
+<p id="intent">经商家授权后，按指定 SKU 或修改时间查询普通商品资料，核对款式编码与商品编码的对应关系，整理颜色、尺码并标出缺失、冲突和重复的规格。只申请普通商品资料查询权限。</p></div>
+<p>打开工作台的「聚水潭」，点「检查授权服务」。检查完成后点「用聚水潭账号授权」，由商家本人在官方页面核对公司和应用并确认。回到工作台后，先选择少量已知 SKU 复验。</p>
+</div></section>
+<footer>
+<a href="https://openweb.jushuitan.com/doc?docId=2" target="_blank" rel="noopener noreferrer">官方入驻说明 ↗</a>
+<a href="https://openweb.jushuitan.com/doc?docId=25" target="_blank" rel="noopener noreferrer">官方服务商授权流程 ↗</a>
+<a href="./聚水潭OAuth接入.md">本机部署说明</a>
+</footer>
+</main>
+<div id="msg" role="status" hidden></div>
+<script>
+'use strict';
+const $=s=>document.getElementById(s);
+const host=$('host'), path=$('path'),btn=$('copyPath'),msg=$('msg');
+host.oninput=()=>{
+ const s=host.value.trim().toLowerCase().replace(/^https:\/\//,'').replace(/\/$/,'');
+ let valid='';
+ try{
+  const v=new URL('https://'+s);
+  if(/^[a-z0-9.-]+\.[a-z]{2,63}(:\d{1,5})?$/.test(s)&&!/(^|\.)(local|internal|test|localhost|invalid|example)$/.test(v.hostname)&&
+    v.port!=='0'&&!/(^|\.)example\.(com|net|org)$/.test(v.hostname)&&v.hostname.split('.').every(x=>x.length&&x.length<64&&!x.startsWith('-')&&!x.endsWith('-')))
+    valid=v.origin+'/oauth/jst/callback';
+ }catch{}
+ btn.disabled=!valid;path.textContent=valid||(s?'请输入实际公网域名，不要填写路径、密钥或本机地址。':'待填写域名');
+};
+let timer;
+for(const button of document.querySelectorAll('[data-copy]'))button.onclick=async()=>{
+ const field=$(button.dataset.copy);
+ try{await navigator.clipboard.writeText(field.textContent);msg.textContent='已复制，请在官网核对后填写。'}
+ catch{
+  const selection=window.getSelection(),range=document.createRange();
+  selection.removeAllRanges();range.selectNodeContents(field);selection.addRange(range);
+  msg.textContent='内容已选中，请按 Ctrl+C 复制。';
+ }
+ msg.hidden=false;clearTimeout(timer);timer=setTimeout(()=>msg.hidden=true,3600);
+};
+</script>
+</body></html>

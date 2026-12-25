@@ -1,0 +1,171 @@
+/* 设计人、经理和回收共用白底页面。已选标签同时用文字、勾选与边框表示。 */
+.dTip,.dWarn,.dNotice{background:#fff;border:1px solid #dce3ea;border-radius:12px;padding:17px 20px;margin:18px 0}
+.dTip{border-left:4px solid #276e5d}
+.dTip strong{color:#176452}
+.dWarn{border-color:#e9c9aa;color:#8d4819}
+.dTip p,.dWarn p,.dNotice p,.dPerson p{margin-top:5px}
+.dNotice,.dRecent,.dRecipient,.dHead,.dFilters,.dPerson{display:flex;align-items:center;gap:14px;justify-content:space-between;flex-wrap:wrap}
+#prepDone .dNotice{padding:0;margin:0;border:0;width:100%}
+.dEntrances,.dDivision{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.dEntrances .pPanel{display:flex;align-items:flex-start;flex-direction:column;gap:12px;margin-bottom:0}
+.dEntrances .pPanel button{margin-top:auto}
+.dStats,.dDefinitions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:20px 0;border:1px solid #dce3ea;border-radius:14px;margin-bottom:24px}
+.dStat,.dDefinitions>div{padding:0 clamp(15px,2.4vw,27px)}
+.dStat:not(:first-child),.dDefinitions>div:not(:first-child){border-left:1px solid #e4e9ee}
+.dStat strong{font-size:28px;line-height:1.4;font-variant-numeric:tabular-nums}
+.dStat:last-child strong{color:#1855b3}
+.dHead,.dFilters{margin:22px 0 14px}
+.dPeople{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(194px,100%),1fr));gap:12px;margin-bottom:20px}
+.dPerson{justify-content:flex-start;flex-wrap:nowrap;cursor:pointer;min-height:77px;padding:14px 16px;border:1px solid #d8e0eb;border-radius:12px;background:#fff}
+.dPerson:hover,.dPerson:focus-within{border-color:#4477bb}
+.dPerson:has(:checked){border-color:#1855b3;box-shadow:inset 0 0 0 1px #1855b3}
+.dPerson input{width:19px;height:19px;min-height:19px!important;flex:none;margin:0;accent-color:#1855b3;cursor:pointer}
+.dPerson strong,.dProgress,.dCode strong{font-size:15px;font-weight:650}
+.dPerson p{margin:2px 0 0}
+.dDivision{border-top:1px solid #dde4ec;padding:20px 0;margin:6px 0}
+.dDivision strong{font-size:18px}
+.dDivision .pMuted{margin-top:5px}
+.dRecent,.dRecipient,.dMarkRow{padding:16px 20px;border-bottom:1px solid #e1e7ef}
+.dRecent:last-child,.dRecipient:last-child,.dMarkRow:last-child{border-bottom:0}
+.dRecent>div,.dRecipient>div:first-child{flex:1;min-width:min(190px,100%)!important}
+.dRecipient .dProgress{min-width:115px!important}
+.dMarkRow{display:grid;grid-template-columns:minmax(145px,1fr) minmax(410px,1.6fr);align-items:center;gap:14px 25px}
+.dLabels{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+.dLabels button{white-space:nowrap;padding:7px 4px!important}
+#prepWorkspace .dLabels button[aria-pressed=true],#prepWorkspace #designFilter[aria-pressed=true]{background:#1757b7;border-color:#1757b7;color:#fff;font-weight:600}
+#prepWorkspace .dLabels button[aria-pressed=true]::before{content:"✓ ";font-size:13px}
+#prepWorkspace .dLabels button[aria-pressed=true]:disabled{background:#fff;border-color:#99c9b7;color:#1a7056}
+.dLabels button:disabled{cursor:default}
+.dDefinitions .pMuted{margin-top:5px}
+.dCode strong{display:block;letter-spacing:.01em}
+.dCode .pHint{padding-top:3px;color:#936029}
+.dPages{justify-content:center;margin:14px auto}
+.dFilters input{width:250px}
+.dFilters>strong{font-size:15px}
+@media(max-width:800px){
+ .dMarkRow{grid-template-columns:1fr;gap:9px;padding:14px 16px}
+ .dStat strong{font-size:25px}
+ .dStats,.dDefinitions{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:15px;padding:16px 0}
+ .dStat:nth-child(3),.dDefinitions>div:nth-child(3){border-left:0}
+ .dEntrances{grid-template-columns:1fr}
+}
+@media(max-width:570px){
+ .dDivision{grid-template-columns:1fr;gap:13px}
+ .dRecent,.dRecipient,.dNotice,.dTip,.dWarn{padding:14px}
+ .dPerson{min-height:66px;padding:10px 12px}
+ .dPeople{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .dPerson{gap:9px}
+ .dProgress{font-size:13px}
+ .dLabels{gap:6px}
+ .dLabels button{font-size:13px!important}
+ .dRecipient .pButtons{width:100%}
+}
+@media(max-width:420px){
+ .dLabels{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .dPerson strong{font-size:14px}
+ .dPerson{padding:10px 8px}
+}
+
+.dLinkTask{display:flex;align-items:center;gap:9px;color:#315485;font-size:14px;cursor:pointer}
+.dLinkTask input{min-height:16px;width:16px;height:16px;accent-color:#1855b3;margin:0;flex:none}
+
+/* 分发确认始终在本页呈现，沿用白底及明确的按钮文字。 */
+.dSendPanel,.dSendAuth{border:1px solid #d6e1ee;border-radius:14px;padding:20px;margin:20px 0;background:#fff}
+.dSendPanel h2,.dSendAuth h2{margin:0}
+.dSendPanel .pButtons>strong{font-size:14px;color:#37506d}
+.dNames{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 20px}
+.dChannelRow{border-top:1px solid #e0e6ee;padding-top:16px;gap:12px}
+.dChip{display:inline-flex;align-items:center;gap:8px;cursor:pointer;border:1px solid #cfd9e7;border-radius:8px;color:#304258;padding:8px 13px;font-size:14px;overflow-wrap:anywhere;max-width:100%}
+.dChip:has(:checked){border-color:#2762b2;color:#174586}
+.dChip input{min-height:16px!important;width:16px;height:16px;margin:0;accent-color:#1757b7;flex:none}
+#prepWorkspace .dChannels button{display:flex;align-items:center;gap:8px;min-height:44px;font-weight:600;padding:10px 19px}
+.dChannels button:before{content:'';display:inline-block;width:10px;height:10px;border-radius:3px;background:#4064ed}
+.dChannels button[data-platform=dingtalk]:before{background:#168de5;transform:rotate(45deg)}
+.dChannels button[data-platform=wecom]:before{border-radius:50%;background:#088157}
+.dChannels button:disabled:before{opacity:.5}
+.dSendAuth{display:grid;gap:16px}
+.dSendAuth canvas{width:min(246px,100%);height:auto;image-rendering:pixelated}
+.dSendLine{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto;align-items:center;gap:18px;padding:18px 22px}
+.dSendLine+.dSendLine{border-top:1px solid #dde5ee}
+.dDest{display:flex;align-items:center;flex-wrap:wrap;gap:9px 16px}
+.dDest select{max-width:100%}
+.dDest>p{flex:1 1 138px;margin:0}
+#prepWorkspace .dAccepted,#prepWorkspace .dUncertain{font-size:14px;margin:3px 0;color:#147156}
+#prepWorkspace .dUncertain{color:#974319}
+@media(max-width:710px){
+ .dSendPanel,.dSendAuth,.dSendLine{padding:15px}
+ .dSendLine{grid-template-columns:1fr;gap:10px;justify-items:start}
+ .dDest{width:100%}
+ #prepWorkspace .dChannels button{padding:8px 13px}
+ .dChannels{gap:8px}
+}
+
+.dItems{grid-column:1/-1;width:100%;overflow-x:auto}
+.dItems table{border-collapse:collapse;width:100%;font-size:14px;line-height:1.5;text-align:left}
+.dItems th,.dItems td{padding:9px 12px;border-top:1px solid #e3e9ef;overflow-wrap:anywhere}
+.dItems th{color:#415b72;font-weight:600}
+@media(max-width:710px){
+ .dRecipients~.pPin{position:static}
+ .dItems th,.dItems td{padding:8px 4px;font-size:13px}
+}
+
+.dMatch{margin:0 0 20px;padding:16px 20px;border:1px solid #d6dfe8;background:#fff;border-radius:12px}
+.dMatch .pMuted,.dOrigin .pMuted,.dCompareRow p{margin:3px 0 0}
+.dExplain{border-top:1px solid #e4e9ee;color:#526274;font-size:14px;padding-top:12px;margin:12px 0 0}
+.dCompare{margin:10px 0 22px;overflow-wrap:anywhere;scroll-margin:20px}
+.dCompareRow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) minmax(136px,.6fr);gap:14px 22px;padding:15px 20px;align-items:center}
+.dCompareRow+.dCompareRow{border-top:1px solid #dde4ec}
+.dCompareRow>.pTag{justify-self:start}
+.dColumns{line-height:1.9;overflow-wrap:anywhere}
+.dAccept{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:14px;padding:6px 0}
+#prepWorkspace .dAccept input{width:19px;height:19px;min-height:19px;cursor:pointer;margin:0;accent-color:#1757b7;flex:none}
+#prepWorkspace .dTabs button[aria-pressed=true]{background:#fff;color:#164fa5;border-color:#164fa5;box-shadow:inset 0 0 0 1px #164fa5}
+@media(max-width:680px){.dMatch{padding:14px}.dCompareRow{grid-template-columns:1fr;gap:7px;padding:14px}.dCompareRow .dOrigin{border-left:3px solid #d9e0e9;padding-left:9px}}
+.dTemplate{margin-top:8px;font-size:14px}.dTemplate summary{cursor:pointer;color:#1855b3}.dTemplate>div{padding:8px 0;border-bottom:1px solid #e3e7ec}.dTemplate p{margin:3px 0}
+
+/* 设计批次留在当前页，原图与台账图沿用各自的来源标记。 */
+.dBatchPhotos{padding-top:15px;border-top:1px solid #e2e6eb;margin-top:15px}
+.dBatchPhotos .pBetween{justify-content:flex-start;align-items:baseline;gap:12px}
+.dBatchPhotos .pBetween button{margin-left:auto}
+.dPhotoGrid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin:6px 0 2px}
+.dPhotoSlot{min-width:0;text-align:center;display:grid;gap:5px}
+.dPhotoSlot>span{font-size:13px;line-height:1.6;color:#526072;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+#prepWorkspace button.dThumb{position:relative;display:grid;place-items:center;background:#fff;border:1px solid #dbe1e8;border-radius:9px;
+  box-shadow:none;width:100%;min-width:0;min-height:0;padding:3px;aspect-ratio:1/1;overflow:hidden;cursor:zoom-in;transition:border-color .15s}
+#prepWorkspace button.dThumb:hover{border-color:#2864c3}
+.dThumb img{position:absolute;inset:3px;width:calc(100% - 6px);height:calc(100% - 6px);object-fit:contain;border-radius:6px}
+.dPhotoLabel{font-size:12px;color:#687484;white-space:normal}
+.dMorePhotos{position:absolute;bottom:4px;right:4px;color:#fff;font-size:12px;background:#0b192bce;border-radius:4px;padding:2px 5px}
+.dPhotoStrip{display:flex;gap:6px;align-items:start;margin:9px 0 1px;max-width:100%}
+.dPhotoStrip .dPhotoSlot{flex:0 1 102px}
+.dPhotoStrip .dPhotoSlot>span{font-size:12px}
+.dCode .dPhotoStrip .dPhotoSlot{flex-basis:118px}
+.dCloudStats,.dMediaNote{background:#fff;border:1px solid #dbe1e8;border-radius:10px;display:flex;align-items:baseline;gap:10px;padding:12px 16px;flex-wrap:wrap;margin:0 0 18px}
+.dCloudStats p,.dMediaNote p{margin:0}
+.dCloudContent{min-width:0;padding:0 0 30px}
+.dZoom{color:#172334;background:white;border:0;border-radius:14px;padding:0;width:min(94vw,1280px);max-width:96vw;max-height:94vh;box-shadow:0 18px 90px #0b17243d}
+.dZoom::backdrop{background:#0b1525a8}
+.dPhotoBar,.dPhotoNav{display:flex;align-items:center;gap:8px}
+.dPhotoBar{padding:12px 16px;border-bottom:1px solid #e0e4e9}
+.dPhotoBar strong{flex:1;font-size:15px;overflow-wrap:anywhere}
+.dPhotoBar button{font:inherit;font-size:14px;flex-shrink:0;color:#162337;background:#fff;border:1px solid #d4dbe5;border-radius:8px;padding:7px 12px;cursor:pointer}
+.dPhotoBar button:hover{border-color:#2864c3}
+#designPhotoZoom{display:grid;align-items:center;justify-items:center;border:0;border-radius:0;background:white;padding:0;width:100%;height:74vh;overflow:auto;cursor:zoom-in}
+#designPhotoZoom img{max-width:100%;max-height:74vh;object-fit:contain}
+#designPhotoZoom.dActual{cursor:zoom-out;display:block}
+#designPhotoZoom.dActual img{max-width:none;max-height:none}
+@media(max-width:720px){
+  .dPhotoGrid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .dPhotoBar{flex-wrap:wrap;padding:10px}.dPhotoBar strong{flex:1 1 100%}.dPhotoNav{flex:1}
+  #designPhotoZoom,#designPhotoZoom img{max-height:66vh}
+  .dBatchPhotos .pBetween{gap:5px 10px}
+}
+@media(max-width:480px){.dCloudStats,.dMediaNote{gap:3px}.dMediaNote{align-items:flex-start}.dCloudContent{font-size:14px}}
+
+.dCompareRow:has(.dPhotoStrip)>div:nth-child(-n+2){align-self:start}
+.dCompareRow:has(.dPhotoStrip) .dPhotoStrip{margin-top:10px}
+@media(max-width:680px){
+  .dCompareRow:has([data-kind="original"]):has([data-kind="ledger"]){grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
+  .dCompareRow:has([data-kind="original"]):has([data-kind="ledger"])>:nth-child(3){grid-column:1/-1}
+  .dCompareRow:has([data-kind="original"]):has([data-kind="ledger"]) .dOrigin{border:0;padding:0}
+}

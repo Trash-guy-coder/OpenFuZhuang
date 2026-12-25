@@ -14,6 +14,12 @@ import {reports,only,limits} from './office-records.mjs';
 import {prepare,present,changeType,receive,previous,remember,home,verifiedTarget} from './office-batch.mjs';
 import {check,IntakeError} from './transport.mjs';
 import {chooseWindowsFolder,readDestination,changeDestination,verifyDestination} from './office-destination.mjs';
+import {createPreparation} from './prep-service.mjs';
+import {uploadLimit,fileHint,designHint,reportLimit,reportHint,largeReport} from './local-workbook.mjs';
+import {spoolReport,memoryThreshold} from './erp-storage.mjs';
+import {createErp} from './erp-service.mjs';
+import {fileUploadPart,erpBatchPart} from './report-sources.mjs';
+const uploadRoute=new RegExp('^/prep-file/(xlsx|xls|csv|tsv|inbox|return|'+erpBatchPart+'|(?:match|erp|'+fileUploadPart+')-(?:xlsx|xls|csv|tsv))$');
 
 export const defaultTables=[{source:'feishu',report:'auto'}];
 export function validatePreset(items){
@@ -45,10 +51,11 @@ export function openLocal(target){
     child.once('error',reject);child.once('spawn',()=>{child.unref();resolve()});
   });
 }
-export async function createOffice({preset,driver,localEnv,root=home(),launch=openLocal,ttl=limits.ttl,clock=Date.now,autoLaunch=true,onVisible,onAuthorized,sendConsent,openWecom,selectFolder,full=false,desktop=false}={}){
+export async function createOffice({preset,driver,localEnv,root=home(),launch=openLocal,ttl=limits.ttl,clock=Date.now,autoLaunch=true,onVisible,onAuthorized,onClosed,sendConsent,openWecom,openFeishu,selectFolder,full=false,desktop=false,erpOptions}={}){
   if(preset)preset=validatePreset(preset);
   const useLocal=!driver;
   if(useLocal)sendConsent??=openConsent;
+  if(useLocal)openFeishu??=signal=>openDesktop('feishu',childEnvironment(),signal);
   if(useLocal)openWecom??=signal=>openDesktop('wecom',childEnvironment(),signal);
   if(full&&useLocal&&process.platform==='win32')selectFolder??=chooseWindowsFolder;
   const canChoose=full&&typeof selectFolder==='function';
@@ -57,7 +64,12 @@ export async function createOffice({preset,driver,localEnv,root=home(),launch=op
     custom:destination.custom,unavailable:destination.unavailable,temporary:!!destination.temporary
   }}:{})});
   let picker,report,links;
-  driver=driver??await localDriver(localEnv,{full});
+  driver=driver??await localDriver(localEnv,{full,desktop});
+  const prep=full&&desktop?await createPreparation({root,clock,launch,selectFolder,
+    getMessenger:()=>driver.messenger,getDriver:()=>driver,openFeishu,onAuthorized,
+    promptLogin:(source,url,signal)=>sendConsent?.(source,url,childEnvironment(),signal)
+  }):null;
+  const erp=prep?createErp({prep,clock,launch,onAuthorized,...(!useLocal?{env:{},vault:null}:{}),...erpOptions}):null;
   const session=code();
   let plan,output,connection,active,state='idle',hint='',authUrl='',progress,old=await previous(root);
   let selected='';
@@ -70,7 +82,12 @@ export async function createOffice({preset,driver,localEnv,root=home(),launch=op
   const asset=filename=>readFile(new URL(filename,import.meta.url),'utf8');
   const assets=new Map();
   let html=await asset('office.html');
-  for(const filename of ['office.css','office-ui.js','office-view.js','office-view.css','office-picker.js','office-picker.css']){
+  const logos=['feishu.svg','dingtalk.png','wecom.png',...(erp?erp.imports.map(p=>p.icon).filter(Boolean):[])];
+  for(const name of logos){
+    const path='platform-icons/'+name;
+    assets.set('/'+path,[name.endsWith('.svg')?'image/svg+xml':name.endsWith('.ico')?'image/x-icon':'image/png',await readFile(new URL(path,import.meta.url))]);
+  }
+  for(const filename of ['office.css','office-ui.js','office-view.js','office-view.css','office-picker.js','office-picker.css','prep-ui.js','prep.css','design-send-ui.js','design-pictures-ui.js','design-feishu-ui.js','design-match-ui.js','design-ui.js','design.css','erp-ui.js','erp.css']){
     assets.set('/'+filename,[filename.endsWith('.js')?'text/javascript':'text/css',await asset(filename)]);
   }
   html=html.replace('<!-- picker -->',await asset('office-picker.html'));
@@ -80,6 +97,7 @@ export async function createOffice({preset,driver,localEnv,root=home(),launch=op
   const selectionOptions=()=>full&&pickerSources(driver).length?{departments,pickerSources:pickerSources(driver)}:{};
   function info(){
     return {...status(),hint,authUrl,connection,handoff,qr,...location(),selected,connected:[...connected],
+      ...(prep?{preparation:prep.brief()}:{}),
       ...(state==='picking'&&picker?{picker:{id:picker.id,team:picker.team,source:picker.source}}:{}),
       ...(full&&connected.has('feishu')?{capabilities:driver.capabilities?.()}:{}),
       ...(state==='ready'&&plan?{preview:plan.archive?showArchive(plan):present(plan)}:{}),
@@ -89,8 +107,8 @@ export async function createOffice({preset,driver,localEnv,root=home(),launch=op
     if(closed)return;
     closed=true;clearTimeout(timer);
     if(!stopping.has(state))state=reason;
-    choosingFolder?.abort();active?.abort();picker?.close();picker=undefined;plan=null;clearLogin();
-    report=undefined;links=undefined;page.close();
+    erp?.close();prep?.close();choosingFolder?.abort();active?.abort();picker?.close();picker=undefined;plan=null;clearLogin();
+    report=undefined;links=undefined;page.close();onClosed?.();
   }
   function resetTimeout(){
     clearTimeout(timer);timer=setTimeout(()=>close('expired'),ttl);
@@ -129,7 +147,8 @@ export async function createOffice({preset,driver,localEnv,root=home(),launch=op
     check(!closed&&typeof o?.action==='string','操作已失效。');
     const single=only(o,['action']);
     if(single&&o.action==='init')return {...info(),full,desktop:!!(full&&desktop),providers:driver.providers(),reports,limits,preset:preset||defaultTables,
-      ...selectionOptions(),
+      ...selectionOptions(),...(prep?{erp:erp.providers,imports:erp.imports,workbook:{xlsx:uploadLimit('xlsx'),small:uploadLimit('csv'),hint:fileHint,
+        designLimit:uploadLimit('xlsx',true),designHint,reportLimit,reportHint}}:{}),
       old:old?{scope:old.scope,tables:old.tables}:null};
     if(single&&o.action==='state')return info();
     if(o.action==='visible'&&(single||only(o,['action','fullscreen'])&&typeof o.fullscreen==='boolean')){
@@ -140,9 +159,34 @@ export async function createOffice({preset,driver,localEnv,root=home(),launch=op
     if(single&&o.action==='close'){
       setImmediate(()=>close());return {closed:true};
     }
-    check(!checkingFolder,'正在核对保存位置，请稍候。');
+    if(erp&&o.action==='erp'&&only(o,['action','command'])){
+      check(!active&&!checkingFolder&&!choosingFolder&&!prep.busy&&!prep.bound&&['idle','error'].includes(state),
+        '请先完成当前办公取数或部门任务。');
+      resetTimeout();
+      const result=await erp.run(o.command,destination);
+      check(!closed,'本批已结束。');resetTimeout();
+      return result;
+    }
+    check(!erp?.busy,'请先完成当前 ERP 操作。');
+    // 缩略图与前台核对可并行，仍须通过本机准入及当前设计批次校验。
+    if(prep&&o.action==='prep'&&only(o,['action','command'])&&o.command?.type==='designPicture'){
+      check(!active&&!choosingFolder&&['idle','done','error'].includes(state),'请先完成或退出当前选表。');
+      return prep.picture(o.command);
+    }
+    check(!checkingFolder&&!prep?.busy,'正在处理任务或核对保存位置，请稍候。');
+    if(prep&&o.action==='prep'&&only(o,['action','command'])){
+      check(!active&&!choosingFolder&&['idle','done','error'].includes(state),'请先完成或退出当前选表。');
+      resetTimeout();
+      const r=await prep.run(o.command,destination);
+      check(!closed,'本次操作已结束。');
+      if(['start','designStart','chooseArchive','leave','switch','configure'].includes(o.command.type)){
+        state='idle';plan=null;output=null;report=undefined;links=undefined;progress=null;hint='';clearLogin();
+      }
+      resetTimeout();
+      return {...r,preparation:prep.brief()};
+    }
     if(canChoose&&single&&(o.action==='selectFolder'||o.action==='resetFolder')){
-      check(!active&&!choosingFolder&&(resting.has(state)||state==='picking'),'当前不能更改保存位置。');
+      check(!active&&!choosingFolder&&(resting.has(state)||state==='picking'||prep&&state==='done'),'当前不能更改保存位置。');
       const control=new AbortController();
       choosingFolder=control;resetTimeout();
       return changeDestination(root,destination,selectFolder,control.signal,o.action==='resetFolder').then(next=>{
@@ -225,18 +269,28 @@ export async function createOffice({preset,driver,localEnv,root=home(),launch=op
       }).then(()=>({opened:true}));
     }
     check(!active&&resting.has(state),'当前有任务或这批已经结束。');
-    if(full&&o.action==='pickDepartment'&&only(o,['action','department'])){
+    if(full&&o.action==='pickDepartment'&&only(o,prep?['action','department','assignment']:['action','department'])){
       const d=department(o.department),source=selected;
       check(connected.has(source)&&pickerSources(driver).includes(source)&&state!=='ready','请先选择平台并连接后再选表。');
       const c=source==='feishu'?driver.capabilities?.():null;
       check(source!=='feishu'||c?.table&&c?.directory&&c?.browse,
         '请先连接飞书个人账号，并补充多维表格和云文档搜索权限。');
+      if(prep){
+        check(!prep.localOnly&&(!prep.bound||prep.bound.team===d.id),'请返回当前任务或先退出任务。');
+        if(o.assignment)await prep.acceptQuick(o);
+        else if(!prep.bound)prep.forget();
+        check(!closed,'本次操作已结束。');
+      }
       picker?.close();
       const panel=createPicker({driver,source,teamId:d.id,clock,reset:resetTimeout,openWecom,
         onRead:(current,approval)=>{
           check(!closed&&state==='picking'&&picker===panel&&!panel.signal.aborted&&selected===source&&
             current.file?.source===source&&current.department===d.id,'本次选表已结束。');
-          state='idle';begin('reading',opts=>receiveArchive(current,approval,driver,opts));
+          state='idle';begin('reading',async opts=>{
+            const result=await receiveArchive(current,approval,driver,opts);
+            if(prep&&!closed&&(prep.bound||result.design))await prep.online(result,d.id,source);
+            return result;
+          });
           panel.close();picker=undefined;
         }
       });
@@ -246,7 +300,7 @@ export async function createOffice({preset,driver,localEnv,root=home(),launch=op
     if(picker){picker.close();picker=undefined}
     if(single&&o.action==='detect'&&state!=='ready'){
       resetTimeout();
-      return (useLocal?localDriver(localEnv,{full}):Promise.resolve(driver)).then(d=>{
+      return (useLocal?localDriver(localEnv,{full,desktop}):Promise.resolve(driver)).then(d=>{
         check(!active&&resting.has(state)&&state!=='ready'&&!closed,'连接状态已变化，请重新检测。');
         if(d!==driver){selected='';connected.clear()}
         driver=d;
@@ -303,7 +357,21 @@ export async function createOffice({preset,driver,localEnv,root=home(),launch=op
     }else throw new IntakeError('操作不在本次授权范围或已过期。');
     return info();
   }
-  const page=await serveLocalPage(assets,action);
+  const page=await serveLocalPage(assets,action,prep?async(ext,bytes)=>{
+    check(!erp.busy,'正在读取 ERP 商品资料，请稍候。');
+    if(ext.startsWith('erp-')||ext.startsWith('goods-')){
+      check(!closed&&!active&&!checkingFolder&&!choosingFolder&&!prep.busy&&!prep.bound&&['idle','error'].includes(state),
+        '请先完成当前取数。');
+      resetTimeout();
+      return ext.startsWith('goods-')?erp.localFile(...ext.split('-').slice(1),bytes):erp.upload(ext.slice(4),bytes);
+    }
+    if(['inbox','return'].includes(ext)||ext.startsWith('match-')){
+      check(!closed&&!active&&!choosingFolder&&!checkingFolder&&['idle','done','error'].includes(state),'请先结束选表。');
+      resetTimeout();return prep.designFile(ext,bytes);
+    }
+    check(!closed&&!active&&!choosingFolder&&!checkingFolder&&state==='idle'&&prep.bound,'请在当前部门任务中选择本机文件。');
+    resetTimeout();return prep.file(ext,bytes);
+  }:null,()=>!!prep?.designSource);
   const {address}=page;
   resetTimeout();
   if(autoLaunch){
@@ -314,12 +382,13 @@ export async function createOffice({preset,driver,localEnv,root=home(),launch=op
 }
 
 // 两种页面共用本机访问限制，各自只注册本页允许的操作，凭据每次启动重新生成。
-export async function serveLocalPage(assets,action){
+export async function serveLocalPage(assets,action,taskFile=null,designSource=()=>false){
   const ticket=code()+code();
   let origin,closed=false;
-  const server=createServer({maxHeaderSize:4096,headersTimeout:10000,requestTimeout:15000},async(req,res)=>{
+  let uploading=false;
+  const server=createServer({maxHeaderSize:4096,headersTimeout:10000,requestTimeout:taskFile?600000:15000},async(req,res)=>{
     function reply(code,type,body){
-      res.writeHead(code,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+      res.writeHead(code,{'Content-Type':type.startsWith('image/')?type:type+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
         'Cross-Origin-Resource-Policy':'same-origin','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY',
         'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"});
       res.end(body);
@@ -327,20 +396,37 @@ export async function serveLocalPage(assets,action){
     const reject=(code=403)=>reply(code,'application/json','{"error":"本次确认已失效，请重新打开。"}');
     if(closed||req.socket.remoteAddress!=='127.0.0.1'||'http://'+req.headers.host!==origin)return reject();
     if(req.method==='GET'&&assets.has(req.url))return reply(200,...assets.get(req.url));
-    if(req.method!=='POST'||req.url!=='/local'||req.headers.origin!==origin||req.headers['x-office-session']!==ticket||
-       req.headers['content-type']!=='application/json'||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reject();
+    const upload=taskFile&&uploadRoute.exec(req.url);
+    if(req.method!=='POST'||req.url!=='/local'&&!upload||req.headers.origin!==origin||req.headers['x-office-session']!==ticket||
+       req.headers['content-type']!==(upload?'application/octet-stream':'application/json')||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reject();
+    const design=upload&&(upload[1]==='match-xlsx'||upload[1]==='xlsx'&&designSource());
+    const limit=upload?uploadLimit(upload[1],design):65536;
+    const report=upload&&largeReport(upload[1],design);
+    const tooBig=()=>reply(413,'application/json',JSON.stringify({error:design?designHint:report?reportHint:'内容超过 '+(limit>=1048576?limit/1048576+' MiB':'64 KiB')+'，请分批处理。'}));
+    if(Number(req.headers['content-length'])>limit)return tooBig();
+    if(upload&&uploading)return reply(409,'application/json','{"error":"正在读取另一份文件，请稍后再试。"}');
+    if(upload)uploading=true;
     const raw=[];let size=0;
     try{
+      if(report&&!(Number(req.headers['content-length'])<=memoryThreshold)){
+        const tmp=await spoolReport(req,limit);
+        try{
+          if(closed)return reject();
+          const result=await taskFile(upload[1],tmp.bytes);
+          return reply(200,'application/json',JSON.stringify(result));
+        }finally{tmp.close()}
+      }
       for await(const chunk of req){
         size+=chunk.length;
-        if(size>65536)return reject(413);
+        if(size>limit)return tooBig();
         raw.push(chunk);
       }
-      const result=await action(JSON.parse(Buffer.concat(raw).toString('utf8')));
+      const bytes=Buffer.concat(raw,size);raw.length=0;
+      const result=upload?await taskFile(upload[1],bytes):await action(JSON.parse(bytes.toString('utf8')));
       reply(200,'application/json',JSON.stringify(result));
     }catch(e){
       reply(400,'application/json',JSON.stringify({error:safeError(e)}));
-    }
+    }finally{if(upload)uploading=false}
   });
   server.keepAliveTimeout=1000;
   await new Promise((ok,fail)=>{

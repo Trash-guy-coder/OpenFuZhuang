@@ -10,6 +10,16 @@ const platform={feishu:'飞书',dingtalk:'钉钉',wecom:'企业微信'};
 const assetPath=/^附件\/([0-9a-f]{64})\.(jpg|png|gif|webp|bmp|tif|pdf|txt|zip|xlsx|docx|pptx|psd|bin)$/;
 const pictures={jpg:'jpeg',png:'png',gif:'gif',webp:'webp',bmp:'bmp'};
 const changed='本批文件已移动或更改，请打开结果文件夹核对。';
+// 图片引用从归档附件生成。浏览器只能拿到会话内的随机编号。
+export function savedPictures(assets){
+  const files=new Map();
+  for(const a of assets||[]){
+    const m=typeof a?.path==='string'&&assetPath.exec(a.path);
+    if(!m||m[1]!==a.sha||!pictures[m[2]]||!Number.isSafeInteger(a.size)||a.size<1||a.size>32*1024*1024)continue;
+    files.set(a.sha,{path:a.path,key:a.sha,size:a.size,image:pictures[m[2]]});
+  }
+  return [...files.values()];
+}
 export function ordinaryLink(value){
   const safe=cleanURL(value);
   if(!safe||value!==safe)return '';

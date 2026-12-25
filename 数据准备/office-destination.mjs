@@ -21,7 +21,7 @@ const dialog=String.raw`
   $picker=[Windows.Forms.FolderBrowserDialog]::new()
   $owner=[Windows.Forms.Form]::new()
   try{
-    $picker.Description='选择结果保存位置。每批资料会自动新建一个文件夹。'
+    $picker.Description=$env:OFZ_FOLDER_HINT
     $picker.ShowNewFolderButton=$true
     if([IO.Directory]::Exists($env:OFZ_FROM_FOLDER)){$picker.SelectedPath=$env:OFZ_FROM_FOLDER}
     else{$picker.SelectedPath=$env:USERPROFILE}
@@ -42,13 +42,14 @@ const dialog=String.raw`
     $owner.Dispose()
   }`;
 
-export async function chooseWindowsFolder(start,signal){
+export async function chooseWindowsFolder(start,signal,task=''){
   check(process.platform==='win32',unsupported);
   const env=childEnvironment();
+  const hint=task?'选择「'+task+'」的任务单投递文件夹。请核对目录权限，只会投递该岗位的任务单。':'选择结果保存位置。每批资料会自动新建一个文件夹。';
   const exe=join(env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
   try{
     const {stdout}=await promisify(execFile)(exe,['-NoProfile','-STA','-NonInteractive','-Command',dialog],
-      {env:{...env,OFZ_FROM_FOLDER:start},signal,windowsHide:true,timeout:600000,encoding:'utf8',maxBuffer:128*1024});
+      {env:{...env,OFZ_FROM_FOLDER:start,OFZ_FOLDER_HINT:hint},signal,windowsHide:true,timeout:600000,encoding:'utf8',maxBuffer:128*1024});
     return stdout||null;
   }catch{throw new IntakeError(unsupported)}
 }

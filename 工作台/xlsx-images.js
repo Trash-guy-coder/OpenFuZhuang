@@ -64,31 +64,37 @@ function makeXlsxReader(cat,{XLSX},streams,cellValue){
     await book.xml(path,{open(t,a){if(t==='rel')images.push(linkImage(book,rels,rid(a)))}});
     return values.map(v=>images[records[indices[v]]]);
   }
-  async function drawing(book,path,add){
+  async function drawing(book,path,add,height){
     if(!path||!/^xl\/drawings\//i.test(path)||!book.get(path)){add(null,null,'浮动图',null,problem);return}
     const rels=await book.rels(path);
-    let anchor,from=false,field='',buf='',inPic=false;
+    let anchor,corner='',field='',buf='',inPic=false;
     const isAnchor=t=>['oneCellAnchor','twoCellAnchor','absoluteAnchor'].includes(t);
     await book.xml(path,{open(t,a){
-      if(isAnchor(t))anchor={pics:[]};
+      if(isAnchor(t))anchor={pics:[],from:{},to:{}};
       if(!anchor)return;
-      if(t==='from')from=true;
-      if(from&&(t==='col'||t==='row')){field=t;buf=''}
+      if(t==='from'||t==='to')corner=t;
+      if(corner&&(t==='col'||t==='row'||t==='rowOff')){field=t;buf=''}
+      if(t==='ext'&&!inPic&&a.cy!=null)anchor.cy=integer(a.cy);
       if(t==='pic')inPic=true;
       if(inPic&&t==='blip')anchor.pics.push(linkImage(book,rels,embed(a)));
     },text(s){if(field)buf+=s},close(t){
       if(!anchor)return;
-      if(field&&field===t){anchor[field]=integer(buf.trim());field=''}
-      if(t==='from')from=false;
+      if(field&&field===t){anchor[corner][field]=integer(buf.trim());field=''}
+      if(t==='from'||t==='to')corner='';
       if(t==='pic')inPic=false;
       if(isAnchor(t)){
-        const pair=anchor.row>=0&&anchor.col>=0;
-        for(const asset of anchor.pics)add(pair?anchor.row+1:null,pair?anchor.col:null,'浮动图',asset,pair?'':'浮动图片没有行列锚点');
+        const {from,to,cy}=anchor,pair=from.row>=0&&from.col>=0;
+        // 一磅为 12700 EMU。正好结束在下一行的上边沿，仍属于起始行。
+        const h=pair?height(from.row+1)*12700:0,y=from.rowOff??0,z=to.rowOff??0;
+        const one=pair&&y>=0&&y<h&&(t==='oneCellAnchor'?cy>0&&cy+y<=h:
+          t==='twoCellAnchor'&&(to.row===from.row&&z>y&&z<=h||to.row===from.row+1&&z===0));
+        for(const asset of anchor.pics)add(pair?from.row+1:null,pair?from.col:null,'浮动图',asset,
+          pair?'':'浮动图片没有行列锚点',pair&&!one?'浮动图跨行或边界不明':'');
         anchor=null;
       }
     }});
   }
-  async function read(blob,code){
+  async function read(blob,code,cellLinks){
     const book=await streams.archive(blob,true,code);
     const parts=[],skipped=[],sheets=[],strings=[],formats=[],custom=new Map();
     const built=XLSX.SSF.get_table(),wb='xl/workbook.xml';
@@ -125,11 +131,15 @@ function makeXlsxReader(cat,{XLSX},streams,cellValue){
       if(hidden){skipped.push(label+'为隐藏表');continue}
       if(/^xl\/chartsheets\//i.test(path)){skipped.push(label+'为图表页');continue}
       assert(path&&/^xl\/worksheets\//i.test(path),'工作表引用异常。');
-      const rels=await book.rels(path),data=[],pics=[],drawings=new Set(),links=[];
+      const external=cellLinks?new Map():undefined;
+      const rels=await book.rels(path,external),data=[],pics=[],drawings=new Set(),links=[];
       let row,cell,field='',width=0,start=Infinity,prev=0,lastCol=-1,merges=0,lastMergeRow=0,grid=false,inPhonetic=0;
-      function add(n,col,source,asset,issue=''){
+      const heights=new Map(),hiddenCols=cellLinks?new Uint8Array(16384):null;
+      let defaultHidden=false;
+      let defaultHeight=15;
+      function add(n,col,source,asset,issue='',bindingIssue=''){
         assert(++placements<=limits.perBatch*cat.maxPerStyle,'图片引用过多，请分批处理。');
-        pics.push({n,col,source,asset,issue:issue||(!asset?problem:'')});
+        pics.push({n,col,source,asset,issue:issue||(!asset?problem:''),...(bindingIssue?{bindingIssue}:{})});
       }
       function value(x){
         let v=x.v;
@@ -154,6 +164,9 @@ function makeXlsxReader(cat,{XLSX},streams,cellValue){
       }
       await book.xml(path,{open(t,a){
         if(t==='drawing'&&rid(a))drawings.add(rid(a));
+        if(hiddenCols&&t==='col'&&(/^(1|true)$/i.test(a.hidden)||Number(a.width)===0))
+          hiddenCols.fill(1,Math.max(0,Number(a.min)-1),Math.min(16384,Number(a.max)));
+        if(t==='sheetFormatPr'&&/^(1|true)$/i.test(a.zeroHeight))defaultHidden=true;
         if(t==='mergeCell'){
           merges++;
           const match=/:?[A-Z]{1,3}(\d{1,7})$/.exec(a.ref||'');
@@ -161,13 +174,17 @@ function makeXlsxReader(cat,{XLSX},streams,cellValue){
         }
         if(t==='hyperlink'&&a.ref){
           assert(/^[A-Z]{1,3}\d{1,7}(?::[A-Z]{1,3}\d{1,7})?$/.test(a.ref),'链接范围格式异常。');
-          links.push(XLSX.utils.decode_range(a.ref));
+          // 只放行导表结果内部的图册定位。外部超链接仍作为异常业务值，独立索引不改写表格内容。
+          if(rid(a)||!/^'款式图册'!A[1-9]\d{0,6}$/.test(a.location||'')||!sheets.some(s=>s.name==='款式图册'&&!s.hidden))
+            links.push({...XLSX.utils.decode_range(a.ref),target:external?.get(rid(a))});
         }
+        if(t==='sheetFormatPr'&&a.defaultRowHeight!=null)defaultHeight=Number(a.defaultRowHeight);
         if(t==='sheetData')grid=true;
         if(!grid)return;
         if(t==='row'){
           const n=a.r===undefined?prev+1:integer(a.r);
           assert(!row&&n>prev&&n<=1048576,'工作表存在重叠或无效行号。');
+          if(a.ht!=null||a.hidden)heights.set(n,/^(1|true)$/i.test(a.hidden)?0:Number(a.ht??defaultHeight));
           row={n,c:[]};prev=n;lastCol=-1;
         }
         if(!row)return;
@@ -198,6 +215,7 @@ function makeXlsxReader(cat,{XLSX},streams,cellValue){
         if(t==='rPh'&&cell)inPhonetic--;
         if(t==='c'&&cell){
           const raw=value(cell);
+          if(cellLinks&&raw?.bad&&cell.f)cellLinks.set(raw,{formula:cell.f});
           if(raw!==''){
             start=Math.min(start,cell.col);width=Math.max(width,cell.col+1);
             assert(width-start<=limits.columns,'数据列相隔过远或超过 100 列，请删除多余列。');
@@ -224,17 +242,22 @@ function makeXlsxReader(cat,{XLSX},streams,cellValue){
       if(links.length){
         const map=new Map(data.map(r=>[r.n,r]));
         let checked=0;
-        for(const {s,e} of links){
+        for(const {s,e,target} of links){
           checked+=(e.r-s.r+1)*(e.c-s.c+1);
           assert(checked<=limits.cells,'含超大范围链接，请删除外部链接再导入。');
           for(let i=s.r+1;i<=e.r+1;i++){
             const r=map.get(i);
-            if(r)for(let j=Math.max(start,s.c);j<=Math.min(e.c,width-1);j++)r.c[j-start]={bad:'含链接，请改用内部代号'};
+            if(r)for(let j=Math.max(start,s.c);j<=Math.min(e.c,width-1);j++){
+              const display=r.c[j-start],v={bad:'含链接，请改用内部代号'};
+              if(cellLinks&&target&&s.r===e.r&&s.c===e.c&&!display?.bad)cellLinks.set(v,{target,display});
+              r.c[j-start]=v;
+            }
           }
         }
       }
-      for(const id of drawings)await drawing(book,rels.get(id),add);
+      for(const id of drawings)await drawing(book,rels.get(id),add,n=>heights.get(n)??defaultHeight);
       for(const p of pics)if(p.col!==null)p.col-=start;
+      if(cellLinks)cellLinks.set(data,{hidden:(n,col)=>!!hiddenCols[col+start]||(heights.get(n)??(defaultHidden?0:defaultHeight))===0});
       parts.push({data,pics,encoding:'Excel',format:'XLSX',sheet,offset:start,sheetLabel:safeLabel(name)||'工作表 '+sheet,merges,lastMergeRow});
     }
     assert(parts.length,'没有可读取的可见明细表，请检查表头。');

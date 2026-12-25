@@ -94,13 +94,23 @@ function start(root,data,{initial='read',close,readImage,openDir,readDocument,op
       card?.scrollIntoView({block:'center'});card?.querySelector('button')?.focus();
     },'vText');
   }
-  function value(t,r,name,i){
+  function photo(f,pending){
+    const img=$('img');img.alt='正在读取本机图片';img.decoding='async';
+    img.onload=()=>{img.alt=f.name};img.onerror=()=>{img.alt='图片无法显示，请核对本机附件'};
+    const b=button('',()=>{if(!img.naturalWidth)return;large.alt=f.name;large.src=img.src;caption.textContent=f.name;dialog.showModal()},'vImage');
+    b.setAttribute('aria-label','放大 '+f.name);b.append(img);pending.push([img,f]);return b;
+  }
+  function value(t,r,name,i,pending){
     const targets=(r.links||[]).filter(x=>x[0]===name);
     const images=(r.files||[]).filter(x=>x[0]===name);
     if(!targets.length&&!images.length)return r.v[i];
     const stack=$('div');
     if(r.v[i]&&targets.length&&!targets.some(x=>x[3]===r.v[i]||x[1]+' '+x[3]===r.v[i]))stack.append($('div',r.v[i]));
     for(const target of targets)stack.append(urlItem(target,true,openWeb),$('br'));
+    if(data.team==='设计开发'){
+      const first=images.find(([,index])=>files[index]?.image);
+      if(first)stack.append(photo(files[first[1]],pending));
+    }
     for(const [,index] of images)stack.append(fileJump(index),$('br'));
     return stack;
   }
@@ -149,7 +159,9 @@ function start(root,data,{initial='read',close,readImage,openDir,readDocument,op
       const msg=active==='files'?'本批没有保存附件原件。仅有索引的附件可在记录中查看。':active==='read'?'本表没有可显示的记录。':'本批没有此类明细。';
       content.append($('div',msg,'vBlank'));
     }else if(active==='read'){
-      content.append(grid(['行号',...t.columns],page.map(r=>[r.n,...t.columns.map((k,i)=>value(t,r,k,i))])));
+      const pending=[];
+      content.append(grid(['行号',...t.columns],page.map(r=>[r.n,...t.columns.map((k,i)=>value(t,r,k,i,pending))])));
+      gallery(pending,revision);
     }else if(active==='tags'){
       content.append(grid(['来源','字段','标签'],page.map(([table,r,[name,label]])=>[origin(table,r.n),name,$('span',label,'vTag')])));
     }else if(active==='issues'){
@@ -165,12 +177,7 @@ function start(root,data,{initial='read',close,readImage,openDir,readDocument,op
       const cards=$('div',null,'vGallery'),pending=[];
       for(const f of page){
         const card=$('article',null,'vCard');
-        if(f.image){
-          const img=$('img');img.alt='正在读取本机图片';img.decoding='async';
-          img.onload=()=>{img.alt=f.name};img.onerror=()=>{img.alt='图片无法显示，请核对本机附件'};
-          const b=button('',()=>{if(!img.naturalWidth)return;large.alt=f.name;large.src=img.src;caption.textContent=f.name;dialog.showModal()},'vImage');
-          b.setAttribute('aria-label','放大 '+f.name);b.append(img);card.append(b);pending.push([img,f]);
-        }
+        if(f.image)card.append(photo(f,pending));
         if(local&&!f.path.endsWith('.bin'))card.append(link('./'+f.path,f.name+' ↗'));
         else card.append($('strong',f.name));
         const [num,n,col]=f.refs[0];

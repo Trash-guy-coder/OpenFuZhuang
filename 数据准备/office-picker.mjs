@@ -2,6 +2,7 @@ import {randomBytes} from 'node:crypto';
 import {check} from './transport.mjs';
 import {only} from './office-records.mjs';
 import {planArchive,showArchive} from './office-archive.mjs';
+import {pictureColumn} from './design-fields.mjs';
 import {department} from './office-department.mjs';
 import {pickerTabs} from './office-choose.mjs';
 
@@ -10,7 +11,7 @@ export function pickerSources(driver){
   return [...(driver.listBases?['feishu']:[]),...(driver.listOfficeFiles?['dingtalk','wecom']:[])];
 }
 // 在工作台当前会话内选表。只接受本次列表中的随机选项，不接收文件链接、原表编号或 CLI 参数。
-export function createPicker({driver,source='feishu',teamId,clock=Date.now,reset,onRead,openWecom}){
+export function createPicker({driver,source='feishu',teamId,clock=Date.now,reset,onRead,openWecom,ledger}){
   const id=randomBytes(16).toString('hex');
   const team=department(teamId);
   check(pickerSources(driver).includes(source),invalid);
@@ -20,14 +21,17 @@ export function createPicker({driver,source='feishu',teamId,clock=Date.now,reset
   let mode='recent',next='',busy=false,loaded=false,confirmed=false,plan,title='',progress,skipped=0;
   let latest='',checks=0,until=0,after=0,refreshing=false,revision=0;
   const entries=new Map(),cursors=new Set();
+  const designPictures=view=>team.id==='team8'&&view.tables.some(t=>!t.noMedia&&t.fields.some(f=>f.type==='file'&&pictureColumn(f.name)));
   const watching=()=>source==='wecom'&&loaded&&mode==='recent'&&checks<8&&until>clock()&&!plan&&!confirmed;
   const state=()=>{
     const base={source,department:team.name};
     if(confirmed)return {...base,state:'reading'};
     if(busy)return {...base,state:'loading',progress};
     if(plan){
+      if(ledger)return {...base,state:'confirm',title,id:plan.id,ignored:plan.file.ignored,...ledger.scope(plan)};
       const view=showArchive(plan);
       return {...base,state:'confirm',title,id:view.id,ignored:view.file.ignored,
+        ...(team.id==='team8'?{design:true,designPictures:designPictures(view)}:{}),
         download:view.tables.some(t=>!t.noMedia&&t.fields.some(f=>f.type==='file')),
         tables:view.tables.map(t=>({title:t.title,excluded:t.excluded,fields:t.fields.map(f=>f.name)}))};
     }
@@ -79,10 +83,17 @@ export function createPicker({driver,source='feishu',teamId,clock=Date.now,reset
     reset();
     revision++;
     if(simple&&o.action==='back'){plan=null;progress=undefined;return state()}
-    if(o.action==='confirm'&&only(o,['action','id','download'])&&plan&&o.id===plan.id&&clock()<plan.expiry&&typeof o.download==='boolean'){
+    if(ledger&&o.action==='confirm'){
+      check(plan&&clock()<plan.expiry&&o.id===plan.id,invalid);
+      onRead(plan,ledger.approve(plan,o));
+      confirmed=true;plan=null;entries.clear();next='';
+      return state();
+    }
+    if(!ledger&&o.action==='confirm'&&only(o,['action','id','download','picturesOnly'])&&plan&&o.id===plan.id&&clock()<plan.expiry&&typeof o.download==='boolean'){
       const view=showArchive(plan);
       check(!o.download||view.tables.some(t=>!t.noMedia&&t.fields.some(f=>f.type==='file')),invalid);
-      const approval={id:plan.id,allSheets:true,confirm:true,download:o.download,maps:view.tables.map(t=>({columns:'all',keys:t.keys}))};
+      check(o.picturesOnly===undefined||o.picturesOnly===true&&!o.download&&designPictures(view),invalid);
+      const approval={id:plan.id,allSheets:true,confirm:true,download:o.download,...(o.picturesOnly?{picturesOnly:true}:{}),maps:view.tables.map(t=>({columns:'all',keys:t.keys}))};
       onRead(plan,approval);
       confirmed=true;plan=null;entries.clear();next='';
       return state();
@@ -118,7 +129,7 @@ export function createPicker({driver,source='feishu',teamId,clock=Date.now,reset
         const input={allSheets:true,scope:'Local_'+randomBytes(8).toString('hex'),tables:[
           {source,address,sheet:'',document:false}
         ]};
-        const current=await planArchive(input,driver,new Set([source]),{clock,signal,onStep:p=>{progress=p;reset()}});
+        const current=await planArchive(input,driver,new Set([source]),{clock,signal,department:team.id,onStep:p=>{progress=p;reset()}});
         signal.throwIfAborted();current.department=team.id;
         title=item.title;plan=current;
       }else check(false,invalid);

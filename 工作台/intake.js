@@ -12,6 +12,8 @@ function makeIntake(db,kit,cat,deps,streams,xlsxReader){
     const specific={D01:'评审词未登记',M01:'负库存待核',C03:'实退、实检和可复架量不符',
       S03:'单耗需单位及含损标记',P01:'商家编码为空，禁止猜配',L02:'过款结束应晚于开始'};
     if(specific[spec.id])known.add(specific[spec.id]);
+    if(spec.id==='B02')for(const reason of ['单列色码与原规格不符','含组合装、套件或赠品标记 · 需核实单品关系',
+      '原规格中同一属性出现多个值','编号为空值标记、汇总字样或含不可见字符','明细列数与表头不符'])known.add(reason);
     if(spec.id==='D01'){
       known.add('通过和未过原因同时有值');known.add('评审结论与原因所在列不一致');
     }
@@ -55,10 +57,10 @@ function makeIntake(db,kit,cat,deps,streams,xlsxReader){
   }
   const layout=(typeof makeExportLayout==='function'?makeExportLayout:require('./department-exports.js').makeExportLayout)(cat);
   const readXlsx=xlsxReader(cat,deps,streams,cellValue);
-  function excel(bytes,ext){
+  function excel(bytes,ext,cellLinks){
     assert(bytes[0]===208&&bytes[1]===207&&bytes[2]===17&&bytes[3]===224,'请用 WPS 另存为标准 XLSX，勿直接改后缀。');
     let wb;
-    try{wb=XLSX.read(bytes,{type:'array',cellFormula:true,cellNF:true,cellText:false,cellHTML:false,cellDates:false,bookVBA:true,sheetStubs:true})}
+    try{wb=XLSX.read(bytes,{type:'array',cellFormula:true,cellNF:true,cellText:false,cellHTML:false,cellDates:false,bookVBA:true,sheetStubs:true,cellStyles:!!cellLinks})}
     catch{fail('工作簿无法读取，可能已加密或格式有误。请用 WPS 另存一个无宏的数据表。')}
     assert(!wb.vbaraw,'请提供无宏工作簿。');
     const parts=[],skipped=[];
@@ -75,10 +77,18 @@ function makeIntake(db,kit,cat,deps,streams,xlsxReader){
       const data=[],mode=!!wb.Workbook?.WBProps?.date1904;
       for(let r=range.s.r;r<=range.e.r;r++){
         const c=[];
-        for(let j=range.s.c;j<=range.e.c;j++)c.push(cellValue(ws[XLSX.utils.encode_cell({r,c:j})],mode));
+        for(let j=range.s.c;j<=range.e.c;j++){
+          const cell=ws[XLSX.utils.encode_cell({r,c:j})],v=cellValue(cell,mode);
+          if(cellLinks&&v?.bad&&!cell.F){
+            if(cell.l?.Target&&cell.f==null)cellLinks.set(v,{target:cell.l.Target,display:cell.v});
+            else if(!cell.l&&cell.f)cellLinks.set(v,{formula:cell.f});
+          }
+          c.push(v);
+        }
         if(c.some(v=>v!==''))data.push({n:r+1,c});
       }
       if(data.length<2){skipped.push('第 '+(idx+1)+' 张没有明细');return}
+      if(cellLinks)cellLinks.set(data,{hidden:(n,col)=>!!(ws['!rows']?.[n-1]?.hidden||ws['!cols']?.[col+range.s.c]?.hidden)});
       parts.push({data,encoding:'Excel',format:ext.toUpperCase(),sheet:idx+1,offset:range.s.c,
         sheetLabel:safeLabel(name)||'工作表 '+(idx+1),merges:ws['!merges']?.length||0,lastMergeRow:(ws['!merges']||[]).reduce((n,x)=>Math.max(n,x.e.r+1),0)});
     });
@@ -158,7 +168,7 @@ function makeIntake(db,kit,cat,deps,streams,xlsxReader){
     }else fail('只支持取数工具的核对.json 或款号与评审双表结果。请勿选择配置、凭据或完成.json。');
     return arr;
   }
-  async function loadBatch(files,prior=[],{book}={}){
+  async function loadBatch(files,prior=[],{book,cellLinks}={}){
     assert(Array.isArray(files)&&files.length&&files.length<=limits.files+limits.images,'请选报表和对应款图。');
     const all=[...prior],old=prior.media;
     const media={loose:old?[...old.loose]:[],total:old?.total||0,count:old?.count||0,zips:old?.zips||0,ignored:old?.ignored||0};
@@ -201,13 +211,13 @@ function makeIntake(db,kit,cat,deps,streams,xlsxReader){
         assert(blob.size&&blob.size<=limits.bytes,'单文件不超过 8 GiB，不接受空文件。');
         if(['csv','tsv','xlsx'].includes(ext)){
           digest=await streams.digest(blob,code);
-          if(ext==='xlsx')({parts,skipped}=await readXlsx(blob,code));
+          if(ext==='xlsx')({parts,skipped}=await readXlsx(blob,code,cellLinks));
           else parts=[await streams.delimited(blob,ext,code)];
         }else if(ext==='xls'||ext==='json'){
           assert(blob.size<=limits[ext],ext==='xls'?'旧版 XLS 上限 24 MiB，请另存 XLSX。':'取数 JSON 上限 32 MiB，请分批。');
           const bytes=new Uint8Array(await blob.arrayBuffer());
           digest=await sha(bytes);
-          if(ext==='xls')({parts,skipped}=excel(bytes,ext));else parts=connector(bytes);
+          if(ext==='xls')({parts,skipped}=excel(bytes,ext,cellLinks));else parts=connector(bytes);
         }else fail('支持 XLSX、XLS、CSV、TSV、取数结果 JSON 及 JPG、PNG、WebP、图片 ZIP。ET 请另存 XLSX。');
         assert(parts.length,'没有可用记录。');
         for(const part of parts){

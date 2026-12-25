@@ -7,7 +7,8 @@ import {homedir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {IntakeError,check} from './transport.mjs';
 import {readOnlyFeishu,feishuPermissions} from './feishu-readonly.mjs';
-import {userTools,deviceLink} from './office-connect.mjs';
+import {userTools,deviceLink,consentArgs} from './office-connect.mjs';
+import {platformMessenger,senderScopes} from './design-platform.mjs';
 import {loadAsset} from './office-assets.mjs';
 import {directoryCommand} from './office-file.mjs';
 import {searchArgs,searchPage,wikiArgs,wikiBase} from './feishu-choose.mjs';
@@ -94,6 +95,8 @@ export function wecomPixels(lines){
 // 固定参数。没有 --scope 时官方工具的默认登录会申请多个业务域。
 const deviceArgs=Object.freeze(['auth','login','--scope',feishuPermissions.join(' '),'--json']);
 const archiveArgs=Object.freeze(['auth','login','--scope',[...feishuPermissions,'base:table:read','search:docs:read','wiki:node:retrieve','docs:document.media:download','docx:document:readonly'].join(' '),'--json']);
+// 仅在桌面打标分发页由经理主动申请，普通授权与资料读取不追加这些权限。
+const sendLoginArgs=Object.freeze(['auth','login','--scope',senderScopes.join(' '),'--json']);
 export function deviceEvent(line){
   try{
     const msg=JSON.parse(line);
@@ -101,14 +104,14 @@ export function deviceEvent(line){
       return deviceLink(msg.verification_uri_complete,msg.user_code);
   }catch{}
 }
-export function runProcess(path,args,{signal,source,login=false,onLink,onQr}={}){
+export function runProcess(path,args,{signal,source,login=false,onLink,onQr,cwd}={}){
   const device=source==='feishu'&&login;
-  check(!device||([deviceArgs,archiveArgs].includes(args)&&typeof onLink==='function'),'飞书不发起通用智能体授权。请检查只读连接。');
+  check(!device||([deviceArgs,archiveArgs,sendLoginArgs].includes(args)&&typeof onLink==='function'),'飞书不发起通用智能体授权。请检查只读连接。');
   const error=()=>new IntakeError(!login?failure:device?'飞书个人授权未完成。请核对飞书中的提示、账号和应用可用范围。':
     source==='dingtalk'?'钉钉个人授权未完成。请检查所选组织是否允许使用钉钉 CLI。':loginFailure);
   return new Promise((ok,fail)=>{
     if(signal?.aborted)return fail(error());
-    const child=spawn(path,args,{cwd:homedir(),env:childEnvironment(),shell:false,windowsHide:true,stdio:['ignore','pipe','pipe']});
+    const child=spawn(path,args,{cwd:cwd||homedir(),env:childEnvironment(),shell:false,windowsHide:true,stdio:['ignore','pipe','pipe']});
     const cancel=()=>{failed=true;child.kill()};
     let failed=false,bytes=0,output=[],shown=false;
     const timer=setTimeout(cancel,login?300000:45000);
@@ -197,7 +200,7 @@ export async function connectProvider(source,{signal,onLink,onQr,call,feishu,per
   if(!signal?.aborted)onDing?.(dingProfile(result));
   return true;
 }
-export async function localDriver(env=process.env,{full=false}={}){
+export async function localDriver(env=process.env,{full=false,desktop=false}={}){
   const paths={};
   if(win&&env===process.env&&Object.values(platforms).some(p=>!env[p.env])){
     const tools=await userTools(childEnvironment());
@@ -213,6 +216,15 @@ export async function localDriver(env=process.env,{full=false}={}){
   const feishu=readOnlyFeishu({env,call:(args,signal)=>call('feishu',args,{signal}),
     loginUser:(signal,onLink,archive)=>call('feishu',archive?archiveArgs:deviceArgs,{login:true,signal,onLink})});
   return {
+    ...(full&&desktop?{messenger:platformMessenger({
+      enabled:source=>!!paths[source]&&(source!=='feishu'||!feishu.app&&!feishu.oauth),
+      execute:(source,args,options)=>runProcess(paths[source],args,{...options,source}),
+      authorize:(source,signal,notify,onQr)=>runProcess(paths[source],source==='feishu'?sendLoginArgs:platforms[source].login,{
+        signal,source,login:true,onQr,onLink:url=>{
+          if(source!=='wecom'&&authLink(source,url)===url&&consentArgs(source,url))notify(url);
+        }
+      })
+    })}:{}),
     capabilities:()=>feishu.capabilities(),
     ...(full?{listOfficeFiles:(...a)=>selectedReader(call,profile)(...a)}:{}),
     ...(full&&!feishu.app&&!feishu.oauth?{

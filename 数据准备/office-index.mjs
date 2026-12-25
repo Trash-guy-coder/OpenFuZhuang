@@ -44,7 +44,7 @@ function excel(matrix){
   }
   return XLSX.write(enableWebLinks(book),{type:'buffer',bookType:'xlsx',compression:true});
 }
-export async function publishArchive(tmp,tables,scope,download,signal,file,clean){
+export async function publishArchive(tmp,tables,scope,download,signal,file,clean,picturesOnly=false){
   const m={
     资料概览:[['表序号','来源','类别','记录行数','已选列','已排除列','标签数','附件引用','链接数','关联记录数','待核行数','文档路径','原子表名称','读取范围','可选未勾列','列分组','请求页数','平台报告行数','核对结果']],
     附件:[keys.concat(['原列名','原文件名','字节数','状态','本机相对路径','SHA-256'])],
@@ -61,6 +61,7 @@ export async function publishArchive(tmp,tables,scope,download,signal,file,clean
     summary.cleaning=clean.summary;
     m.部门清洗=[['部门','表序号','原子表名称','清洗方式','标准类型','读取行数','可用','待核','重复折叠','排除','结果位置']];
   }
+  if(picturesOnly){summary.picturesOnly=true;summary.indexOnly=0}
   if(file)summary.file={found:tables.length,read:0,ignored:file.ignored,empty:0,skipped:0};
   for(const t of tables){
     signal?.throwIfAborted();
@@ -68,7 +69,7 @@ export async function publishArchive(tmp,tables,scope,download,signal,file,clean
     if(clean){
       const c=t.cleaning,s=c.stats;
       m.部门清洗.push([clean.summary.team,number,t.title,c.mode,c.name||'',t.rows.length,s?.ok,s?.hold,s?.dupe,s?.skip,
-        c.sheet?'部门清洗/基础清洗待核.xlsx · '+c.sheet:c.part?'部门清洗 · '+c.part:'']);
+        c.mode==='款式清洗'?'部门清洗/设计款式.xlsx':c.sheet?'部门清洗/基础清洗待核.xlsx · '+c.sheet:c.part?'部门清洗 · '+c.part:'']);
     }
     const stats={source:t.source,document:!!t.document,read:t.rows.length,held:0,tags:0,links:0,relations:0,attachments:0};
     const skipped=t.whole&&!t.fields.length;
@@ -93,6 +94,7 @@ export async function publishArchive(tmp,tables,scope,download,signal,file,clean
       for(const a of r.assets){
         m.附件.push([...base,a.column,a.name,a.size,a.state,a.path||'',a.sha||'']);
         if(a.sha){if(unique.has(a.sha))summary.reused++;unique.add(a.sha)}
+        else if(picturesOnly&&!a.pictureRequested)summary.indexOnly++;
         else if(download)summary.pending++;
       }
       for(const a of r.tags)m.标签.push([...base,a.column,a.label]);
@@ -114,7 +116,7 @@ export async function publishArchive(tmp,tables,scope,download,signal,file,clean
   }
   summary.files=unique.size;summary.issues=m.待核.length-1;
   summary.status=summary.issues||clean?.summary.basic||clean?.summary.hold?'review':'ready';
-  check(!download||summary.files+summary.reused+summary.pending===summary.attachments,'附件数量无法核对。');
+  check(!download||summary.files+summary.reused+summary.pending+(summary.indexOnly||0)===summary.attachments,'附件数量无法核对。');
   const data=JSON.stringify({format:'ofz-archive/1',scope,summary,tables,...(file?{file:{source:file.source,ignored:file.ignored}}:{})})+'\n';
   check(Buffer.byteLength(data)<96*1024*1024,'本批资料过大，请拆分后重试。');
   const bytes=excel(m);

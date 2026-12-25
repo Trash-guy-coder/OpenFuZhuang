@@ -220,7 +220,11 @@ body.workflow{background:#fff;color:#152239;min-height:100vh}
 .landing #notice{border-radius:10px}
 .portals{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
 .portal{--accent:#1764d7;text-align:left;display:flex;flex-direction:column;align-items:stretch;gap:24px;padding:30px;background:white;border:1px solid #dce3ea;border-radius:18px;box-shadow:0 4px 10px #25496805;transition:box-shadow .18s,border-color .18s,transform .18s}
-.portal svg{height:54px;width:54px;padding:7px;background:#fff;border-radius:15px}
+.platformLogo{width:40px;height:40px;object-fit:contain;justify-self:center;align-self:center;display:block;flex-shrink:0}
+#connect-feishu .platformLogo,#connect-wecom .platformLogo,#connect-jst .platformLogo{width:44px;height:44px}
+#connect-wdt .platformLogo{width:32px;height:32px}
+#connect-km .platformLogo,#connect-dingtalk .platformLogo{width:36px;height:36px}
+.portal .platformLogo{align-self:flex-start}
 .portal strong,.portal small{display:block}
 .portal strong{font-size:23px;line-height:1.35}
 .portal small,.privacy{color:#57657a;font-size:14px;margin-top:5px}
@@ -240,7 +244,7 @@ body.workflow{background:#fff;color:#152239;min-height:100vh}
   .portal{flex-direction:row;align-items:center;gap:14px;padding:18px}
   .portal strong{font-size:18px}
   .portal small{margin-top:0}
-  .portal svg{height:44px;width:44px}
+  .portal .platformLogo{align-self:center}
   .go{border:0;padding:0;font-size:0;margin-left:auto}
   .go b{font-size:21px}
   .landing .brand{font-size:21px}

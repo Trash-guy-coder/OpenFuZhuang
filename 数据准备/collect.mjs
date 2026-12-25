@@ -8,8 +8,9 @@ import {createKit} from './core.js';
 import {metrics} from './metrics.mjs';
 import {channelTools} from './reports.js';
 import {office} from './office.mjs';
-import {commerce} from './commerce.mjs';
+import {commerce,commercePeriod,singleBrand} from './commerce.mjs';
 import {check,IntakeError} from './transport.mjs';
+import {fileSource} from './report-sources.mjs';
 const db=JSON.parse(await readFile(new URL('./标准.json',import.meta.url),'utf8'));
 const kit=createKit(db);
 const channels=channelTools(db,kit);
@@ -97,6 +98,9 @@ function sanitize(k,v){
 }
 function inspect(s,entry,index,issues){
   const r=entry.values,why=[];
+  if(s.id==='B02'&&entry.review)why.push(...entry.review);
+  if(entry.numericIds)for(const k of entry.numericIds)why.push(k+'须用原始编号');
+  if(entry.specConflict)why.push('单列色码与原规格不符');
   if(entry.spec!==undefined)sanitize('规格原文',entry.spec);
   for(const [k,v] of Object.entries(r)){
     sanitize(k,v);
@@ -131,9 +135,43 @@ export async function collect(c,{folder=process.cwd(),env=process.env,fetcher=gl
   const all=s.channel?(s.api?await metrics(c,s.vendor,env,fetcher,clock):await local(c,folder,s)):c.source==='file'?await local(c,folder,s):c.fields?await office(db,c,env,fetcher):await commerce(db,c,env,fetcher,clock);
   return checkedRows(c,s,all,clock);
 }
+// 桌面导出先校验整份范围，再按平台允许的单次大小查。整批统一检查重复 SKU。
+export async function collectErpSelection(config,{env,fetcher,clock=Date.now,signal,progress=()=>{},jstQuery}){
+  const {source,scope,ids}=config;
+  if(config.period){
+    check(code(scope)&&['jst','km','wdt'].includes(source)&&ids===undefined,'请选择单个 ERP 与商品范围。');
+    const {rows,range}=await commercePeriod(db,config,{env,fetcher,clock,signal,progress,jstQuery});
+    if(!rows.length)return {empty:true,range};
+    const result=checkedRows({scope,source},db.sources.find(s=>s.id==='B02'),rows,clock);
+    result.run.range=range;
+    return result;
+  }
+  check(['jst','km','wdt'].includes(source)&&Array.isArray(ids)&&ids.length&&ids.length<=500&&
+    new Set(ids).size===ids.length,'请选择 1 至 500 个不同的商品编号。');
+  const all=[],batches=[],size=source==='jst'?20:1,brand=singleBrand();
+  for(let i=0;i<ids.length;i+=size){
+    const batch={report:'B02',source,scope,ids:ids.slice(i,i+size)};
+    validate(batch);batches.push(batch);
+  }
+  let done=0;
+  for(const batch of batches){
+    signal.throwIfAborted();
+    const records=await commerce(db,batch,env,fetcher,clock,brand,jstQuery);
+    signal.throwIfAborted();
+    check(all.length+records.length<=20000,'本次商品规格超过两万条，请缩小范围。');
+    all.push(...records);done+=batch.ids.length;
+    progress(done);
+  }
+  return checkedRows(batches[0],validate(batches[0]),all,clock);
+}
 // 同一份字段、类型和行数校验也适用于经用户授权读取的办公表。
 export function reviewRows(c,all,clock=Date.now){
   return checkedRows(c,validate(c),all,clock);
+}
+// 已经导出的文件不需要构造查询编号或平台凭据。按同一份 B02 规则核对整份工作簿。
+export function reviewErpFile(source,scope,all,clock=Date.now){
+  check(code(scope)&&fileSource(source).tables.includes('B02'),'请从 ERP 首页重新选择来源。');
+  return checkedRows({source,scope,localFile:true},db.sources.find(s=>s.id==='B02'),all,clock);
 }
 function checkedRows(c,s,all,clock){
   check(all.length>0&&all.length<=20000,'未取得有效数据范围，请核对筛选条件和权限。');
@@ -145,16 +183,22 @@ function checkedRows(c,s,all,clock){
       return;
     }
     inspect(s,entry,i,issues);
+    if(c.localFile&&!entry.values.SKU编码)return;
     const v=entry.values,keys=kit.recordKeys(s,v);
     const id=JSON.stringify(keys.map(k=>[k,v[k]]));
     if(seen.has(id)){
-      const j=seen.get(id);
-      for(const k of [i,j])issues.set(k,[issues.get(k),'同一业务编号重复，请核对版本和统计口径'].filter(Boolean).join('，'));
+      const j=seen.get(id),reason='同一业务编号重复，请核对版本和统计口径';
+      // 同一编号可能跨很多工作表。每行只记一次，不在首行重复拼接相同的原因。
+      for(const k of [i,j])if(!issues.get(k)?.endsWith(reason))issues.set(k,[issues.get(k),reason].filter(Boolean).join('，'));
     }else seen.set(id,i);
   });
   const rows=[],held=[],origin=[];
-  all.forEach(({values,ref,spec},i)=>{
+  all.forEach(({values,ref,spec,decoded},i)=>{
     const pos={序号:i+1,...(ref?{来源位置:ref}:{})};
+    if(c.localFile&&s.id==='B02'&&ref&&spec&&!issues.has(i)){
+      pos.原规格=spec;
+      if(decoded)pos.已拆分=true;
+    }
     if(issues.has(i))held.push({...pos,原因:issues.get(i),...((s.id==='B02'||s.id==='P01')?{商品:values,...(spec!==undefined?{原规格:spec}:{})}:{})});
     else {rows.push(values);origin.push(pos)}
   });

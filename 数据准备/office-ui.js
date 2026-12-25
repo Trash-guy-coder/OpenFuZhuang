@@ -14,7 +14,7 @@ try{
 }catch{}
 let settings,draft=[],saved,preview,mappings=[],timer,idleTimer,waiting=false,state='',choosing=true,connected=[],pendingSource='';
 const names={feishu:'飞书',dingtalk:'钉钉',wecom:'企业微信'};
-let archive=false,allSheets=false,manual=false;
+let archive=false,allSheets=false,manual=false,prep,erp;
 const docLink=a=>archive&&/^https:\/\/(?:[\w.-]+\.feishu\.cn\/docx|doc\.weixin\.qq\.com\/docx?)\//i.test(a||'');
 const sourceName=id=>settings.providers[id].name;
 const report=id=>settings.reports.find(t=>t.id===id);
@@ -372,6 +372,8 @@ async function changeFolder(action){
   if(!ticket||waiting||selectingFolder||$('saveLocation').hidden)return;
   selectingFolder=true;
   const blocked=['connect','teams','pick','picking','confirm','switch'].map($);
+  if(!$('erpWorkspace').hidden)blocked.push($('erpWorkspace'));
+  if(!$('prepWorkspace').hidden)blocked.push($('prepToolbar'));
   for(const el of blocked)el.inert=true;
   $('selectFolder').disabled=$('resetFolder').disabled=true;
   saveNote(action==='resetFolder'?'正在恢复默认位置…':'请在系统窗口中选择一个文件夹。');
@@ -435,6 +437,7 @@ function showPicker(selection){
 }
 function hideReport(){
   $('archivePreview').hidden=true;$('archivePreview').replaceChildren();
+  $('prepEntry').hidden=!prep;
   $('done').hidden=false;$('top').hidden=false;$('privacyFooter').hidden=false;
   $('heading').focus();
 }
@@ -446,6 +449,7 @@ async function openReport(initial='read'){
     if(!ticket)return;
     if(!r.report)throw Error();
     const root=$('archivePreview');
+    $('prepEntry').hidden=true;
     window.showArchiveView(root,r.report,{
       initial,close:hideReport,
       openWeb:settings.desktop?async index=>{
@@ -493,12 +497,12 @@ function showDone(r){
     $('sheets').replaceChildren();
     v.sheets.forEach((s,i)=>$('sheets').append(make('div',(i+1)+' · '+(preview?.tables?.[i]?.title||names[s.source])+(s.document?'　文档正文':s.skipped?'　未读取，无可归档列':'　'+s.read+' 行 · '+s.columns+' 列 · '+s.attachments+' 个附件引用 · '+s.held+' 行待核'))));
     $('binding').textContent=(v.file?'发现 '+v.file.found+' 张子表，已读取 '+v.file.read+' 张，其中空表 '+v.file.empty+' 张，未读取 '+v.file.skipped+' 张。':'共 '+v.documents+' 篇文档。')+v.relations+' 条记录关联、'+v.attachments+' 个附件引用。'+
-      (v.download?'重复文件复用 '+v.reused+' 次，未取得 '+v.pending+' 个。':'本批只保存附件索引。');
+      (v.picturesOnly?'本批仅同步款图，其他仅保留索引 '+v.indexOnly+' 项，未取得 '+v.pending+' 项。':v.download?'重复文件复用 '+v.reused+' 次，未取得 '+v.pending+' 个。':'本批只保存附件索引。');
     $('issues').replaceChildren();
     $('todo').textContent=v.issues?'点击「待核事项」查看原因和来源行。原始记录仍按行保留。':'请抽查原始字段、标签和款色对应。';
     if(v.cleaning){
       const c=v.cleaning;
-      $('todo').textContent=c.team+' · 按部门标准清洗 '+c.standardRows+' 行，可用 '+c.ok+' 行，重复折叠 '+c.dupe+' 行，待核 '+c.hold+' 行，排除 '+c.skip+' 行。'+
+      $('todo').textContent=!c.standardRows?c.team+' · 暂无符合部门标准的输入，标准校验未运行。'+(c.basicRows?c.basicRows+' 行已基础清洗，仍需核对字段或资料类型。':'')+'结果在「部门清洗」文件夹。':c.team+' · 按部门标准清洗 '+c.standardRows+' 行，可用 '+c.ok+' 行，重复折叠 '+c.dupe+' 行，待核 '+c.hold+' 行，排除 '+c.skip+' 行。'+
         (c.basicRows?'另有 '+c.basicRows+' 行已基础清洗，待核资料类型。':'')+'结果在「部门清洗」文件夹。';
     }
     $('openBook').textContent='打开资料索引 →';$('openTags').hidden=true;
@@ -545,7 +549,7 @@ function finish(message){
   clearTimeout(timer);clearTimeout(idleTimer);ticket='';
   try{sessionStorage.removeItem('office')}catch{}
   for(const n of ['teams','picking','pick','confirm','busy','done','connect','switch','steps','privacyFooter','close','notice','intro'])$(n).hidden=true;
-  removePicker();$('top').hidden=false;
+  erp?.destroy();prep?.destroy();removePicker();$('top').hidden=false;
   $('flow').hidden=true;$('connectedName').textContent='';
   $('saveLocation').hidden=true;$('savePath').textContent='';saveNote();
   $('closeWindow').hidden=!settings?.desktop;
@@ -614,6 +618,7 @@ function paint(r,retyped){
   if(stage==='login')pendingSource=r.connection;
   // 授权核验期间保留平台卡片。只有收到了实际授权请求，才显示客户端/扫码提示。
   const checking=settings.full&&stage==='login'&&choosing&&!$('connect').hidden&&!r.handoff&&!r.qr;
+  erp?.block(checking);
   for(const portal of document.querySelectorAll('.portal')){
     portal.disabled=!!checking;
     const chosen=checking&&portal.dataset.source===pendingSource;
@@ -623,6 +628,7 @@ function paint(r,retyped){
   $('cancelCheck').hidden=!checking;
   $('retryTools').disabled=$('resume').disabled=!!checking;
   if(checking){
+    $('prepEntry').hidden=true;
     notice();
     $('selectFolder').disabled=$('resetFolder').disabled=true;
     $('intro').textContent='正在检查'+names[pendingSource]+'授权，确认有效后直接进入部门选择。';
@@ -668,6 +674,11 @@ function paint(r,retyped){
   if(!$('authLink').hidden)$('authLink').href=r.authUrl;else $('authLink').removeAttribute('href');
   const intro=$('intro'),heading=$('heading');
   notice(r.hint,stage==='error');
+  prep?.onStage(r,{home,teams,done});
+  const erpHome=!!erp&&home&&!r.preparation?.active;
+  $('erpHome').hidden=$('officeGroup').hidden=$('specialSources').hidden=!erpHome;
+  if($('connect-local'))$('connect-local').hidden=!erpHome;
+  document.body.classList.toggle('withErp',erpHome);
   if(home){
     const ownUser=settings.providers.feishu?.mode==='personal';
     $('personalNote').hidden=!ownUser;
@@ -680,8 +691,8 @@ function paint(r,retyped){
     $('feishuMode').textContent=ownUser?'个人授权 · 可续期':'多维表格';
     if(ownUser)$('connect-feishu').setAttribute('aria-describedby','personalNote');
     else $('connect-feishu').removeAttribute('aria-describedby');
-    heading.textContent='连接办公平台';
-    intro.textContent=settings.full?'选择资料所在的平台。已有授权会直接进入部门选择，首次连接请按提示授权。':'选择表格所在的平台。飞书、钉钉在客户端确认，企业微信用手机扫码。';
+    heading.textContent=erpHome?'选择数据来源':'连接办公平台';
+    intro.textContent=erpHome?'有报表就直接拖入，也可以选择下方的软件。':settings.full?'选择资料所在的平台。已有授权会直接进入部门选择，首次连接请按提示授权。':'选择表格所在的平台。飞书、钉钉在客户端确认，企业微信用手机扫码。';
   }else if(teams){
     heading.textContent='选择部门';
     intro.textContent='点选部门后，在这里选择一份'+sourceName(r.selected)+'。核对后一次读取全部子表并清洗。';
@@ -689,12 +700,22 @@ function paint(r,retyped){
     const optional=[!r.capabilities?.wiki&&'选择知识库里的表格',!r.capabilities?.media&&'保存图片和附件原件'].filter(Boolean);
     $('needBrowse').hidden=r.selected!=='feishu'||!!granted&&!optional.length;
     $('browseHint').textContent=granted?'可直接选表。如需'+optional.join('或')+'，请补充授权。':'请先授权搜索多维表格、核对子表目录和读取表格。';
-    $('departmentGrid').replaceChildren(...settings.departments.map(d=>{
-      const b=actionButton('',()=>send('pickDepartment',{department:d.id}));
+    const bound=r.preparation?.active;
+    const list=bound?settings.departments.filter(d=>d.id===bound.team):settings.departments;
+    if(bound){
+      heading.textContent=bound.role.name+' · '+bound.spec.title;
+      intro.textContent=granted?'请选择本次任务需要的表格。':'请先补充表格读取权限。';
+      $('manual').hidden=true;
+      if(wasLogin&&granted)setTimeout(()=>{if(ticket&&state==='idle'&&!$('teams').hidden&&$('prepWorkspace').hidden)send('pickDepartment',{department:bound.team})},0);
+    }else $('manual').hidden=false;
+    const paintTeams=()=>$('departmentGrid').replaceChildren(...list.map(d=>{
+      const t=prep?.assignment(d);
+      const b=actionButton('',()=>send('pickDepartment',{department:d.id,...(t?{assignment:{id:t.id,rev:r.preparation.rev}}:{})}));
       b.dataset.team=d.id;b.disabled=!granted;
-      b.append(make('strong',d.name),make('span','→'),make('small',d.examples));
+      b.append(make('strong',d.name),make('span','→'),make('small',t?'任务 · '+t.title:bound?bound.spec.title:d.examples));
       return b;
     }));
+    $('syncTasks').onchange=paintTeams;paintTeams();
     if(stage==='idle')notice();
   }else if(stage==='picking'){
     showPicker(r.picker);
@@ -744,7 +765,10 @@ function paint(r,retyped){
     intro.textContent='品牌 '+r.preview.scope+'，共 '+r.preview.tables.length+' 张表。可在「调整列」更改类型和选列。单表最多 2 万行，整批最多 8 万行。';
     mapColumns(r.preview,retyped);
   }else if(done){
-    heading.textContent=r.summary.cleaning?'部门资料已清洗':r.summary.archive?'资料已保存到本机':'本批整理完成';
+    const c=r.summary.cleaning;
+    heading.textContent=c?(c.basicRows&&!c.standardRows?'资料已归档，类型待核对':
+      c.basicRows||c.hold||c.skip||r.summary.issues?'部门资料已整理，仍需核对':!c.ok?'本批没有可用记录':'部门资料已清洗'):
+      r.summary.archive?'资料已保存到本机':'本批整理完成';
     intro.textContent='截至 '+r.summary.day+'，共处理 '+r.summary.sheets.length+(r.summary.archive?' 项资料。':' 张表。');
     showDone(r);
   }else return finish('已结束，可关闭此页。');
@@ -789,6 +813,42 @@ async function send(action,data={}){
         $('brand').value=r.preview.scope;
       }
       updateLocation(r);$('prior').hidden=!saved;draw();
+      const upload=async(ext,file,progress)=>{
+          if(progress&&file.size>24*1024*1024)return new Promise((resolve,reject)=>{
+            const xhr=new XMLHttpRequest();
+            xhr.open('POST','/prep-file/'+ext);
+            xhr.setRequestHeader('Content-Type','application/octet-stream');
+            xhr.setRequestHeader('X-Office-Session',ticket);
+            xhr.responseType='json';
+            xhr.upload.onprogress=e=>{if(e.lengthComputable)progress(e.loaded,e.total)};
+            xhr.onload=()=>xhr.response?resolve(xhr.response):reject(Error());
+            xhr.onerror=xhr.onabort=()=>reject(Error());
+            xhr.send(file);
+          });
+          const res=await fetch('/prep-file/'+ext,{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Office-Session':ticket},body:file});
+          return res.json();
+      };
+      if(r.erp)erp=window.mountErp({request,upload,providers:r.erp,imports:r.imports,workbook:r.workbook,hasLocation,resetPageTimer,
+        canOpen:()=>!!ticket&&!waiting&&!selectingFolder&&!$('connect').hidden,
+        moveLocation:holder=>{
+          const slot=$('saveLocation');slot.hidden=!holder||!settings?.saveLocation;
+          if(holder)holder.append(slot);else $('teams').before(slot);
+        },
+        returnHome:()=>{choosing=true;$('top').hidden=false;send('state')}
+      });
+      if(r.preparation)prep=window.mountPrep({
+        request,notice,resetPageTimer,hasLocation,workbook:r.workbook,upload,
+        moveLocation:holder=>{
+          const slot=$('saveLocation');
+          slot.hidden=!holder||!settings?.saveLocation;
+          if(holder)holder.append(slot);else $('teams').before(slot);
+        },
+        returnOffice:()=>{
+          manual=false;choosing=true;archive=true;preview=null;pendingSource='';
+          $('archivePreview').hidden=true;$('archivePreview').replaceChildren();$('top').hidden=false;
+          send('state');
+        }
+      });
     }
     if(action==='detect'){
       settings.providers=r.providers;settings.pickerSources=r.pickerSources;settings.departments=r.departments;
@@ -807,7 +867,10 @@ async function send(action,data={}){
       draft[index].report=report;draw();
     }
     paint(r,action==='type'?data.change.index:undefined);
-    if(action==='init')requestAnimationFrame(confirmVisible);
+    if(action==='init')requestAnimationFrame(()=>{
+      confirmVisible();
+      if(r.erp?.some(p=>p.id==='jst'&&p.start&&p.oauth)&&!$('connect').hidden)$('connect-jst')?.click();
+    });
   }catch{finish('本机连接已结束，请重新双击「打开办公取数.cmd」。')}
   finally{waiting=false}
 }
