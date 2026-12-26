@@ -11,18 +11,9 @@ function makeFreeze(db,cat,engine,registry,metrics,{fflate,sha}){
     assert(Number.isFinite(ms),label+' 时间戳无效：'+value);
     return ms;
   }
-  function rowEventTime(r){
-    const v=r.values||{};
-    if(r.table==='B01')return v.生效日||null;
-    if(r.table==='D01')return v.评审时间||null;
-    if(r.table==='M01'||r.table==='O01')return v.快照时间||null;
-    if(r.table==='M04'||r.table==='S02.receipt'||r.table==='S04')return v.业务时间||null;
-    if(r.table==='L01'||r.table==='compass-L01')return v.开播时间||null;
-    if(r.table==='L02')return v.开始时间||null;
-    return v.业务日||v.检验日||v.订货日||v.调拨日||v.报工日||null;
-  }
+  const {rowEventTime}=registry;
   const afterCutoff=(raw,cutoffDay,cutoffStamp)=>!!raw&&(raw.length>10?raw>cutoffStamp:raw>cutoffDay);
-  function buildVisibleBook(book,cutoffMs,cutoffDay,cutoffStamp,exclusions,visibleBatches,excludedBatches){
+  function buildVisibleBook(book,cutoffMs,cutoffDay,cutoffStamp,exclusions,visibleBatches,excludedBatches,dayZone=null){
     const journal=Array.isArray(book.journal)?book.journal:[];
     const ordered=journal.map((ev,order)=>({ev,order})).sort((a,b)=>{
       const ta=Date.parse(a.ev?.meta?.at||''),tb=Date.parse(b.ev?.meta?.at||'');
@@ -42,7 +33,7 @@ function makeFreeze(db,cat,engine,registry,metrics,{fflate,sha}){
           reason:'首次可用时间不明，无法证明预测时刻前可见'});
         continue;
       }
-      if(availMs>cutoffMs){
+      if(availMs>cutoffMs||dayZone&&metrics.instantToDay(availMs,dayZone)>cutoffDay){
         excludedBatches.push({id:meta.id,day:meta.day||null,firstAvailableAt:meta.at,
           reason:'批次首次可用时间晚于预测时刻'});
         for(const r of ev.rows||[])exclusions.push({ref:r.id,table:r.table,batch:meta.id,
@@ -62,9 +53,33 @@ function makeFreeze(db,cat,engine,registry,metrics,{fflate,sha}){
         if(r.table==='B02'||r.table==='D05')knownStyles.add(r.values.款号);
       }
       const keptPhotos=(ev.photos||[]).filter(p=>knownStyles.has(p.style)).map(p=>structuredClone(p));
-      const keptMarks=(ev.marks||[]).filter(m=>knownStyles.has(m.style)).map(m=>structuredClone(m));
+      const keptMarks=[];
+      for(const raw of ev.marks||[]){
+        if(!knownStyles.has(raw.style))continue;
+        const m=structuredClone(raw);
+        // 旧库无标签行证据。若同批有被截断的行，无法核准标签的可见性。
+        const visible=x=>!afterCutoff(x.time,cutoffDay,cutoffStamp)&&!(x.obs&&x.obs>cutoffDay);
+        const clipped=k=>m.proof?m.proof[k].some(x=>!visible(x)):keptRows.length!==(ev.rows||[]).length;
+        if(clipped('role')){
+          if(m.role?.source!=='原表'||!m.proof?.role.some(visible))delete m.role;
+          if(m.proof)m.proof.role=m.proof.role.filter(visible);
+        }
+        if(clipped('features')){
+          // 每个已确认的原表特征分别取当时证据。人工合并、异色冲突等不能按词拆分。
+          const source=m.features?.source==='原表'&&m.proof?.features.every(x=>Array.isArray(x.labels));
+          if(m.proof)m.proof.features=m.proof.features.filter(visible);
+          if(source){
+            const labels=new Set(m.proof.features.flatMap(x=>x.labels));
+            m.features.value=m.features.value.filter(k=>labels.has(k));
+            if(!m.features.value.length)delete m.features;
+          }else delete m.features;
+          delete m.hold;delete m.empty;delete m.colors;delete m.review;
+        }
+        if(m.role||m.features||m.review||m.hold||m.empty)keptMarks.push(m);
+      }
       const keptRules=(ev.rules||[]).map(x=>structuredClone(x));
       const filteredMeta={...structuredClone(meta),stats:{...meta.stats,tagChanges:keptMarks.length}};
+      if(filteredMeta.saleReviews)filteredMeta.saleReviews=filteredMeta.saleReviews.filter(x=>x.day<=cutoffDay);
       registry.replay(frozen,{meta:filteredMeta,rows:keptRows,photos:keptPhotos,rules:keptRules,marks:keptMarks},{freezeReplay:true});
       visibleBatches.push({
         id:meta.id,day:meta.day,firstAvailableAt:meta.at,
@@ -78,14 +93,15 @@ function makeFreeze(db,cat,engine,registry,metrics,{fflate,sha}){
     const marks=card.labels||book.styleTags.get(card.no)||null;
     const rawFeatures=marks?.features?.value||[];
     const featureSource=marks?.features?.source||'';
-    const synthetic={款号:card.no,款式特征:rawFeatures,特征来源:featureSource};
+    const synthetic={款号:card.no,款式特征:rawFeatures,特征来源:featureSource,
+      特征待核:!!marks?.hold,特征待核原因:marks?.hold?.reason,特征留空:!!marks?.empty};
     const fv=cat.tags.featureVector(synthetic);
     return {
       designFeatures:rawFeatures.slice(),
       designFeatureVector:fv.vector,
       designFeatureStatus:fv.status,
       designFeatureSource:featureSource||null,
-      designFeatureBatch:marks?.features?.batch||null,
+      designFeatureBatch:marks?.featureBatch||marks?.features?.batch||null,
       designFeatureReason:fv.reason||null,
       styleRole:marks?.role?.value||null,
       styleRoleSource:marks?.role?.source||null,
@@ -122,7 +138,8 @@ function makeFreeze(db,cat,engine,registry,metrics,{fflate,sha}){
         ref:r.id,version:r.values.版次||null,time:r.values.评审时间||null,
         stage:r.values.评审阶段||null,result:r.values.结果||null
       })).sort((a,b)=>cmp(a.time||'',b.time||'')||cmp(a.ref,b.ref));
-      const reviewEvidence=[...frozen.featureReviews.values()].filter(x=>x.style===c.no).map(x=>({
+      const reviewEvidence=[...frozen.featureReviews.values()].filter(x=>x.style===c.no&&
+        tagState.designFeatureStatus==='confirmed'&&x.evidence.hashes.every(h=>photoHashes.includes(h))).map(x=>({
         batch:x.batch,day:x.day,model:x.evidence.model,suggested:x.evidence.suggested,
         final:x.evidence.final,verdict:cat.tags.verdict(x.evidence,x.evidence.final),hashes:x.evidence.hashes
       })).sort((a,b)=>cmp(a.batch,b.batch));
@@ -168,7 +185,7 @@ function makeFreeze(db,cat,engine,registry,metrics,{fflate,sha}){
     assert(scope===book.scope,'冻结导出品牌代号与款式库不一致。');
     const timeZone=metrics.resolveTimeZone(spec.timeZone);
     const asOfMs=parseInstant(spec.asOf,'预测时刻 asOf');
-    const asOf=spec.asOf.trim();
+    const asOf=new Date(asOfMs).toISOString();
     const asOfDay=metrics.instantToDay(asOfMs,timeZone);
     const asOfStamp=metrics.instantToStamp(asOfMs,timeZone);
     const ruleVersion=String(spec.ruleVersion||db.version);
@@ -203,15 +220,24 @@ function makeFreeze(db,cat,engine,registry,metrics,{fflate,sha}){
       const outcomeBook=buildVisibleBook(book,outMs,outDay,outStamp,outExcl,outVis,outExBat);
       const expectedSkusByStyle=new Map();
       for(const c of outcomeBook.cards.values())expectedSkusByStyle.set(c.no,c.skus.map(r=>r.values.SKU编码));
-      const allOutcomeRows=[...outcomeBook.rows.values()];
-      outcomes=inputs.map(s=>metrics.compute120DayOutcome(s.style,allOutcomeRows,{
+      let allOutcomeRows=[...outcomeBook.rows.values()];
+      const refundDay=spec.refundBackfillCutoff;
+      if(refundDay&&refundDay<outDay){
+        // 回补截止还要限制“首次可用”及同键替换，不把后来补录的旧观察日带回去。
+        const earlier=buildVisibleBook(book,outMs,refundDay,refundDay+' 23:59:59',[],[],[],timeZone);
+        allOutcomeRows=allOutcomeRows.filter(r=>r.table!=='C01')
+          .concat([...earlier.rows.values()].filter(r=>r.table==='C01'));
+      }
+      outcomes=metrics.computeOutcomes(inputs.map(s=>s.style),allOutcomeRows,{
+        targetBasis:spec.targetBasis,
+        saleReviews:outcomeBook.events.flatMap(e=>(e.saleReviews||[]).map(r=>({...r,batch:e.id}))),
         timeZone,outcomeAsOf:spec.outcomeAsOf,
         actualSellableDays:spec.actualSellableDays,
         plannedLaunchDays:spec.plannedLaunchDays,
         refundBackfillCutoff:spec.refundBackfillCutoff,
         expectedSkusByStyle,
         requireCompleteSkus:!!spec.requireCompleteSkus
-      }));
+      });
       outcomesHash=await sha(new TextEncoder().encode(JSON.stringify({scope,asOf,outcomeAsOf:spec.outcomeAsOf,timeZone,outcomes})));
     }
     const manifest={

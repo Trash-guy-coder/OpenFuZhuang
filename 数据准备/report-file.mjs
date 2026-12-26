@@ -31,7 +31,8 @@ const guideLabels={
   'compass-L01':{场次号:'场次ID'},'qianchuan-L03':{计划代号:'计划ID',素材代号:'素材ID'}
 };
 export function templateFields(id){
-  if(id===erpSales)return [...salesFields];
+  // 通用模板只有一个业务日。原表另有明确发货日时才单列并保留销售日期。
+  if(id===erpSales)return salesFields.filter(k=>k!=='销售日期');
   const s=st.catalog[id],fields=id==='B02'?goods:[...new Set([...s.req,...s.either,...s.fields])];
   return fields.filter(k=>!s.basis||k!=='统计口径').map(k=>guideLabels[id]?.[k]||k);
 }

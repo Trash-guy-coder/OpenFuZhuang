@@ -65,11 +65,12 @@ export function cleanSales(selected,day){
       const v=r.values;
       for(const k of salesFields){
         const src=Object.hasOwn(plan.map,k)?c[plan.map[k]]:plan.fixed[k];
-        const kind=k==='业务日'?'day':['单位','币种'].includes(k)?'text':k.endsWith('金额')?'money':quantity.includes(k)||k==='统计时库存量'?'qty':'id';
+        const kind=['业务日','销售日期'].includes(k)?'day':['单位','币种'].includes(k)?'text':k.endsWith('金额')?'money':quantity.includes(k)||k==='统计时库存量'?'qty':'id';
         v[k]=cell(src,k,r,kind);
       }
       if(!v.SKU编码||!v.业务日||!v.店铺)issue(r,'缺少业务日、店铺或 SKU 编码');
       if(v.业务日&&v.业务日>day)issue(r,'业务日晚于截止日');
+      if(v.销售日期&&v.销售日期>day)issue(r,'销售日期晚于截止日');
       if(!quantity.some(k=>v[k]!=null))issue(r,'没有可核实的数量，留空不能当作零');
       if(quantity.some(k=>v[k]?.includes('.')&&(k.endsWith('件数')||['件','双','套','个','条','箱'].includes(v.单位))))
         issue(r,'计件单位出现小数，请核实');
@@ -126,16 +127,27 @@ function evidence(n,c,r){
   for(const msg of sample.errors)hold(r,msg);
   return detail;
 }
-const compared=['M01','M02','G02','R02','C03','P01','W01',erpSales];
+// 通用导表也要读取可核实的原表色码列。未映射的列仅作比对证据，不替换业务字段。
+function genericEvidence(source,c,r){
+  const detail={},issues={errors:[]};
+  for(const k of keys){
+    const columns=source.columns[k];
+    if(columns.length>1&&!r.values[k])hold(r,k+'存在多个候选列，无法核实 SKU 归属');
+    detail[k]=r.values[k]|| (columns.length===1?cell(c[columns[0]],k,issues,k==='款号'?'id':'text'):null);
+  }
+  for(const message of issues.errors)hold(r,message);
+  return detail;
+}
 const keys=['款号','颜色','尺码'];
 // 只用当前勾选的、已通过检查且 SKU 唯一的商品表。按行留证，不回写原表。
 export function reconcileErp(selected,list){
   const bySheet=new Map();
-  for(const {part} of selected){
-    if(!part.native)continue;
-    bySheet.set(part.sheet,{n:part.native,byLine:new Map(part.data.map(r=>[r.n,r.c]))});
+  for(const {part,plan} of selected){
+    if(plan.table!==erpSales&&st.catalog[plan.table]?.zone!=='common')continue;
+    const headers=st.headersOf(part,plan.header).map(st.fold);
+    const columns=Object.fromEntries(keys.map(k=>[k,headers.flatMap((h,i)=>st.catalog.B02.aliases[k].includes(h)?[i]:[])]));
+    bySheet.set(part.sheet,{n:part.native,columns,byLine:new Map(part.data.map(r=>[r.n,r.c]))});
   }
-  if(!bySheet.size)return null;
   const dictionary=new Map(),blocked=new Set();
   for(const r of list){
     if(r.table!=='B02'||!r.values?.SKU编码)continue;
@@ -148,12 +160,13 @@ export function reconcileErp(selected,list){
   const linked=[];
   for(const r of list){
     const source=bySheet.get(r.sheet);
-    if(!source||!compared.includes(r.table)||r.status==='skip')continue;
+    if(!source||r.table==='B02'||r.status==='skip')continue;
     const c=source.byLine.get(r.line);
-    if(!c||c.length!==source.n.t.length+(source.n.missing?.length||0))continue;
     const sku=r.table==='P01'?r.values.商家编码:r.values.SKU编码;
-    if(!sku&&r.table==='M02'&&source.n.map.SKU编码===undefined)continue;
-    const detail=evidence(source.n,c,r);
+    const native=source.n;
+    if(!c||native&&c.length!==native.t.length+(native.missing?.length||0))continue;
+    if(!sku&&(!native||r.table==='M02'&&native.map.SKU编码===undefined))continue;
+    const detail=native?evidence(native,c,r):genericEvidence(source,c,r);
     if(!sku)continue;
     const item=dictionary.get(sku);
     const data={sku,...detail};
@@ -178,6 +191,7 @@ export function reconcileErp(selected,list){
     const differences=keys.filter(k=>detail[k]&&item.values[k]&&detail[k]!==item.values[k]);
     if(differences.length){
       data.state='与商品表不符';stats.conflict++;
+      data.conflict=Object.fromEntries(differences.map(k=>[k,[detail[k],item.values[k]]]));
       hold(r,'与商品色码表的'+differences.join('、')+'不一致，未自动配款');
       continue;
     }

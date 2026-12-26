@@ -206,7 +206,7 @@ test('C2: 聚合层级去重（45不翻倍成90）、不平与残缺分码标差
   const wdtFile=await inspectErpFile('wdt','csv',Buffer.from(wdtCsv),()=>Date.UTC(2026,11,24,4));
   prepareErpFile(wdtFile,undefined,()=>Date.UTC(2026,11,24,4),{timeZone:'Asia/Shanghai'});
   const wdtRow=wdtFile.result.list[0];
-  const norm=m.normalizeErpSalesFact({...wdtRow,values:{...wdtRow.values,销售日期:'2026-11-10',发货日期:'2026-11-11'}});
+  const norm=m.normalizeErpSalesFact(wdtRow);
   assert.equal(norm.salesDate,'2026-11-10');
   assert.equal(norm.dispatchDate,'2026-11-11');
   assert.equal(norm.paymentDate,null);
@@ -360,3 +360,22 @@ test('C1+C2 补充: 12月开发转款与人工补配不回泄9月冻结，同日
   assert.equal(laOut.window.complete,false);assert.equal(laOut.window.observedCalendarDays,119);assert.equal(laOut.window.remainingWindowDays,1);
 });
 
+
+test('N14 T07 异色待核与品牌约束在加密备份恢复后继续生效',async()=>{
+  const vault=memVault(),scope='RestoredTags',pw='合成备份恢复测试口令26';
+  let session=await vault.create(scope,pw);
+  const step=async(book,raw,day)=>{
+    const parts=await s.loadBatch([csv('模拟.csv','品牌,款号,SKU编码,颜色,尺码,款式特征\n'+raw)]);
+    const plans=s.defaults(parts);
+    const {result}=await s.organize(parts,plans,{scope,day,book});
+    return s.registry.buildEvent(book,result,parts,plans,new Map(),{},undefined,{at:day+'T02:00:00Z'});
+  };
+  session=await vault.save(session,await step(session.book,'甲牌,K17,K17M,黑,M,基础款','2026-08-25'));
+  session=await vault.save(session,await step(session.book,'甲牌,K17,K17W,白,M,图案款','2026-09-05'));
+  const {book}=await memVault().restore(await vault.backup(session),pw);
+  await assert.rejects(step(book,'乙牌,K17,K17L,黑,L,基础款','2026-09-16'),/品牌/);
+  const snap=async day=>(await s.freeze.freezeAt(book,{asOf:day+'T23:59:59+08:00',timeZone:'Asia/Shanghai',ruleVersion:'v1'})).predictionInputs[0];
+  assert.equal((await snap('2026-08-31')).designFeatureStatus,'confirmed');
+  const card=await snap('2026-09-10');
+  assert.deepEqual([card.designFeatureStatus,card.designFeatureVector,card.modelingEligible],['hold',null,false]);
+});

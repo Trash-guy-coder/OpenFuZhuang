@@ -96,9 +96,14 @@ export function reportWorkbook(result,writeChunk){
   if(holds.length){
     const used=new Set(holds.flatMap(r=>Object.keys(r.values||{})));
     const fields=[...new Set(run.tables.flatMap(reportFields))].filter(k=>used.has(k));
-    sheet('待核明细',[['原表位置','资料类型','待核原因','原规格',...fields],...holds.map((r,i)=>{
+    const compare=holds.some(r=>r.erp?.conflict);
+    const proof=compare?['商品表原行','冲突原表值','冲突商品表值']:[];
+    sheet('待核明细',[['原表位置','资料类型','待核原因','原规格',...fields,...proof],...holds.map((r,i)=>{
       where.set(r.id,['待核明细',i+2]);
-      return [pos(r),reportName(r.table),r.reason,r.spec||'',...values(r,fields)];
+      const c=r.erp?.conflict;
+      const side=i=>Object.entries(c).map(([key,pair])=>key+' '+pair[i]).join('、');
+      const evidence=c?[pos(r.erp.match),side(0),side(1)]:proof.map(()=>'');
+      return [pos(r),reportName(r.table),r.reason,r.spec||'',...values(r,fields),...evidence];
     })],[24,26,55,26]);
   }
   const reviews=tabs.has('D01'),spec=list.some(r=>r.spec),links=[];

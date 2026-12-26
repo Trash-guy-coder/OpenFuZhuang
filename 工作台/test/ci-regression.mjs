@@ -29,9 +29,19 @@ for(const zone of zones){
   });
   const lines=(res.stdout||'').split(/\r?\n/);
   const summary=lines.filter(l=>/^# (tests|pass|fail|skipped|cancelled|todo|duration_ms)\b/.test(l));
-  const failures=lines.filter(l=>l.startsWith('not ok '));
+  // 仅输出失败项自身的 TAP 诊断，保留断言位置及错误，避免把整份测试日志刷入 CI。
+  const failures=[];
+  for(let i=0;i<lines.length&&failures.length<20;i++){
+    if(!lines[i].startsWith('not ok '))continue;
+    const block=[lines[i]];
+    for(let j=i+1;j<lines.length&&j<=i+48&&/^\s+/.test(lines[j]);j++){
+      block.push(lines[j].slice(0,600));
+      if(lines[j].trim()==='...')break;
+    }
+    failures.push(block.join('\n'));
+  }
   console.log(summary.join('\n'));
-  if(failures.length)console.error('Failures:\n'+failures.slice(0,20).join('\n'));
+  if(failures.length)console.error('Failures:\n'+failures.join('\n'));
   const skippedLine=summary.find(l=>l.startsWith('# skipped '));
   const skipped=skippedLine?Number(skippedLine.split(/\s+/)[2]):0;
   if(process.platform==='win32'&&skipped>0){

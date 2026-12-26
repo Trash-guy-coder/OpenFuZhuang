@@ -17,7 +17,7 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
   }
   const empty=scope=>{
     cat.context({scope,day:'2026-01-01'});
-    return {scope,rows:new Map(),photos:new Map(),rules:new Map(),aliases:new Map(),events:[],journal:[],firstSeen:new Map(),provenance:new Map(),cards:new Map(),terms:new Map(),styleTags:new Map(),featureReviews:new Map()};
+    return {scope,brandIdentity:{},rows:new Map(),photos:new Map(),rules:new Map(),aliases:new Map(),events:[],journal:[],firstSeen:new Map(),provenance:new Map(),cards:new Map(),terms:new Map(),styleTags:new Map(),featureReviews:new Map()};
   };
   const label=r=>main(r.table)?r.values.款号:r.link?.款号||'';
   // 旧库中不存在的新选填列与新版空值等价，不让整批老数据要求重新确认。
@@ -26,30 +26,60 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
   const reviewDay=cat.reviewDay;
   // 标签与 SKU 分开保存。缺列、未决角色不擦除库内值，变更已有值须走与主表相同的冲突核对。
   const reviewKey=(style,hashes)=>JSON.stringify([style,hashes]);
+  function rowEventTime(r){
+    const v=r.values||{};
+    if(r.table==='B01')return v.生效日||null;
+    if(r.table==='D01')return v.评审时间||null;
+    if(r.table==='M01'||r.table==='O01')return v.快照时间||null;
+    if(r.table==='M04'||r.table==='S02.receipt'||r.table==='S04')return v.业务时间||null;
+    if(r.table==='L01'||r.table==='compass-L01')return v.开播时间||null;
+    if(r.table==='L02')return v.开始时间||null;
+    return v.业务日||v.检验日||v.订货日||v.调拨日||v.报工日||null;
+  }
   function labelChanges(book,result,rows,conflicts,choose,projected){
-    if(!result.cards?.some(c=>c.款式角色||c.特征来源||c.特征复核))return [];
+    if(!result.cards?.some(c=>c.款式角色||c.特征来源||c.特征复核||c.特征待核||c.特征留空))return [];
     const accepted=new Set(rows.filter(r=>main(r.table)).map(r=>r.values.款号));
     const excluded=new Set(conflicts.filter(x=>x.action!=='new').map(x=>x.ref));
+    const byId=new Map(result.rows.map(r=>[r.id,r])),tagInputs=result[Symbol.for('ofz.tagInputs')];
     const marks=[];
     for(const [i,c] of result.cards.entries()){
       const style=c.款号,old=book.styleTags.get(style);
-      if(!accepted.has(style)&&!book.cards.has(style)||c.标签依据?.some(k=>excluded.has(k)))continue;
-      const role=!!c.款式角色&&c.款式角色!==old?.role?.value;
+      const refs=c.标签依据||[];
+      if(!accepted.has(style)&&!book.cards.has(style)||refs.some(k=>excluded.has(k)))continue;
+      // 测款冻结需按标签自己的来源时点筛选。即使该业务行因重复未再次写入，也要留下时间依据。
+      const proof={role:[],features:[]};
+      for(const ref of new Set([...refs,...(c[Symbol.for('ofz.reviewRefs')]||[])])){
+        if(excluded.has(ref))continue;
+        const r=byId.get(ref),t=tagInputs?.get(ref);
+        if(!r)continue;
+        const item={ref,table:r.table,time:rowEventTime(r),obs:r.values.观察日||null};
+        if(!t||t.roles.length)proof.role.push(item);
+        if(!t||t.hasFeature)proof.features.push(t&&c.特征来源==='原表'?{...item,labels:cat.tags.features.filter(x=>t.features.includes(x))}:item);
+      }
+      let role=!!c.款式角色&&c.款式角色!==old?.role?.value;
       const hashes=c.特征复核?cat.tags.inputs({...c,款式特征:[],特征来源:''}).map(p=>p.SHA256):[];
       const active=projected.get(style)||book.cards.get(style)?.images||[];
-      // 存库时如果保留了旧图，本批被拒绝的图片既不改变特征，也不进入品牌样本。
       const approved=hashes.length&&hashes.every(h=>active.some(p=>p.hash===h));
       const evidence=approved?{...c.特征复核,final:c.款式特征,hashes}:null;
       const prior=evidence&&book.featureReviews.get(reviewKey(style,hashes));
       const review=evidence&&!eq(prior?.evidence,evidence);
-      const features=(!c.特征复核||approved)&&!c.特征待核&&!!c.特征来源&&!eq(c.款式特征,old?.features?.value||[]);
-      if(!role&&!features&&!review)continue;
+      const colors=c[Symbol.for('ofz.colorEvidence')]||[];
+      const hold=c.特征待核?{reason:c.特征待核原因,colors:c.色款特征差异||[]}:null;
+      const newHold=hold&&!eq(hold,old?.hold);
+      const empty=!!c.特征留空&&!old?.empty;
+      const features=(!c.特征复核||approved)&&!hold&&!!c.特征来源&&!eq(c.款式特征,old?.features?.value||[]);
+      if(!role&&!features&&!review&&!newHold&&!empty)continue;
       const fields=[];
       if(role&&old?.role)fields.push(['款式角色',old.role.value,c.款式角色]);
-      if(features&&old?.features)fields.push(['款式特征',old.features.value.join('、'),c.款式特征.join('、')||'清除']);
-      if(fields.length&&!choose({ref:'tag-'+i,table:'款式打标',prior:style,fields:[['款号',style,style],...fields]}))continue;
-      marks.push({style,...(review?{review:evidence}:{}),...(role?{role:{value:c.款式角色,source:c.角色来源}}:{}),
-        ...(features?{features:{value:c.款式特征,source:c.特征来源}}:{})});
+      if((features||empty)&&old?.features)fields.push(['款式特征',old.features.value.join('、'),c.款式特征.join('、')||'清除']);
+      if(fields.length&&!choose({ref:'tag-'+i,table:'款式打标',prior:style,fields:[['款号',style,style],...fields]})){
+        // 保留旧角色不能同时丢掉已发现的异色冲突。
+        if(!newHold)continue;
+        role=false;
+      }
+      marks.push({style,proof,...(review?{review:evidence}:{}),...(role?{role:{value:c.款式角色,source:c.角色来源}}:{}),
+        ...(newHold?{hold}:{}),...(empty?{empty:true}:{}),
+        ...(features?{features:{value:c.款式特征,source:c.特征来源},colors}:{})});
     }
     return marks;
   }
@@ -58,9 +88,27 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     const photos=marks.some(m=>m?.review)?new Map([...book.photos.values()].map(p=>[p.hash,p])):null;
     assert(Array.isArray(marks)&&marks.length<=180000,'款式打标记录数异常。');
     for(const m of marks){
-      assert(plain(m)&&Object.keys(m).every(k=>['style','role','features','review'].includes(k))&&m.style&&safe(m.style)&&!seen.has(m.style)&&(m.role||m.features||m.review),'库内打标款号无效或重复。');
+      assert(plain(m)&&Object.keys(m).every(k=>['style','role','features','review','proof','hold','empty','colors'].includes(k))&&m.style&&safe(m.style)&&!seen.has(m.style)&&(m.role||m.features||m.review||m.hold||m.empty),'库内打标款号无效或重复。');
       seen.add(m.style);
       const next={...book.styleTags.get(m.style)};
+      if(m.proof)for(const list of [m.proof.role,m.proof.features])
+        assert(Array.isArray(list)&&list.every(x=>plain(x)&&safe(x.ref)&&catalog[x.table]?.zone==='common'&&
+          (!x.labels||Array.isArray(x.labels)&&eq(x.labels,cat.tags.features.filter(k=>x.labels.includes(k))))&&
+          (!x.time||typeof x.time==='string'&&x.time.length<=19)&&(!x.obs||typeof x.obs==='string'&&x.obs.length===10)),'标签来源记录无效。');
+      if(m.hold||m.empty||m.features){
+        assert([m.hold,m.empty,m.features].filter(Boolean).length===1&&(!m.empty||m.empty===true),'特征状态冲突。');
+        const colors=m.hold?.colors||m.colors||[];
+        assert(Array.isArray(colors)&&colors.every(c=>plain(c)&&safe(c.颜色)&&safe(c.证据)&&Array.isArray(c.特征)&&
+          eq(c.特征,cat.tags.features.filter(k=>c.特征.includes(k)))),'色款特征依据无效。');
+        delete next.features;delete next.empty;delete next.hold;delete next.colors;
+        if(m.hold){
+          assert(['同款异色特征不一致','同款异色特征不一致且含未映射词','原表存在未映射特征词'].includes(m.hold.reason),'特征待核原因异常。');
+          next.hold={reason:m.hold.reason,colors};
+        }else if(m.empty)next.empty=true;
+        else if(colors.length)next.colors=colors;
+        next.featureBatch=meta.id;
+        next.featureRefs=m.proof?.features.map(x=>meta.id+'/'+x.ref)||[];
+      }
       for(const k of ['role','features']){
         if(!own(m,k))continue;
         const v=m[k];
@@ -77,7 +125,7 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
           r.hashes.some(h=>cat.photoKind(photos.get(h).view)!=='设计细节图'),'款式特征复核和图片依据不匹配。');
         book.featureReviews.set(reviewKey(m.style,r.hashes),{style:m.style,batch:meta.id,day:meta.day,evidence:r});
       }
-      if(m.role||m.features)book.styleTags.set(m.style,next);
+      if(m.role||m.features||m.hold||m.empty)book.styleTags.set(m.style,next);
     }
   }
   function validate(r){
@@ -114,11 +162,37 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     }
     return [...seen.values()].filter(x=>x&&!eq(book.rules.get(x.head),x));
   }
+  // 待核销售行不入库。仅把新版观察日与库内已核记录的定位关联，供结果复盘提示。
+  function saleReviews(book,rows){
+    const holds=new Map(),reviews=[];
+    const key=({table,values:v})=>JSON.stringify([table,v.店铺,v.业务日,v.商品代号,v.统计口径]);
+    for(const r of rows){
+      const v=r.values;
+      if(r.zone!=='common'||r.status!=='hold'||r.frozen||r.redacted||
+        !['M02','sycm-M02','compass-M02'].includes(r.table)||!v?.店铺||!v.商品代号||!v.业务日||
+        !v.统计口径||!/^\d{4}-\d\d-\d\d$/.test(v.观察日||''))continue;
+      const k=key(r);
+      if(!holds.has(k))holds.set(k,new Set());
+      holds.get(k).add(v.观察日);
+    }
+    if(holds.size)for(const r of book.rows.values()){
+      if(!['M02','sycm-M02','compass-M02'].includes(r.table))continue;
+      for(const day of holds.get(key(r))||[])if(day>=(r.values.观察日||''))reviews.push({prior:r.id,day});
+    }
+    return reviews;
+  }
+  function checkBrand(book,brand={}){
+    for(const [k,v] of Object.entries(brand))
+      assert(['name','code'].includes(k)&&typeof v==='string'&&v.trim()&&(!book.brandIdentity[k]||book.brandIdentity[k]===v),
+        '原表品牌与已保存的品牌库不符，请核对品牌后重新选择库。');
+  }
   function buildEvent(book,result,parts,plans,memo=new Map(),choice={},id='B'+String(book.events.length+1).padStart(5,'0'),options={}){
     assert(book&&result?.scope===book.scope,'当前批次与已解锁的品牌库不一致。');
     assert(plain(choice),'请重新核对要入库的变更。');
     const at=typeof options?.at==='string'?options.at:new Date(typeof options?.clock==='function'?options.clock():Date.now()).toISOString();
     assert(typeof at==='string'&&!Number.isNaN(Date.parse(at)),'批次写入时间无效。');
+    const brand=result[Symbol.for('ofz.brandIdentity')];
+    checkBrand(book,brand);
     const rows=[],photos=[],conflicts=[],rules=auditRules(parts,plans,book);
     const stats={newRows:0,same:0,updates:0,rejected:0,omitted:0,restricted:0,unbound:0,images:0,vectors:0,ruleChanges:rules.length};
     const choose=(item,stop=false)=>{
@@ -208,9 +282,12 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     const pending=conflicts.filter(x=>!['new','old'].includes(x.action)).length;
     const sources=result.sources.filter(s=>s.zone==='common').map(s=>({part:s.part,sha256:s.sha256,table:s.table,sheet:s.sheet,header:s.header,map:s.map,
       ...(s.recognition?{recognition:s.recognition}:{}),...(s.layout?{layout:s.layout}:{}),...(s.split?{split:s.split}:{})}));
+    const reviews=saleReviews(book,result.rows);
     const meta={id,day:result.day,scope:book.scope,at,version:db.version,photoPolicy:3,stats,sources,
+      ...(brand&&(rows.length||stats.same)?{brand}:{}),...(reviews.length?{saleReviews:reviews}:{}),
       ...(options?.timeZone?{timeZone:options.timeZone}:{}),...(options?.ruleVersion?{ruleVersion:options.ruleVersion}:{})};
-    return {meta,rows,photos,rules,marks,conflicts,pending,changed:!!(rows.length||photos.length||rules.length||marks.length)};
+    return {meta,rows,photos,rules,marks,conflicts,pending,changed:!!(rows.length||photos.length||rules.length||marks.length||
+        meta.brand&&Object.keys(meta.brand).some(k=>!book.brandIdentity[k]))};
   }
   function replay(book,event,options={}){
     const {meta,rows,rules,photos}=event;
@@ -218,6 +295,10 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     assert(meta.scope===book.scope&&meta.version===db.version&&/^B\d{5,9}(?:-[0-9a-f]{8})?$/.test(meta.id)&&
       (options.freezeReplay||+meta.id.slice(1).split('-')[0]===book.events.length+1),'款式库版本、品牌或批次顺序不匹配。');
     assert(Array.isArray(rows)&&Array.isArray(rules)&&Array.isArray(photos)&&!event.pending,'仍有冲突，请明确选择保留或采用。');
+    checkBrand(book,meta.brand);
+    if(meta.saleReviews)assert(Array.isArray(meta.saleReviews)&&meta.saleReviews.every(r=>plain(r)&&safe(r.prior)&&
+      /^\d{4}-\d\d-\d\d$/.test(r.day)),'待核销售版本的行定位或日期无效。');
+    Object.assign(book.brandIdentity,meta.brand);
     book.journal??=[];
     book.firstSeen??=new Map();
     const recordEvent=structuredClone({meta,rows,photos,rules,marks:event.marks||[]});
@@ -366,6 +447,7 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     assert(!e.pending&&e.changed,'有未处理的冲突或没有需要保存的变化。');
     const copy=empty(book.scope);
     for(const [k,v] of book.rows)copy.rows.set(k,{...v});
+    copy.brandIdentity={...book.brandIdentity};
     copy.events=book.events.slice();
     copy.journal=book.journal?book.journal.slice():[];
     copy.firstSeen=new Map(book.firstSeen||[]);
@@ -443,8 +525,8 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     wb.sheet('款式目录',[['款号','款名','色码数','款图数','评审数','业务记录含主表'],...[...book.cards.values()].map(c=>[c.no,c.name,c.skus.length,c.images.length,c.tables.D01||0,c.refs.length])],[20,36,14,14,14,22]);
     wb.sheet('批次索引',[['入库批次','资料截止日','入库时间 UTC','新增','更新','跳过相同'],...book.events.map(e=>[e.id,e.day,e.at,e.stats.newRows,e.stats.updates,e.stats.same])],[23,19,28,13,13,13]);
     wb.sheet('业务归属',[['证据','表','归属款号','依据或未配原因','对照证据'],...[...book.rows.values()].map(r=>[r.id,catalog[r.table].title,label(r),r.link?.依据||r.unbound||(main(r.table)?'主表':'无需配款'),r.link?.对照||''])],[32,28,22,50,32]);
-    if(book.styleTags.size)wb.sheet('款式打标',[['款号','款式特征','款式角色','特征来源','角色来源','特征批次','角色批次','特征截止日','角色截止日'],
-      ...[...book.styleTags].map(([code,{features:f,role:r}])=>[code,f?.value.join('、')||'',r?.value||'',f?.source||'',r?.source||'',f?.batch||'',r?.batch||'',f?.day||'',r?.day||''])],[20,36,16,16,16,25,25,18,18]);
+    if(book.styleTags.size)wb.sheet('款式打标',[['款号','款式特征','款式角色','特征来源','角色来源','特征批次','角色批次','特征截止日','角色截止日','特征待核原因','核对状态'],
+      ...[...book.styleTags].map(([code,{features:f,role:r,hold,empty,featureBatch}])=>[code,f?.value.join('、')||'',r?.value||'',f?.source||'',r?.source||'',featureBatch||f?.batch||'',r?.batch||'',f?.day||'',r?.day||'',hold?.reason||'',hold?'待核':empty?'留空':f?.value.length?'已确认':'未标注'])],[20,36,16,16,16,25,25,18,18,40,16]);
     if(book.featureReviews.size){
       const reviews=[...book.featureReviews.values()].map(({style,batch,day,evidence:e})=>({
         款号:style,批次:batch,截止日:day,识别版本:e.model,AI预选特征:e.suggested,人工确认特征:e.final,复核结果:cat.tags.verdict(e,e.final),图片摘要:e.hashes
@@ -456,14 +538,16 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     files['款式目录.xlsx']=wb.finish();
     const flow=engine.journey.report([...book.rows.values()]);
     if(flow.events||flow.modes.length)engine.journey.write(files,flow);
-    files['批次索引.json']=encoder.encode(JSON.stringify({范围:'截至当前库版本的有效记录。供企业内部使用，不含原图、缩略图、受限表或模型向量。',汇总:summary,批次:book.events},null,2));
+    files['批次索引.json']=encoder.encode(JSON.stringify({范围:'截至当前库版本的有效记录。供企业内部使用，不含原图、缩略图、受限表或模型向量。',汇总:summary,批次:book.events.map(({brand,saleReviews,...info})=>info)},null,2));
     const current=r=>({证据:r.id,表:r.table,记录:r.values,款号:label(r)||null,配款:r.link||null,未配原因:r.unbound||null,
       ...(r.chosen?.confirmedFor?{补配原证据:r.chosen.confirmedFor}:{}),...(r.originalResult?{原始评审词:r.originalResult}:{}),...(Object.keys(r.tags||{}).length?{归组:r.tags}:{})});
     jsonl('有效记录.jsonl',book.rows.values(),current);
-    jsonl('款式档案.jsonl',book.cards.values(),c=>({款号:c.no,款名:c.name,...(c.labels?{款式角色:c.labels.role?.value||null,款式特征:c.labels.features?.value||[],标签记录:c.labels}:{}),色码:c.skus.map(r=>r.values),各表条数:c.tables,证据:c.refs.map(r=>r.id),款图:imageRows(c.images,(p,图片类型,序号)=>({图片类型,序号,角度:p.view,SHA256:p.hash,来源:p.proof,原图卷:p.volume,路径:p.path}))}));
+    jsonl('款式档案.jsonl',book.cards.values(),c=>({款号:c.no,款名:c.name,...(c.labels?{款式角色:c.labels.role?.value||null,款式特征:c.labels.features?.value||[],标签记录:c.labels,
+      ...(c.labels.hold?{特征待核:true,特征待核原因:c.labels.hold.reason,色款特征差异:c.labels.hold.colors}:{}),
+      ...(c.labels.empty?{特征留空:true}:{})}:{}),色码:c.skus.map(r=>r.values),各表条数:c.tables,证据:c.refs.map(r=>r.id),款图:imageRows(c.images,(p,图片类型,序号)=>({图片类型,序号,角度:p.view,SHA256:p.hash,来源:p.proof,原图卷:p.volume,路径:p.path}))}));
     jsonl('未配款.jsonl',[...book.rows.values()].filter(r=>r.unbound),current);
     return fflate.zipSync(files,{level:5,mtime:new Date(2000,0,1)});
   }
-  return {empty,summarize,buildEvent,replay,rebuild,stage,resolveEvent,detail,exportBook,dailyReview};
+  return {rowEventTime,empty,summarize,buildEvent,replay,rebuild,stage,resolveEvent,detail,exportBook,dailyReview};
 }
 if(typeof module!=='undefined')module.exports={makeRegistry};

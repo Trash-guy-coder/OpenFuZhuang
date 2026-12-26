@@ -45,7 +45,11 @@ for(const [id,expected] of Object.entries({jst:[6,5,1,0,2],wdt:[8,5,2,1,3],km:[7
       assert.equal(matrix(wb,'原行去向')[1].at(-1),Object.values(sheets)[0][1][id==='wdt'?3:2]);
       assert.ok(matrix(wb,'字段核对').flat().includes(Object.values(sheets)[0][0][1]));
       assert.equal(matrix(wb,'待核明细').length,v.held+1);
-      assert.ok(!JSON.stringify(v).includes('00021'));
+      // 两个随机标识可能碰巧包含五位数。单独检查格式，再核查所有业务字段。
+      const {fileId,preview,...view}=v;
+      assert.match(fileId,/^[a-f0-9]{24}$/);
+      assert.match(preview,/^[a-f0-9]{24}$/);
+      assert.doesNotMatch(JSON.stringify(view),/00001|00011|00021/);
       const before=v.preview;
       const limited=prepareErpFile(file,[2,3],clock);
       assert.notEqual(limited.preview,before);

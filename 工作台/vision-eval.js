@@ -32,6 +32,8 @@ function makeVisionEvaluator(cat){
     const trainSet=new Set(trainStyles),valSet=new Set(valStyles);
     const leaked=[...trainSet].filter(s=>valSet.has(s));
     assert(!leaked.length,'同款各视图不得跨训练集与验证集（发现跨集合款号：'+leaked.join('、')+'）。');
+    if(trainSet.size||valSet.size)
+      assert(uniqueStyles.every(s=>valSet.has(s)&&!trainSet.has(s)),'受评款号必须属于声明的验证集，不能混入训练款或其他款号。');
     const truth={},disagreements=[];
     for(const s of uniqueStyles){
       assert(Object.hasOwn(designerA,s)&&Object.hasOwn(designerB,s),'缺少两位设计师独立标注：'+s);

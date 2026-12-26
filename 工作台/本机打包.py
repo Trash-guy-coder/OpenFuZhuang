@@ -104,7 +104,7 @@ studio.extend('test/授权试读/'+name for name in (
     'main.mjs','session.mjs','trial.mjs','index.html','trial.js','trial.css',
     'fixtures.mjs','checks.test.mjs','页面验收.py','说明.md'))
 studio.extend(['inference.js','understand.js','linkage.js','registry.js','metrics.js','freeze.js','vision-eval.js','vault.js','vision.js','session.js','library-ui.js','matching-ui.js','studio.css',
-        'test/跨批验收.py','test/learning.test.mjs','test/vault.test.mjs','test/freeze-metrics.test.mjs','test/ci-regression.mjs','先读我.txt','款式库上手指南.pdf','生成款式库指南.py','示例/生成跨批练习.py',
+        'test/跨批验收.py','test/learning.test.mjs','test/vault.test.mjs','test/freeze-metrics.test.mjs','test/patch-0161.test.mjs','test/ci-regression.mjs','先读我.txt','款式库上手指南.pdf','生成款式库指南.py','示例/生成跨批练习.py',
         '模型/README.md','模型/lock.json','模型/准备参照.py'])
 studio.extend('示例/跨批练习/'+name for name in pair)
 photo_examples=['01_聚水潭商品档案.xlsx','02_设计原表.xlsx','03_款号台账.xlsx','04_实拍款图.xlsx','照片来源.json','README.md']
@@ -136,7 +136,7 @@ for group,items in [('数据准备',sel),('工作台',studio)]:
 tmpl=work/'数据准备'/'入口模板.html'
 tmpl.write_text(tmpl.read_text(encoding='utf8').replace('<a href="./galaxy_rfc_v3_6.html">按岗位分工</a>',''),encoding='utf-8',newline='\n')
 for name in ['desktop.md','真实试点验收清单.md','images/desktop-start.png','images/desktop-departments.png','images/office-pick.png','images/erp-import.png','images/company-board.png','images/design-match.png','images/design-assign.png','images/design-labels.png','images/design-start.png','images/design-before.png',
-             '款式历程与品牌经验.md','images/journey.png','images/purchase.png','部门与软件适配.md','images/departments.png','images/order-matrix.png','quick-start.md','images/office.png','images/office-result.png','images/start.png','images/result.png','images/assistant.png','images/tags.png','images/columns.png','images/folder.png','images/download.svg']:
+             '款式历程与品牌经验.md','images/journey.png','images/purchase.png','部门与软件适配.md','images/departments.png','images/order-matrix.png','quick-start.md','images/office.png','images/office-result.png','images/start.png','images/result.png','images/assistant.png','images/tags.png','images/feature-review.png','images/columns.png','images/folder.png','images/download.svg']:
     path=work/'docs'/name
     path.parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(base/'docs'/name,path)

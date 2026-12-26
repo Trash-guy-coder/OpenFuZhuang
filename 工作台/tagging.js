@@ -42,6 +42,7 @@ function makeStyleTags(){
     card.角色来源=reason?'待补':'原表';
     const validFeaturesList=features.filter(k=>data?.features.has(k));
     const colorEntries=data?[...data.byColor.entries()].map(([color,v])=>({颜色:color,特征:features.filter(k=>v.features.has(k)),证据:v.refs[0]})):[];
+    if(colorEntries.length)card[Symbol.for('ofz.colorEvidence')]=colorEntries;
     const colorSigs=new Set(colorEntries.map(x=>x.特征.join('、')));
     const colorConflict=colorEntries.length>1&&colorSigs.size>1;
     const blankOnlyColors=data?[...data.blankColors].filter(c=>!data.byColor.has(c)):[];
@@ -74,6 +75,8 @@ function makeStyleTags(){
     if(reason)card.补标原因=reason;
     if(reason&&candidates.length)card.角色候选=candidates;
     if(data?.refs.length)card.标签依据=data.refs;
+    // 同一标签的早、晚两次独立评审都要能被历史冻结查到，不依赖原表顺序。
+    if(data?.reviewRefs?.length)card[Symbol.for('ofz.reviewRefs')]=data.reviewRefs;
     return card;
   }
   function collect(cards,rows,inputs,pictureTable){
@@ -91,6 +94,7 @@ function makeStyleTags(){
       if(!input)continue;
       if(!groups.has(code))groups.set(code,{roles:new Set(),features:new Set(),refs:[],byColor:new Map(),blankColors:new Set()});
       const g=groups.get(code);
+      if(row.table==='D01'&&(input.roles.length||input.hasFeature))(g.reviewRefs??=[]).push(row.id);
       const before=g.roles.size+g.features.size+Number(!!g.invalid)+Number(!!g.unknownFeature);
       for(const k of input.roles)g.roles.add(k);
       for(const k of input.features)g.features.add(k);
@@ -244,10 +248,10 @@ function makeStyleTags(){
     }
     return {total:cards.length,imported,marked,pending,conflicts,unknown};
   }
-  const widths=[23,40,16,15,15,25,32,45,32,16,18];
-  const matrix=cards=>[['款号','款式特征','款式角色','角色来源','特征来源','补标原因','原表角色候选','原表标签依据','AI预选特征','特征复核','识别版本'],...cards.map(c=>[
+  const widths=[23,40,16,15,15,25,32,45,32,16,18,15,42];
+  const matrix=cards=>[['款号','款式特征','款式角色','角色来源','特征来源','补标原因','原表角色候选','原表标签依据','AI预选特征','特征复核','识别版本','特征待核','特征待核原因'],...cards.map(c=>[
     c.款号,c.款式特征.join('、'),c.款式角色||'',c.角色来源,c.特征来源,c.补标原因||'',(c.角色候选||[]).join('、'),(c.标签依据||[]).join('、'),
-    c.特征复核?.suggested.join('、')||'',c.特征留空?'留空':verdict(c.特征复核,c.款式特征),c.特征复核?.model||''
+    c.特征复核?.suggested.join('、')||'',c.特征留空?'留空':verdict(c.特征复核,c.款式特征),c.特征复核?.model||'',c.特征待核?'是':'',c.特征待核原因||''
   ])];
   // 将进度绑定到可复核的普通区来源、款号、原表标签和图片，绝不按上一次的行序套用。
   async function identify(result,sha,forTagsOnly=false){

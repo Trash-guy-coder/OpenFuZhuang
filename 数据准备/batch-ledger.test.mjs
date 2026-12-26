@@ -1,7 +1,7 @@
 // D1 回归：单批容量边界（19,999 / 20,000 / 20,001）、288,000 条 15 批中断续跑、重传去重、修订核对与主档锁。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -158,8 +158,10 @@ test('D1 规模演练: 200款×3色×4码×120天=288,000条（15批）中断续
   const revCheck=resumed.ingestBatch({...allBatches[4],sourceDigest:sha('altered-batch-05'),masterRef});
   assert.equal(revCheck.outcome,'revision_required');
   assert.equal(revCheck.needsReview,true);
-  // 核准原版本修订回归一致，清除待核修订标记
-  resumed.state.revisions=resumed.state.revisions.filter(r=>r.status!=='pending_review');
+  // 通过正式批准路径应用同内容的新原件，不能直接修改内部待审记录。
+  const applied=resumed.ingestBatch({...allBatches[4],sourceDigest:revCheck.nextDigest,masterRef,acceptRevision:true});
+  assert.equal(applied.outcome,'revision_applied');
+  assert.equal(resumed.summarize().pendingRevisions,0);
   // 3) 续跑第 8 至第 15 批并落盘
   for(let i=7;i<15;i++){
     const res=resumed.ingestBatch({...allBatches[i],masterRef});
@@ -186,4 +188,99 @@ test('D1 规模演练: 200款×3色×4码×120天=288,000条（15批）中断续
   assert.equal(sMid.ref,'D61-R596');
   const sEnd=finalLedger.getRecord(`${days[119]}|K200-C2-Z3`);
   assert.deepEqual([sEnd.batchId,sEnd.ref],['BATCH-15','D120-R2401']);
+});
+
+const season=path=>createBatchLedger({scope:'LedgerFix',source:'wdt',timeRange:{from:'2026-09-01',to:'2026-09-02'},expectedBatches:2},path);
+const line=(key,n,d=1,sku=key)=>({key,qty:String(n),day:'2026-09-0'+d,style:'K17',sku,ref:key+'-'+n});
+const put=(l,batchId,validRecords,extra={})=>l.ingestBatch({batchId,validRecords,...extra});
+const total=l=>l.summarize().qtyByStyle.K17;
+
+test('T10/T11/N24 冲突不改变生效记录和批准，重试按前后版本关闭准确的待审',()=>{
+  const l=season();
+  put(l,'A',[line('X',10)]);put(l,'B',[line('Y',5,2)]);
+  const old=l.state.batches.A.sourceDigest;
+  assert.equal(put(l,'A',[line('Y',8,2)],{acceptRevision:true}).outcome,'cross_batch_conflict');
+  assert.equal(total(l),'15');assert.equal(l.state.batches.A.sourceDigest,old);
+  assert.equal(l.state.revisions.some(x=>x.status==='accepted'),false);
+  assert.equal(l.summarize().completedBatches,2);
+  const a=[line('X',11)];
+  for(let i=0;i<2;i++)assert.equal(put(l,'A',a).outcome,'revision_required');
+  assert.equal(l.summarize().pendingRevisions,1);
+  assert.equal(put(l,'A',a,{acceptRevision:true}).outcome,'revision_applied');
+  assert.equal(total(l),'16');assert.equal(l.summarize().pendingRevisions,0);
+  assert.equal(l.summarize().seasonComplete,true);
+  assert.equal(put(l,'A',[line('X',17)],{sourceDigest:l.state.batches.A.sourceDigest}).outcome,'revision_required');
+  assert.equal(total(l),'16');
+});
+
+test('T12/T13/N11 相同副本折叠、同键异值暂停，范围和 SKU 各自核验',()=>{
+  const l=season();
+  for(const rows of [[line('X',10),line('X',12)],[line('X',12),line('X',10)]])
+    assert.equal(put(l,'A',rows).outcome,'within_batch_conflict');
+  assert.equal(l.summarize().uniqueRecordCount,0);
+  const r=put(l,'A',[line('X',10),line('X',10)]);
+  assert.deepEqual([r.stats.valid,r.stats.duplicate],[1,1]);
+  assert.equal(put(l,'B',[line('X',10,1,'Z')]).outcome,'cross_batch_conflict');
+  assert.equal(put(l,'B',[{...line('X',10),day:'2026-07-01'}]).outcome,'out_of_range');
+  put(l,'B',[line('X',10)]);
+  const s=l.summarize();
+  assert.equal(s.batchesComplete,true);assert.equal(s.seasonComplete,false);
+  assert.deepEqual(s.missingDays,['2026-09-02']);assert.equal(total(l),'10');
+});
+
+test('N10 多批共享的来源保存、重载、换所有者及重传均可重建',async t=>{
+  const d=await mkdtemp(join(tmpdir(),'ofz-shared-'));t.after(()=>rm(d,{recursive:true,force:true}));
+  for(const reverse of [false,true]){
+    const p=join(d,'ledger'+reverse+'.json'),l=season(p);
+    const a=[line('X',10)],b=[{...line('X',10),ref:'B-2'},line('Y',5,2)];
+    for(const [id,rows] of reverse?[['B',b],['A',a]]:[['A',a],['B',b]])put(l,id,rows);
+    assert.equal(total(l),'15');await l.save();
+    const x=await loadBatchLedger(p);
+    assert.equal(put(x,'A',[line('X',4)],{acceptRevision:true}).outcome,'cross_batch_conflict');
+    assert.equal(total(x),'15');
+    assert.equal(put(x,'A',[line('Z',4)],{acceptRevision:true}).outcome,'revision_applied');
+    await x.save();
+    const after=await loadBatchLedger(p);
+    assert.equal(put(after,'B',b).outcome,'already_completed');
+    assert.equal(total(after),'19');assert.equal(after.getRecord('X').ref,'B-2');
+    assert.equal(after.summarize().uniqueRecordCount,3);assert.equal(after.summarize().seasonComplete,true);
+  }
+});
+
+test('N39 超限重试不能把旧记录贴上新版本摘要',()=>{
+  const l=season();
+  put(l,'A',[line('X',10)]);
+  assert.equal(put(l,'A',[],{read:20001}).outcome,'rejected_over_limit');
+  assert.equal(l.summarize().totals.valid,1);assert.equal(total(l),'10');
+  const a=[line('X',17)];
+  assert.equal(put(l,'A',a).outcome,'revision_required');
+  assert.equal(put(l,'A',a,{acceptRevision:true}).outcome,'revision_applied');
+  assert.equal(put(l,'A',a).outcome,'already_completed');
+  assert.equal(total(l),'17');
+});
+
+test('旧台账原件相同可重传，缺来源拒绝升级，写盘失败保留旧结果，重载核对有效内容',async t=>{
+  const d=await mkdtemp(join(tmpdir(),'ofz-upgrade-'));t.after(()=>rm(d,{recursive:true,force:true}));
+  const path=join(d,'ledger.json'),l=season(),rows=[line('2',10),line('1',2)],rev=[line('2',8)];
+  put(l,'A',rows);put(l,'B',[line('Y',5,2)]);put(l,'A',rev);
+  const v1={...l.state,format:'openfuzhuang-batch-ledger/1',records:l.state.records};
+  delete v1.rowsByBatch;delete v1.attemptFailures;
+  for(const b of Object.values(v1.batches))delete b.contentDigest;
+  const [r]=v1.revisions;
+  delete r.previousContent;delete r.nextContent;v1.revisions.push({...r});
+  const write=x=>writeFile(path,JSON.stringify(x));
+  await write(v1);
+  const up=await loadBatchLedger(path);
+  assert.equal(put(up,'A',rows).outcome,'already_completed');
+  assert.equal(up.summarize().pendingRevisions,1);
+  assert.equal(put(up,'A',rev,{acceptRevision:true}).outcome,'revision_applied');
+  assert.equal(up.summarize().pendingRevisions,0);
+  await assert.rejects(up.save(d));
+  assert.equal(total(await loadBatchLedger(path)),'17');
+  await up.save();assert.equal(total(await loadBatchLedger(path)),'13');
+  const damaged=JSON.parse(await readFile(path,'utf8'));damaged.rowsByBatch.A[0].qty='3';
+  await write(damaged);await assert.rejects(loadBatchLedger(path),/已改变/);
+  v1.statsByBatch.B.crossBatchDeduplicated=1;
+  await write(v1);await assert.rejects(loadBatchLedger(path),/重建/);
+  assert.equal(await readFile(path,'utf8'),JSON.stringify(v1));
 });

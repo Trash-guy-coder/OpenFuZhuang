@@ -1,6 +1,6 @@
 # 用服装实拍试一次配图和打标
 
-[下载 4 份 Excel 样表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.0/OpenFuZhuang-v0.16.0-Photo-Examples.zip) · [Windows 桌面版 v0.16.0](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.0/OpenFuZhuang-v0.16.0-Office-MCP.zip) · [单文件离线工作台](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.0/OpenFuZhuang.html)
+[下载 4 份 Excel 样表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.1/OpenFuZhuang-v0.16.1-Photo-Examples.zip) · [Windows 桌面版 v0.16.1](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.1/OpenFuZhuang-v0.16.1-Office-MCP.zip) · [单文件离线工作台](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.1/OpenFuZhuang.html)
 
 先解压样表，再选下面任意一种练习。**每次只打开这一步要用的文件。** 照片已嵌入表格，断网也能看。示例工作室、款号、SKU、尺码、人员、标签和评审意见均为虚构，请与企业资料分开使用。
 

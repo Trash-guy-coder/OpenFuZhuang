@@ -8,7 +8,7 @@ export {erpSales,erpNames,isPriority};
 export const qtyFields=['发货总量','赠品数量','退货量','当前退货量','退款件数','销售件数','净销售件数','支付件数','成交件数',
   '销售数量','净销售数量','退款数量','当前退款量','换货量','当前换货量','未付款量'];
 export const salesFields=['店铺','业务日','SKU编码','仓代号','款号','单位',...qtyFields,
-  '发货金额','销售金额','净销售金额','退货金额','退款金额','支付金额','成交金额','换货金额','统计时库存量','币种'];
+  '发货金额','销售金额','净销售金额','退货金额','退款金额','支付金额','成交金额','换货金额','统计时库存量','币种','销售日期'];
 export const salesGuide={name:'单品销售汇总',fields:'店铺、业务日、SKU 编码和至少一列数量。发货、销售、退款、退货分列保留。'};
 export const exportHints={
   jst:{B02:'款式编码、商品编码和颜色规格。也支持单独的颜色、尺码列。',M01:'商品编码、主仓实际库存。可用数、订单占有数和虚拟库存分列保留。'},
@@ -299,7 +299,7 @@ function analyze(id,cells){
       dateBasis='发货日期';
       for(let i=0;i<t.length;i++){
         if(d.发货日期.has(t[i]))keys[i]='业务日';
-        else if(['销售日期','sales_date'].includes(t[i]))keys[i]='';
+        else if(['销售日期','销售日','sales_date'].includes(t[i]))keys[i]='';
       }
     }else if(named('销售日期','销售日'))dateBasis='销售日期';
   }
@@ -313,6 +313,11 @@ function analyze(id,cells){
     transfer:['SKU编码','款号','单位']
   }[kind]||[];
   const {map,ambiguous}=fieldMap(d,keys,targets);
+  if(kind===erpSales&&dateBasis==='发货日期'){
+    const dates=t.flatMap((k,i)=>['销售日期','销售日','sales_date'].includes(k)?[i]:[]);
+    if(dates.length>1)ambiguous.push('销售日期');
+    else if(dates.length)map.销售日期=dates[0];
+  }
   if(ambiguous.length)return {problem:ambiguous.join('、')+'有多列，请保留同一口径的唯一原列。'};
   if(['M01','C03',erpSales].includes(kind)&&map.SKU编码===undefined)
     return {problem:'找不到该 ERP 的单品 SKU 编码。请保留单品明细列，不能用条码或平台 ID 代替。'};

@@ -2,7 +2,7 @@
 
 这份教程演示单文件离线工作台。使用 Windows 桌面版导入 ERP 报表、给设计人分工或选择办公表格，请看 [桌面版操作图解](./desktop.md)。
 
-[下载单文件离线工作台](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.0/OpenFuZhuang.html)　·　[4 份 Excel 样表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.0/OpenFuZhuang-v0.16.0-Photo-Examples.zip)　·　[回项目首页](../README.md)
+[下载单文件离线工作台](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.1/OpenFuZhuang.html)　·　[4 份 Excel 样表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.1/OpenFuZhuang-v0.16.1-Photo-Examples.zip)　·　[回项目首页](../README.md)
 
 想先看跨部门的例子，可以在空工作台按 Ctrl + K，输入 **试试单款复盘**。进入「评审与取舍」查 `DK17`，点「查看该款后续」，再点「交期核对」。用完点「退出示例」。[查看每个数字怎样核对](./款式历程与品牌经验.md)
 
@@ -18,7 +18,7 @@
 
 ### 需要给部门分工时
 
-在工作台左上角点 **部门清单**，把一个部门的 Excel 发给经手人。只需要一份已有报表。也可以先下载 [清单和虚构演练小包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.0/OpenFuZhuang-v0.16.0-Departments.zip)，不用先装任何软件。
+在工作台左上角点 **部门清单**，把一个部门的 Excel 发给经手人。只需要一份已有报表。也可以先下载 [清单和虚构演练小包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.1/OpenFuZhuang-v0.16.1-Departments.zip)，不用先装任何软件。
 
 ![部门派发和整包下载](./images/departments.png)
 
@@ -57,6 +57,12 @@
 - **练习一次**。假设商品负责人已确定示例款用于动销，按 `8`，核对特征，再按空格。按 `V` 可以回看。鼠标点选也可以。
 - **保存结果**。点「返回清洗」再下载本批 Excel。修改前已下载的文件不会跟着变化。单独点打标页的「导出 Excel」只导出标签表。
 
+### 两个颜色的特征不同，怎么查？
+
+例如，先导入 K17 黑色，原表写着「基础款」，后来导入的白色却写着「图案款」。在款式库里点开 K17，可以看到「特征待核 · 同款异色特征不一致」。展开两条商品色码记录，核对原表和款图。在负责人确认前，两条记录都会保留，整款特征暂时留空。
+
+![K17 有两个 SKU，款式档案显示同款异色特征不一致，经营角色仍为利润款](./images/feature-review.png)
+
 ## 4　换自己的资料
 
 点右上角 **退出示例**。如果已经修改过标签，确认练习结果不再需要后再清空。
@@ -69,7 +75,7 @@
 
 ### 资料在飞书、钉钉或企业微信
 
-[下载 Windows 桌面版 v0.16.0](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.0/OpenFuZhuang-v0.16.0-Office-MCP.zip)，安装 Node.js 22 和需要的平台官方工具，完整解压后双击 **打开办公取数.cmd**。在线操作时由本人登录并确认权限。以下为离线模拟的夏季商品档案。
+[下载 Windows 桌面版 v0.16.1](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.1/OpenFuZhuang-v0.16.1-Office-MCP.zip)，安装 Node.js 22 和需要的平台官方工具，完整解压后双击 **打开办公取数.cmd**。在线操作时由本人登录并确认权限。以下为离线模拟的夏季商品档案。
 
 1. 连接对应平台，在同一页点选部门和一份表格。[查看文件列表示例](./images/office-pick.png)
 2. 核对文件里的可读子表、列名和保存位置。确认范围后点 **确认全量读取并清洗**。
@@ -134,7 +140,7 @@ JK001_模特上身多视角02.jpg
 JK001_设计细节图01.jpg
 ```
 
-同一个款号的色码共用一组图。换成自己的款号后再交。已有带图 XLSX 可以直接使用。[一页交图说明](../工作台/品牌交图说明.pdf) · [空表和示例](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.0/OpenFuZhuang-v0.16.0-Photo-Templates.zip)
+同一个款号的色码共用一组图。换成自己的款号后再交。已有带图 XLSX 可以直接使用。[一页交图说明](../工作台/品牌交图说明.pdf) · [空表和示例](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.1/OpenFuZhuang-v0.16.1-Photo-Templates.zip)
 
 ## 5　找回结果，下次少做一步
 

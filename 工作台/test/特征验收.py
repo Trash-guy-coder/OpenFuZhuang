@@ -144,8 +144,10 @@ def check(browser,root):
     assert selected()==changed
     key('Space');key('v');state('reviewed')
     assert selected()==changed
-    done=extract(download(lambda:click('excel')))[1]
-    assert done[1]=='、'.join(changed) and done[8:] == ('、'.join(initial),'修正','clip-style/1')
+    header,done=extract(download(lambda:click('excel')))[:2]
+    assert header[8:]==('AI预选特征','特征复核','识别版本','特征待核','特征待核原因')
+    assert done[1]=='、'.join(changed) and done[8:11]==('、'.join(initial),'修正','clip-style/1')
+    assert len(done)==len(header) and not any(done[11:])
     print('PASS 19 档宽度，预选与草稿不入表，保留原建议、确认与回看、进度续接')
 
     load(photo,known)

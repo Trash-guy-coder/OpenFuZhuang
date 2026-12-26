@@ -1,9 +1,9 @@
 // D1 分批规划与可恢复批次台账。
 // 保留单批 8 份 / 2 GiB / 2 万行资源保护，按品牌、来源、时间区间与业务键追踪断点续跑、去重与修订。
-import {createHash} from 'node:crypto';
-import {mkdir,readFile,rename,writeFile} from 'node:fs/promises';
+import {createHash,randomUUID} from 'node:crypto';
+import {mkdir,readFile,writeFile,rename,unlink} from 'node:fs/promises';
 import {dirname} from 'node:path';
-import {check,IntakeError} from './transport.mjs';
+import {check} from './transport.mjs';
 import {maxErpFiles,isPriority} from './report-sources.mjs';
 import {reportLimit} from './local-workbook.mjs';
 
@@ -73,44 +73,78 @@ function addIntDec(a,b){
   return (neg?'-':'')+(d.slice(0,-scale)+'.'+d.slice(-scale)).replace(/0+$/,'').replace(/\.$/,'');
 }
 
-function normalizeBatchRecord(rec,batchId){
-  return {
-    key:String(rec.key),
-    day:rec.day||null,
-    style:rec.style||null,
-    sku:rec.sku||null,
-    qty:String(rec.qty??'0'),
-    ref:rec.ref||'',
-    batchId
-  };
+// 每个批次保留自己的有效行。去重索引只供查询，修订或恢复时可由所有生效版本重建。
+const format='openfuzhuang-batch-ledger/2';
+const validDay=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&
+  Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+const inRange=(day,range)=>!range||(!range.from||day>=range.from)&&(!range.to||day<=range.to);
+function rangeOf(input){
+  if(!input)return null;
+  const {from='',to=''}=input;
+  check((!from||validDay(from))&&(!to||validDay(to))&&(!from||!to||from<=to),'请检查台账日期范围。');
+  return {from,to};
 }
-
+const sameRecord=(a,b)=>a.day===b.day&&a.style===b.style&&a.sku===b.sku&&a.qty===b.qty;
+function normalizeBatchRecord(rec,batchId){
+  check(rec&&rec.key!=null&&String(rec.key).trim(),'台账有效行缺少业务键。');
+  check(rec.qty!=null&&/^-?\d+(?:\.\d+)?$/.test(String(rec.qty)),'台账有效行缺少有效数量。');
+  check(!rec.day||validDay(rec.day),'台账业务日期无效。');
+  return {key:String(rec.key),day:rec.day||null,style:rec.style||null,sku:rec.sku||null,
+    qty:addIntDec('0',rec.qty),ref:rec.ref||'',batchId};
+}
 function emptyState({scope,source,timeRange,expectedBatches,masterLock=null}){
   check(typeof scope==='string'&&scope.trim().length>0,'分批台账必须指定品牌代号 scope。');
   check(typeof source==='string'&&source.trim().length>0,'分批台账必须指定来源 source。');
   check(Number.isInteger(expectedBatches)&&expectedBatches>=1,'预计批次数须为正整数。');
-  return {
-    format:'openfuzhuang-batch-ledger/1',
-    scope:scope.trim(),
-    source:source.trim(),
-    timeRange:timeRange?{from:timeRange.from||'',to:timeRange.to||''}:null,
-    expectedBatches,
+  return {format,scope:scope.trim(),source:source.trim(),timeRange:rangeOf(timeRange),expectedBatches,
     masterLock:masterLock?{batchId:masterLock.batchId,sha256:masterLock.sha256,skuCount:masterLock.skuCount||0}:null,
-    batches:{},
-    revisions:[],
-    records:{},
-    heldByBatch:{},
-    statsByBatch:{}
-  };
+    batches:{},revisions:[],attemptFailures:[],rowsByBatch:{},heldByBatch:{},statsByBatch:{}};
 }
-
+function indexOfBatches(state,except=null){
+  const index=Object.create(null);
+  for(const [id,items] of Object.entries(state.rowsByBatch)){
+    if(id===except)continue;
+    for(const r of items){
+      const prior=index[r.key];
+      check(r.batchId===id&&(!prior||prior.batchId!==id&&sameRecord(prior,r)),'台账有冲突或来源不完整，请核实原批次。');
+      if(!prior)index[r.key]=r;
+    }
+  }
+  return index;
+}
+// 跨批折叠数受其他批次影响，不属于本批原始内容。旧格式的纯数字业务键可能在写盘时被重排。
+function resultDigest(items,held,stats,range){
+  const ordered=[...items].sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:0);
+  return sha256(JSON.stringify([ordered,held,{...stats,crossBatchDeduplicated:0},range]));
+}
 function wrapLedger(state,storagePath=null){
-  async function save(path=storagePath){
-    if(!path)return;
-    await mkdir(dirname(path),{recursive:true});
-    const tmp=path+'.tmp-'+process.pid+'-'+Date.now();
-    await writeFile(tmp,JSON.stringify(state)+'\n','utf8');
-    await rename(tmp,path);
+  for(const k of ['batches','rowsByBatch','heldByBatch','statsByBatch'])Object.setPrototypeOf(state[k],null);
+  const bad='台账生效记录不完整或已改变，请核实原批次。';
+  for(const id of Object.keys(state.rowsByBatch))check(state.batches[id]?.status==='completed',bad);
+  for(const [id,b] of Object.entries(state.batches))if(b.status==='completed'){
+    const items=state.rowsByBatch[id],stats=state.statsByBatch[id],held=state.heldByBatch[id];
+    check(b.batchId===id&&Array.isArray(items)&&items.length===stats?.valid&&Array.isArray(held)&&held.length===stats.held&&
+      stats.valid+stats.held+stats.duplicate+stats.excluded===stats.read&&
+      items.every(r=>!r.day||validDay(r.day)&&inRange(r.day,state.timeRange)&&inRange(r.day,b.timeRange))&&
+      b.contentDigest===resultDigest(items,held,stats,b.timeRange),bad);
+  }
+  let index=indexOfBatches(state);
+  Object.defineProperty(state,'records',{get:()=>index,enumerable:false});
+  let saves=Promise.resolve();
+  function save(path=storagePath){
+    if(!path)return Promise.resolve();
+    const data=JSON.stringify(state)+'\n';
+    const write=async()=>{
+      await mkdir(dirname(path),{recursive:true});
+      const tmp=path+'.tmp-'+randomUUID();
+      try{
+        await writeFile(tmp,data,{encoding:'utf8',flag:'wx',mode:0o600});
+        await rename(tmp,path);
+      }catch(e){await unlink(tmp).catch(()=>{});throw e}
+    };
+    const task=saves.then(write);
+    saves=task.catch(()=>{});
+    return task;
   }
   function lockMaster({batchId,sha256:digest,skuCount=0}){
     check(typeof batchId==='string'&&batchId&&typeof digest==='string'&&/^[0-9a-f]{64}$/.test(digest),'主档锁需要有效的批次号与 SHA-256 摘要。');
@@ -128,115 +162,107 @@ function wrapLedger(state,storagePath=null){
       '本批引用的商品主档版本与已锁定主档不一致（期望 '+state.masterLock.batchId+' / '+state.masterLock.sha256.slice(0,12)+'）。');
   }
   function recordFailure(batchId,reason,{sourceDigest=null,read=0,timeRange=null}={}){
-    check(typeof batchId==='string'&&batchId,'请提供有效的批次号。');
+    check(typeof batchId==='string'&&batchId.trim(),'请提供有效的批次号。');
     const prev=state.batches[batchId];
-    state.batches[batchId]={
-      batchId,
-      status:'failed',
-      attempts:(prev?.attempts||0)+1,
-      sourceDigest:sourceDigest||prev?.sourceDigest||null,
-      timeRange:timeRange||prev?.timeRange||null,
-      read,
-      failureReason:String(reason||'批次处理失败'),
-      updatedAt:new Date().toISOString()
-    };
-    return state.batches[batchId];
+    const failed={batchId,status:'failed',attempts:(prev?.attempts||0)+1,sourceDigest,timeRange,read,
+      failureReason:String(reason||'批次处理失败'),updatedAt:new Date().toISOString()};
+    state.attemptFailures.push(failed);
+    if(prev?.status!=='completed')state.batches[batchId]=failed;
+    return failed;
   }
-  // 校验并记录单个分批：强制单批 <= 20,000 行、行数守恒、多问题同行计 1 条待核、重传幂等、内容变更转修订核对。
   function ingestBatch({
     batchId,sourceBytes=null,sourceDigest=null,timeRange=null,masterRef=null,
     read,validRecords=[],heldRecords=[],duplicateCount=0,excludedCount=0,
     originalRows=null,expandedRows=null,acceptRevision=false,revisionReason=''
   }){
-    check(typeof batchId==='string'&&batchId.trim().length>0,'批次号不能为空。');
-    if(state.masterLock)verifyMasterLock(masterRef);
-    const digest=sourceDigest||(sourceBytes!=null?sha256(sourceBytes):sha256(JSON.stringify({validRecords,heldRecords,duplicateCount,excludedCount})));
-    const effectiveRead=Number.isInteger(read)?read:validRecords.length+heldRecords.length+duplicateCount+excludedCount;
-    // 严格保留单批 2 万行保护，不静默放宽上限
-    if(effectiveRead>ERP_SINGLE_BATCH_LIMITS.maxRows){
-      const msg='单批明细行数 '+effectiveRead+' 超过 20,000 行上限，请按时间或范围拆批后重试。';
-      recordFailure(batchId,msg,{sourceDigest:digest,read:effectiveRead,timeRange});
-      return {outcome:'rejected_over_limit',batchId,reason:msg,maxRows:ERP_SINGLE_BATCH_LIMITS.maxRows,read:effectiveRead};
-    }
-    // 多条问题指向同一行时只计一条待核记录
+    check(typeof batchId==='string'&&batchId.trim(),'批次号不能为空。');
+    verifyMasterLock(masterRef);
+    const range=rangeOf(timeRange);
+    check([duplicateCount,excludedCount,...(read==null?[]:[read])].every(x=>Number.isSafeInteger(x)&&x>=0),'分批行数无效。');
     const heldMap=new Map();
     for(const h of heldRecords){
-      const id=String(h.ref||h.id||'');
-      check(id,'待核记录缺少原行定位。');
-      if(!heldMap.has(id))heldMap.set(id,{ref:id,reasons:[]});
-      const rs=Array.isArray(h.reasons)?h.reasons:[h.reason||'待核'];
-      for(const r of rs)if(r&&!heldMap.get(id).reasons.includes(r))heldMap.get(id).reasons.push(r);
+      const ref=String(h.ref||h.id||'');
+      check(ref,'待核记录缺少原行定位。');
+      if(!heldMap.has(ref))heldMap.set(ref,{ref,reasons:[]});
+      const {reasons}=heldMap.get(ref);
+      for(const reason of Array.isArray(h.reasons)?h.reasons:[h.reason||'待核'])if(!reasons.includes(reason))reasons.push(reason);
     }
     const uniqueHeld=[...heldMap.values()];
     const conserved=validRecords.length+uniqueHeld.length+duplicateCount+excludedCount;
-    check(conserved===effectiveRead,'行数不守恒：有效('+validRecords.length+')+待核('+uniqueHeld.length+')+重复('+duplicateCount+')+排除('+excludedCount+') !== 读取('+effectiveRead+')。');
-    if(originalRows!==null||expandedRows!==null){
-      check(Number.isInteger(originalRows)&&originalRows>=0&&Number.isInteger(expandedRows)&&expandedRows===effectiveRead,
+    const effectiveRead=read??conserved;
+    const reject=(outcome,reason,extra={})=>{
+      recordFailure(batchId,reason,{sourceDigest,read:effectiveRead,timeRange:range});
+      return {outcome,batchId,reason,...extra};
+    };
+    const maxRows=ERP_SINGLE_BATCH_LIMITS.maxRows;
+    if(Math.max(effectiveRead,conserved)>maxRows)
+      return reject('rejected_over_limit','单批超过 20,000 行上限，请按时间或范围拆批后重试。',{maxRows});
+    check(conserved===effectiveRead,'行数不守恒，请核对有效、待核、重复、排除和读取数。');
+    if(originalRows!==null||expandedRows!==null)
+      check(Number.isInteger(originalRows)&&originalRows>=0&&expandedRows===effectiveRead,
         '横表展开时需同时提供原始行数与等于读取数的展开行数。');
+
+    const incoming=new Map();
+    for(const raw of validRecords){
+      const r=normalizeBatchRecord(raw,batchId),prior=incoming.get(r.key);
+      if(r.day&&(!inRange(r.day,state.timeRange)||!inRange(r.day,range)))
+        return reject('out_of_range','业务日超出台账或本批范围，请核对日期。',{ref:r.ref});
+      if(!prior)incoming.set(r.key,r);
+      else if(!sameRecord(prior,r))
+        return reject('within_batch_conflict','批内同一业务键有不同内容，整批暂不生效。',{conflicts:[{key:r.key,refs:[prior.ref,r.ref]}]});
     }
-    const existing=state.batches[batchId];
-    if(existing&&existing.status==='completed'){
-      if(existing.sourceDigest===digest){
-        existing.reuploadAttempts=(existing.reuploadAttempts||0)+1;
+    const items=[...incoming.values()];
+    const stats={read:effectiveRead,valid:items.length,held:uniqueHeld.length,
+      duplicate:duplicateCount+validRecords.length-items.length,excluded:excludedCount,
+      crossBatchDeduplicated:0,...(originalRows!==null?{originalRows,expandedRows}:{})};
+    // 同一原件按不同列规则处理也可能改变有效事实，原件摘要不能代替结果摘要。
+    const contentDigest=resultDigest(items,uniqueHeld,stats,range);
+    const digest=sourceDigest||(sourceBytes!=null?sha256(sourceBytes):sha256(JSON.stringify({validRecords,heldRecords,duplicateCount,excludedCount})));
+    const prev=state.batches[batchId],revising=prev?.status==='completed';
+    let change;
+    if(revising){
+      if(prev.sourceDigest===digest&&prev.contentDigest===contentDigest)
         return {outcome:'already_completed',deduplicated:true,batchId,sourceDigest:digest};
+      const pair={batchId,previousDigest:prev.sourceDigest,nextDigest:digest,
+        previousContent:prev.contentDigest,nextContent:contentDigest};
+      change=state.revisions.find(r=>r.status==='pending_review'&&Object.keys(pair).every(k=>pair[k]===r[k]));
+      // 旧版待审只有原件摘要，第一次重交后绑定有效版本与此次结果，仍需明示核准。
+      if(!change){
+        change=state.revisions.find(r=>r.status==='pending_review'&&!r.nextContent&&r.batchId===batchId&&
+          r.previousDigest===pair.previousDigest&&r.nextDigest===digest);
+        if(change)Object.assign(change,pair);
       }
-      if(!acceptRevision){
-        const pendingRev={batchId,previousDigest:existing.sourceDigest,nextDigest:digest,
-          status:'pending_review',detectedAt:new Date().toISOString()};
-        state.revisions.push(pendingRev);
-        return {outcome:'revision_required',needsReview:true,batchId,previousDigest:existing.sourceDigest,nextDigest:digest};
+      if(acceptRevision!==true){
+        if(!change)state.revisions.push({...pair,status:'pending_review',detectedAt:new Date().toISOString()});
+        return {outcome:'revision_required',needsReview:true,...pair};
       }
-      // 显式核准修订：清除该批旧有效记录后写入新版本并记录修订轨迹
-      for(const [k,rec] of Object.entries(state.records)){
-        if(rec.batchId===batchId)delete state.records[k];
-      }
-      state.revisions.push({batchId,previousDigest:existing.sourceDigest,nextDigest:digest,
-        status:'accepted',reason:revisionReason||'已核对修订',acceptedAt:new Date().toISOString()});
+      change??=pair;
     }
-    // 校验跨批重复业务键（防止不同批次悄然重复计量同一记录）
-    let crossBatchSame=0;
-    const crossBatchConflicts=[];
-    for(const raw of validRecords){
-      const rec=normalizeBatchRecord(raw,batchId);
-      const prior=state.records[rec.key];
-      if(prior&&prior.batchId!==batchId){
-        if(prior.qty===rec.qty&&prior.style===rec.style&&prior.day===rec.day){
-          crossBatchSame++;
-          continue;
-        }
-        crossBatchConflicts.push({key:rec.key,priorBatch:prior.batchId,priorQty:prior.qty,nextBatch:batchId,nextQty:rec.qty});
-      }
+    // 只在修订时重建排除旧版的候选索引。新批次先完整预检，避免每次复制整季。
+    const candidate=revising?indexOfBatches(state,batchId):index;
+    const conflicts=[];
+    for(const r of items){
+      const prior=candidate[r.key];
+      if(!prior)continue;
+      if(sameRecord(prior,r))stats.crossBatchDeduplicated++;
+      else conflicts.push({key:r.key,priorBatch:prior.batchId,priorQty:prior.qty,nextBatch:batchId,nextQty:r.qty});
     }
-    if(crossBatchConflicts.length){
-      const msg='跨批发现 '+crossBatchConflicts.length+' 条同业务键内容冲突，需作为修订核对，未覆盖原记录。';
-      recordFailure(batchId,msg,{sourceDigest:digest,read:effectiveRead,timeRange});
-      return {outcome:'cross_batch_conflict',batchId,reason:msg,conflicts:crossBatchConflicts};
+    if(conflicts.length)return reject('cross_batch_conflict','跨批同业务键内容冲突，原生效版本未变。',{conflicts});
+
+    const completedAt=new Date().toISOString();
+    const version={batchId,status:'completed',attempts:(prev?.attempts||0)+1,sourceDigest:digest,contentDigest,
+      timeRange:range,masterBatch:masterRef?.batchId||state.masterLock?.batchId||null,completedAt};
+    if(revising){
+      if(!state.revisions.includes(change))state.revisions.push(change);
+      Object.assign(change,{status:'accepted',reason:revisionReason||'已核对修订',acceptedAt:completedAt});
     }
-    for(const raw of validRecords){
-      const rec=normalizeBatchRecord(raw,batchId);
-      if(!state.records[rec.key])state.records[rec.key]=rec;
-    }
+    for(const r of items)candidate[r.key]??=r;
+    state.rowsByBatch[batchId]=items;
     state.heldByBatch[batchId]=uniqueHeld;
-    state.statsByBatch[batchId]={
-      read:effectiveRead,
-      valid:validRecords.length,
-      held:uniqueHeld.length,
-      duplicate:duplicateCount,
-      excluded:excludedCount,
-      crossBatchDeduplicated:crossBatchSame,
-      ...(originalRows!==null?{originalRows,expandedRows}:{})
-    };
-    state.batches[batchId]={
-      batchId,
-      status:'completed',
-      attempts:(existing?.attempts||0)+1,
-      sourceDigest:digest,
-      timeRange:timeRange||null,
-      masterBatch:masterRef?.batchId||state.masterLock?.batchId||null,
-      completedAt:new Date().toISOString()
-    };
-    return {outcome:existing?.status==='completed'?'revision_applied':'completed',batchId,sourceDigest:digest,
-      stats:state.statsByBatch[batchId]};
+    state.statsByBatch[batchId]=stats;
+    state.batches[batchId]=version;
+    index=candidate;
+    return {outcome:revising?'revision_applied':'completed',batchId,sourceDigest:digest,stats};
   }
   function summarize(){
     const allBatches=Object.values(state.batches);
@@ -255,16 +281,25 @@ function wrapLedger(state,storagePath=null){
         totals.expandedRows+=st.expandedRows;
       }
     }
-    const qtyByDay={},qtyByStyle={};
+    const qtyByDay={},qtyByStyle=Object.create(null);
     const recordValues=Object.values(state.records);
     for(const rec of recordValues){
       if(rec.day)qtyByDay[rec.day]=addIntDec(qtyByDay[rec.day]||'0',rec.qty);
       if(rec.style)qtyByStyle[rec.style]=addIntDec(qtyByStyle[rec.style]||'0',rec.qty);
     }
     const heldList=completed.flatMap(b=>(state.heldByBatch[b.batchId]||[]).map(h=>({batchId:b.batchId,...h})));
-    const seasonComplete=completed.length===state.expectedBatches&&failed.length===0&&pendingRevisions.length===0;
+    const batchesComplete=completed.length===state.expectedBatches&&failed.length===0;
+    const {from,to}=state.timeRange||{},missingDays=[];
+    if(from&&to){
+      for(let t=Date.parse(from);t<=Date.parse(to);t+=86400000){
+        const day=new Date(t).toISOString().slice(0,10);
+        if(!Object.hasOwn(qtyByDay,day))missingDays.push(day);
+      }
+    }
+    const coverageComplete=from&&to?missingDays.length===0:null;
+    const seasonComplete=batchesComplete&&pendingRevisions.length===0&&coverageComplete===true;
     return {
-      format:state.format,
+      format,batchesComplete,coverageComplete,missingDays,failedAttempts:state.attemptFailures.length,
       scope:state.scope,
       source:state.source,
       timeRange:state.timeRange,
@@ -275,7 +310,7 @@ function wrapLedger(state,storagePath=null){
       pendingRevisions:pendingRevisions.length,
       remainingBatches:Math.max(0,state.expectedBatches-completed.length),
       seasonComplete,
-      statusLabel:seasonComplete?'整季分批已完成':'分批进行中（尚未齐备，不可视为整季完成）',
+      statusLabel:seasonComplete?'批次及逐日报送已齐，另核待核明细':!batchesComplete?'批次尚未齐备':pendingRevisions.length?'仍有待核修订':coverageComplete===null?'批次已齐，未指定完整应报日期范围':'批次已齐，仍有缺报日期',
       rowConservationOk:totals.valid+totals.held+totals.duplicate+totals.excluded===totals.read,
       totals,
       uniqueRecordCount:recordValues.length,
@@ -296,6 +331,41 @@ export function createBatchLedger(config,storagePath=null){
 }
 export async function loadBatchLedger(storagePath){
   const raw=JSON.parse(await readFile(storagePath,'utf8'));
-  check(raw?.format==='openfuzhuang-batch-ledger/1'&&typeof raw.scope==='string','无法识别的分批台账文件。');
+  check([format,'openfuzhuang-batch-ledger/1'].includes(raw?.format)&&typeof raw.scope==='string','无法识别的分批台账文件。');
+  if(raw.format!==format){
+    // 旧台账没有记录被跨批折叠的第二来源。缺证据时不猜所有者，也不覆盖原件。
+    raw.rowsByBatch=Object.create(null);
+    const message='旧台账缺少完整的逐批来源，请用原始批次在新文件中重建。';
+    for(const b of Object.values(raw.batches))if(b.status==='completed'){
+      check(!raw.statsByBatch[b.batchId]?.crossBatchDeduplicated,message);
+      raw.rowsByBatch[b.batchId]=[];
+    }
+    for(const row of Object.values(raw.records)){
+      check(Object.hasOwn(raw.rowsByBatch,row.batchId),message);
+      raw.rowsByBatch[row.batchId].push(normalizeBatchRecord(row,row.batchId));
+    }
+    for(const id of Object.keys(raw.statsByBatch))check(raw.batches[id]?.status==='completed',message);
+    for(const [id,items] of Object.entries(raw.rowsByBatch)){
+      const stats=raw.statsByBatch[id],held=raw.heldByBatch[id],b=raw.batches[id];
+      check(items.length===stats?.valid&&Array.isArray(held),message);
+      b.timeRange=rangeOf(b.timeRange);
+      b.contentDigest=resultDigest(items,held,stats,b.timeRange);
+    }
+    // 旧版相同待审可能重复写入，也可能在已核准之后仍显示为待审。
+    const pending=new Map();
+    for(const r of raw.revisions){
+      const key=JSON.stringify([r.batchId,r.previousDigest,r.nextDigest]);
+      if(r.status==='pending_review'){
+        if(pending.has(key))r.status='duplicate';
+        else pending.set(key,r);
+      }else if(r.status==='accepted'&&pending.has(key)){
+        pending.get(key).status='closed';
+        pending.delete(key);
+      }
+    }
+    delete raw.records;
+    raw.attemptFailures=[];
+    raw.format=format;
+  }
   return wrapLedger(raw,storagePath);
 }

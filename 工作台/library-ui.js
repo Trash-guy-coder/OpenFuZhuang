@@ -92,7 +92,7 @@ async function libBrowse(filter={}){
     <small>保存于 ${esc(new Date(e.at).toLocaleString('zh-CN'))}　·　忽略待核、排除和折叠 ${fmt(e.stats.omitted)} 条　·　受限 ${fmt(e.stats.restricted)} 条</small></section>`).join('');
   else if(data.rows){
     if(c)body=`<div class="bookHeader"><h3>${esc(c.no)}　${esc(c.name)}</h3><p>${[c.skus?fmt(c.skus)+' 个 SKU':'',c.images.length?fmt(c.images.length)+' 张图':'',...Object.entries(c.tables).map(([k,n])=>esc(summaryName(k))+' '+fmt(n)+' 条')].filter(Boolean).join('　·　')}</p>
-      ${c.labels?`<p>${esc([c.labels.role?.value,...(c.labels.features?.value||[])].filter(Boolean).join("　·　"))}</p>`:""}
+      ${c.labels?`<p>${esc([c.labels.role?.value,...(c.labels.features?.value||[]),c.labels.hold?'特征待核 · '+c.labels.hold.reason:c.labels.empty?'特征留空':''].filter(Boolean).join("　·　"))}</p>`:""}
       <div class="evidenceImages">${c.images.map(x=>`<div>${thumb(x.thumb,imageTitle(x.type,x.serial,x.angle))}<b>${esc(imageTitle(x.type,x.serial,x.angle))}</b><small>${esc(x.sha.slice(0,12))}</small></div>`).join('')}</div></div>`;
     body+=data.rows.map(r=>`<details class="journal"><summary>${esc(summaryName(r.table))}　${esc(r.id)}　·　${esc(r.values.业务日||r.values.评审时间||r.values.SKU编码||r.values.开发号||r.values.款号||r.day)}</summary>
       <div class="chips">${Object.entries(r.values).filter(([,v])=>v!==null).map(([k,v])=>`<span><small>${esc(k)}</small> ${esc(v)}</span>`).join('')}</div>

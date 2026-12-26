@@ -95,7 +95,8 @@ function makeCleaner(db,kit,cat) {
       if(!/^\d{1,12}$/.test(v))add(r,'修订序号须为不超过 12 位的非负整数');
       else v=String(Number(v));
     }
-    const mapped=rules.get(JSON.stringify([s.id,k,v]));
+    const mapped=rules.get(JSON.stringify([s.id,k,v]))||
+      (s.zone==='common'&&['颜色','尺码'].includes(k)?rules.get(JSON.stringify(['B02',k,v])):null);
     if(k==='结果'&&s.id==='D01'){
       r.originalResult=v;
       if(own(db.results,v))v=db.results[v];
@@ -426,7 +427,7 @@ function makeCleaner(db,kit,cat) {
     assert(plain(edits)&&plain(plans),'批次格式不正确。');
     const rows=[],sources=[],variants=new Map(),usedEdits=new Set(),tagInputs=new Map();
     // 仅核对报表中明示的品牌列，代号与名称分开。品牌值不进入异常信息。
-    const brands=new Map();
+    const brands=new Map(Object.entries(options.book?.brandIdentity||{})),commonBrands={};
     for(const part of parts){
       const p=plans[part.id],errors=verify(part,p);
       assert(!errors.length,part.id+' · '+errors.join(' / '));
@@ -435,8 +436,8 @@ function makeCleaner(db,kit,cat) {
       const s=catalog[p.table],labels=headersOf(part,p.header);
       const brandCols=labels.flatMap((v,i)=>{
         const k=cat.fold(v);
-        if(/^(品牌|品牌名|品牌名称|brand|brandname)$/.test(k))return [[i,'name']];
-        if(/^(品牌代号|品牌编码|品牌编号|品牌代码|brandcode|brandid|brand_id)$/.test(k))return [[i,'code']];
+        if(/^(品牌|品牌名|品牌名称|brand|brandname|brand_name)$/.test(k))return [[i,'name']];
+        if(/^(品牌代号|品牌编码|品牌编号|品牌代码|brandcode|brand_no|brand_code|brandid|brand_id)$/.test(k))return [[i,'code']];
         return [];
       });
       const tagCols=cat.tags.columns(s,p,labels);
@@ -496,6 +497,7 @@ function makeCleaner(db,kit,cat) {
           assert(!plain(value)&&(!brands.has(k)||brands.get(k)===v),
             part.id+' · 第 '+row.n+' 行有多个品牌或无法核实的品牌，请按同一品牌分批导出后再配款。');
           brands.set(k,v);
+          if(s.zone==='common')commonBrands[k]=v;
         }
         const original={};
         let rejected=false;
@@ -581,7 +583,27 @@ function makeCleaner(db,kit,cat) {
     const profiles=sources.map(s=>profileFor(s,byPart.get(s.part)));
     const cards=cardsFor(rows);
     cat.tags.collect(cards,rows,tagInputs,cat.pictureTable);
+    if(tagInputs.size)batch[Symbol.for('ofz.tagInputs')]=tagInputs;
+    if(options.book)for(const c of cards){
+      const old=options.book.styleTags.get(c.款号);
+      if(!old||c.特征待核)continue;
+      const incoming=c[Symbol.for('ofz.colorEvidence')]||[];
+      const colors=new Set(incoming.map(x=>x.颜色));
+      const incomingSkus=new Set(c.色码.map(x=>x.SKU编码));
+      const remaining=new Set(options.book.cards.get(c.款号).skus
+        .filter(r=>!incomingSkus.has(r.values.SKU编码)).map(r=>r.values.颜色));
+      const other=(old.colors||[]).filter(x=>!colors.has(x.颜色)&&remaining.has(x.颜色));
+      // 分两批提交的黑色和白色也要互核。缺列不撤销之前的待核。
+      if(old.hold||incoming.length&&other.some(x=>x.特征.join('、')!==c.款式特征.join('、'))){
+        c.特征待核=true;
+        c.特征待核原因=old.hold?.reason||'同款异色特征不一致';
+        c.色款特征差异=old.hold?.colors||[...other,...incoming];
+        c.款式特征=[];c.特征来源='';
+      }
+    }
     for(const r of rows)if(r.tagName!==undefined)delete r.tagName;
+    // 仅传给同一工作进程内的入库逻辑，不随结构化克隆或 JSON 带出品牌原值。
+    if(Object.keys(commonBrands).length)batch[Symbol.for('ofz.brandIdentity')]=commonBrands;
     return {...batch,skuCheck,sources,profiles,journey:journey.profile(rows),review:reviewFor(rows),stats:statsFor(rows),zones,cards};
   }
   return {clean,journey,lexicon,reasons,ruleMap,statsFor,groupBy,cardsFor,reviewFor,linker};
