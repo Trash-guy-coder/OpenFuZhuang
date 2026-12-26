@@ -50,7 +50,8 @@ export function credentials(id,values){
 const protect=String.raw`
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Security
-$b=[Convert]::FromBase64String([Console]::In.ReadToEnd())
+# 每次调用只收一行 Base64，其他进程暂时持有管道写端时也无需等待 EOF。
+$b=[Convert]::FromBase64String([Console]::In.ReadLine())
 $scope=[Security.Cryptography.DataProtectionScope]::CurrentUser
 $entropy=[Text.Encoding]::UTF8.GetBytes('OpenFuZhuang/ERP/v1/'+$env:OFZ_ERP_KIND)
 try {
@@ -82,7 +83,7 @@ async function dpapi(id,mode,bytes,signal){
       if(code!==0||!out||!/^[a-z0-9+/]+=*$/i.test(out))return fail();
       ok(Buffer.from(out,'base64'));
     });
-    ps.stdin.end(bytes.toString('base64'));
+    ps.stdin.end(bytes.toString('base64')+'\n');
   });
 }
 export function erpVault(base=process.env.LOCALAPPDATA){

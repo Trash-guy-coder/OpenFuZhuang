@@ -292,7 +292,9 @@ test('时段查询遇到混合品牌、页码异常、分页漂移、重复档�
 test('Windows 仅显式记住并加密保存，跨平台错用密文被拒绝，本机解绑不影响其他授权',{skip:process.platform!=='win32'},async t=>{
   const base=await temp(t),vault=erpVault(base),signal=new AbortController().signal;
   const path=id=>join(base,'OpenFuZhuang','ERP',id+'.local.dpapi');
-  const record=credentials('jst',values);await vault.save('jst',record,signal);
+  // 单个字段到达长度上限时，跨多次管道读取也必须完整往返。
+  const record=credentials('jst',[values[0],values[1],values[2].padEnd(8192,'x')]);
+  await vault.save('jst',record,signal);
   const bytes=await readFile(path('jst'));assert.ok(values.every(v=>!bytes.includes(v)));
   assert.deepEqual(await vault.load('jst',signal),record);await writeFile(path('km'),bytes);
   await assert.rejects(vault.load('km',signal));
