@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {dirname,join,basename} from 'node:path';
 import {createOffice} from './office-service.mjs';
 import {workbook,XLSX,studio as st} from '../工作台/node.mjs';
-import {prepareErpFile,inspectErpFile} from './erp-file.mjs';
+import {prepareErpFile,inspectErpFile,confirmGoodsColumns} from './erp-file.mjs';
 import {erpVendor} from './erp-authorization.mjs';
 import {fixtures} from './示例/三家ERP虚构导出.mjs';
 import {fixtures as pictured,demoWorkbook,sampleImage} from './示例/七家ERP多图虚构导出.mjs';
@@ -125,9 +125,9 @@ test('工作簿多表默认核对，跨品牌请点选，同 SKU 跨表重复全
     五:[['独立'],['无关内容']]
   }));
   const all=await a.upload('jst',bytes,'xlsx');
-  assert.match(all.problem,/品牌/);assert.equal(all.skipped,2);
+  assert.match(all.problem,/品牌/);assert.equal(all.skipped,1);
   const choose=selected=>act('sheets',{fileId:all.fileId,selected});
-  assert.ok((await choose([1,4])).error);assert.ok((await choose([1,1])).error);
+  assert.equal((await choose([1,4])).discarded,1);assert.ok((await choose([1,1])).error);
   const first=await choose([1]);assert.equal(first.kept,2);
   const both=await choose([1,2]);assert.equal(both.sheets[0].header,2);
   assert.deepEqual([both.read,both.kept,both.held,both.skipped],[3,1,2,3]);
@@ -135,9 +135,9 @@ test('工作簿多表默认核对，跨品牌请点选，同 SKU 跨表重复全
   const r=await act('saveFile',confirm(both));assert.ok(r.summary,r.error);
   valueOnly(await readFile(join(r.summary.folder,'商品色码核对.json'),'utf8'));
 });
-test('不猜模糊货号、条码、同义重复列，拒绝个人列、公式、混合品牌和重复表头；色码冲突与数值 SKU 待核',async()=>{
-  for(const c of ['货号,条码,颜色,尺码\nT,X,红,S','款号,SKU,SKU编号,尺码\nA,X,Y,M','款号,SKU,尺码,订单号\nA,X,S,002',
-    '款号,SKU,颜色,尺码\nA,=1+2,蓝,S','款号,SKU,颜色,尺码,品牌\nA,X,红,S,A\nB,Y,黄,L,B',
+test('不猜模糊货号、条码、同义重复列，拒绝登录凭据、混合品牌和重复表头；色码冲突与数值 SKU 待核',async()=>{
+  for(const c of ['货号,条码,颜色,尺码\nT,X,红,S','款号,SKU,SKU编号,尺码\nA,X,Y,M','款号,SKU,尺码,密码\nA,X,S,002',
+    '款号,SKU,颜色,尺码\nA,X,蓝,S\n款号,SKU,颜色,尺码\nB,Y,白,M','款号,SKU,颜色,尺码,品牌\nA,X,红,S,A\nB,Y,黄,L,B',
     '款号,SKU,颜色,尺码\nA,X,红,S\n款号,SKU,颜色,尺码']){
     const v=prepareErpFile(await inspectErpFile('jst','csv',Buffer.from(c)));assert.ok(!v.preview&&v.problem,c);
   }
@@ -720,4 +720,65 @@ test('大表的接收文件夹同样分段读取，含图结果与批次摘要�
   const next=await act('receive',{id:second.id});assert.ok(next.review);
   await writeFile(other,'已修改');
   assert.match((await act('saveFile',confirm(next.review))).error,/变化/);
+});
+
+test('商品首尾坏值按原行、原列隔离，隐私列和被拦截的原值不进入预览、日志标记、JSON 或 Excel',async t=>{
+  const a=await setup(t);await a.action('offline','jst');
+  const rows=[['买家手机号','款式编码','订单号','商品编码','颜色','尺码','客户姓名'],
+    ['privateName','privateItem','privateOrder','=REJECT_FIRST','红','M','privateName'],
+    ['privateName','A','privateOrder','0002','黑','L','privateName'],
+    ['privateName','privateItem','privateOrder','0003','https://example.invalid/REJECT_LAST','S','privateName']];
+  for(const ext of ['csv','xlsx']){
+    let input;
+    if(ext==='csv')input=Buffer.from(rows.map(r=>r.join(',')).join('\n'));
+    else{
+      const sheet=XLSX.utils.aoa_to_sheet(rows),book=XLSX.utils.book_new();
+      sheet.D2={t:'s',v:'REJECT_CACHE',f:'"REJECT_FIRST"'};
+      XLSX.utils.book_append_sheet(book,sheet,'商品');
+      input=Buffer.from(XLSX.write(book,{type:'buffer',bookType:'xlsx'}));
+    }
+    const v=await a.upload('jst',input,ext);
+    assert.deepEqual([v.read,v.kept,v.held,v.folded,v.excluded,v.discarded],[3,1,2,0,0,3]);
+    assert.deepEqual(v.blocked.map(r=>r.ref),['表 1 · 原行 2','表 1 · 原行 4']);
+    assert.match(v.blocked[0].reason,/D 列 商品编码.*公式/);
+    assert.match(v.blocked[1].reason,/E 列 颜色.*链接/);
+    const out=await a.action('saveFile','jst',confirm(v)),dir=out.summary.folder;
+    const json=JSON.parse(await readFile(join(dir,'商品色码核对.json'),'utf8'));
+    assert.deepEqual(json.rows,[{款号:'A',SKU编码:'0002',颜色:'黑',尺码:'L'}]);
+    assert.equal(json.run.read,json.run.kept+json.run.held+json.run.folded+json.run.excluded);
+    const bytes=await readFile(join(dir,'商品色码表.xlsx'));
+    const xml=Object.values(unzip(bytes)).map(b=>Buffer.from(b).toString()).join('\n');
+    const marker=await readFile(join(dir,'本批完成.json'),'utf8');
+    assert.doesNotMatch(JSON.stringify([v,out,json,marker,xml]),/privateName|privateItem|privateOrder|REJECT_|买家手机号|订单号|客户姓名|example\.invalid/);
+    assert.match(xml,/D 列 商品编码/);assert.match(xml,/原行 4/);
+  }
+});
+test('丢弃个人列后仍检查混合品牌、重复表头、凭据和歧义列，规格内嵌公式也隔离',async()=>{
+  for(const id of ['local','other','jst']){
+    const inspect=async raw=>prepareErpFile(await inspectErpFile(id,'csv',Buffer.from(raw)));
+    const head='款号,SKU,颜色,尺码,品牌,订单号',row='A,X,蓝,S,甲,privateOrder';
+    for(const raw of [[head,row,head,row],[head,row,'B,=BAD,蓝,M,乙,privateOrder'],
+      [head+',access_token',row+',privateLogin'],['款号,SKU,SKU编号,颜色,尺码,订单号','A,X,Y,蓝,S,privateOrder']]){
+      const v=await inspect(raw.join('\n'));
+      assert.ok(!v.preview);assert.doesNotMatch(JSON.stringify(v),/privateOrder|privateLogin/);
+    }
+    const v=await inspect('款号,SKU,规格,买家手机号\nT1,001,颜色:+REJECT;尺码:M,privateName\nT2,002,颜色:蓝;尺码:L,privateName');
+    assert.deepEqual([v.kept,v.held,v.discarded],[1,1,1]);
+    assert.doesNotMatch(JSON.stringify(v),/REJECT|privateName/);
+  }
+});
+
+test('隐私列在自动识别和手工选列前丢弃，不能影响 ERP 判断或变成候选、图片和判重依据',async()=>{
+  const input='款式编码,订单编号,商品编码,客户姓名,颜色规格\nT1,货品编号,X,商家编码,颜色:蓝;尺码:L';
+  const auto=await inspectErpFile('local','csv',Buffer.from(input));
+  const v=prepareErpFile(auto);
+  assert.deepEqual([auto.provider,v.kept,v.discarded],['jst',1,2]);
+  const raw='货号,买家图片地址,商品编号,颜色,尺码,订单号\nA,https://example.invalid/privateName,001,黑,S,privateOrder';
+  const f=await inspectErpFile('other','csv',Buffer.from(raw));
+  const view=prepareErpFile(f);
+  assert.deepEqual(view.sheets[0].options.map(o=>o.col),['A','C']);
+  assert.doesNotMatch(JSON.stringify(f.choices),/privateName|privateOrder|订单号|买家图片地址/);
+  const resolved=confirmGoodsColumns(f,{confirm:true,sheet:1,style:0,sku:2,selected:[]});
+  assert.deepEqual([resolved.kept,resolved.discarded,resolved.pictures],[1,2,undefined]);
+  assert.doesNotMatch(JSON.stringify(f.result),/privateName|privateOrder/);
 });

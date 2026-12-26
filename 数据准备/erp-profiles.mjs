@@ -145,7 +145,7 @@ export function brandScope(part,h){
   const context={brandName:'',brandCode:'',brandId:''},checkBrand=singleBrand(),internal=singleBrand();
   if(!cols.length)return context;
   for(const {c} of part.data.slice(h+1)){
-    if(c.length!==titles.length+(part.native?.missing?.length||0))continue;
+    // 即使其他列缺失或多出，也要核对原位置仍可见的品牌。
     for(const {i,field} of cols){
       if(c[i]==null||c[i]==='')continue;
       check(['string','number'].includes(typeof c[i]),'无法核实原表的品牌列。');
@@ -394,7 +394,11 @@ function lineType(c,p){
 }
 // 只放行完全匹配的图片地址列。识别商品、仓库等业务字段时不取其内容。
 const mediaAddress=/^(?:商品|货品|产品|款式|sku|单品|规格|颜色|款|主|辅|正面|背面|反面|侧面|细节|详情)?(?:图|图片|照片|主图|辅图|款图|详情图|颜色图|细节图|副图|缩略图)地址(?:\d{1,3})?$/;
-const isMediaAddress=v=>typeof v==='string'&&v.length<=52&&mediaAddress.test(st.fold(v));
+export const isMediaAddress=v=>typeof v==='string'&&v.length<=52&&mediaAddress.test(st.fold(v));
+export function vendorHeader(id,cells){
+  if(isPriority(id))return !!analyze(id,cells);
+  return identify(cells).some(source=>analyze(source,cells));
+}
 export function vendorSheet(part,id,sensitiveHeader){
   if(!isPriority(id)||part.locked)return part;
   const bad=problem=>({...part,native:{problem}});
@@ -413,8 +417,7 @@ export function vendorSheet(part,id,sensitiveHeader){
     const removed=[];
     for(let j=h+1;j<part.data.length;j++){
       const r=part.data[j],why=lineType(r.c,p);
-      if(why==='分页重复表头'&&(j===h+1||j===part.data.length-1||lineType(part.data[j+1].c,p)))
-        return bad('有重复表头且无法核实分页明细，请分表导出。');
+      if(why==='分页重复表头')return bad('有重复表头，请保留一行表头并分表导出。');
       if(why){removed.push({sheet:part.sheet,line:r.n,reason:why});continue}
       // 同一工作表下半段切换为别种表头时，不按前半段的列位置读取。
       if(r.c.filter(v=>typeof v==='string'&&/编码|编号|SKU|货号|款号|规格|商家|库存量|订单号|手机|地址|密码|sku_id|spec_no|outerid/i.test(v)).length>=2&&

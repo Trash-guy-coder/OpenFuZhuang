@@ -116,7 +116,8 @@ export function reportWorkbook(result,writeChunk){
   })],[23,26,18,24,14,54,50,38,38],links);
   sheet('本批核对',[['核对项目','本批结果'],['报表来源',vendor.name],['读取方式','本机导表'],['核对截止日',run.day],
     ['读取时间（UTC）',run.readAt],[run.input.files?'原文件组合 SHA-256':'原文件 SHA-256',run.input.sha256],['选中子表',run.input.sheets.length],['未处理子表',run.input.skipped],
-    ...(run.nonData?[['表头后原行数',run.read+run.nonData+run.input.sheets.reduce((n,s)=>n+(s.referenceRows||0),0)],['合计或重复表头行',run.nonData]]:[]),
+    ...(run.discarded?[['已丢弃的个人或订单列',run.discarded]]:[]),
+    ...(run.nonData?[['表头后原行数',run.read+run.nonData+run.input.sheets.reduce((n,s)=>n+(s.referenceRows||0),0)],['合计或小计行',run.nonData]]:[]),
     ['读取行数',run.read],['通过字段检查',run.kept],['待核',run.held],['重复折叠',run.folded],['排除',run.excluded],
     ...(run.skuChecks?[['SKU 与商品表一致',run.skuChecks.matched],['与商品表冲突',run.skuChecks.conflict],
       ['商品表对应项待核',run.skuChecks.unverified],['仅原表自带款号',run.skuChecks.source],

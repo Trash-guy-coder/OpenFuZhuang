@@ -322,11 +322,14 @@ test('整理主表要求同品牌、款号分类、款号键与原编号相互�
   assert.deepEqual(f.result.rows,[{款号:'A01'}]);
   assert.equal(v.pictures.sites.length,1);
   const inspect=async rows=>prepareErpFile(await inspectErpFile('local','csv',Buffer.from(rows)));
-  for(const raw of [[head,line,line.replaceAll('甲牌','乙牌')].join('\n'),head+',手机号\n'+line+',\n',
+  for(const raw of [[head,line,line.replaceAll('甲牌','乙牌')].join('\n'),head+',密码\n'+line+',\n',
     '货号,主图\nA01,'+site+'/1.png','商品ID,主图\nA01,'+site+'/1.png',
-    '款号,款号,主图\nA01,A02,'+site+'/1.png','款号,主图,客户姓名\nA01,'+site+'/1.png,示例']){
+    '款号,款号,主图\nA01,A02,'+site+'/1.png']){
     assert.ok(!(await inspect(raw)).preview);
   }
+  const sanitized=await inspect('款号,主图,客户姓名\nA01,'+site+'/1.png,PRIVATE_NAME');
+  assert.deepEqual([sanitized.kept,sanitized.discarded],[1,1]);
+  assert.doesNotMatch(JSON.stringify(sanitized),/客户姓名|PRIVATE_NAME/);
   const archived=await inspect('商品ID,品牌,商品主图,商品主图链接,货号/款号\n1,甲牌,,'+site+'/1.png,A\n2,乙牌,,'+site+'/2.png,A');
   assert.deepEqual([archived.styleCount,archived.sheets[0].archiveOnly,archived.held,archived.pictures.download.blocked,archived.pictures.sites.length],[0,true,2,2,0]);
   f.close();

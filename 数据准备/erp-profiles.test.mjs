@@ -221,7 +221,8 @@ test('多品牌、错位分页和业务混表均有提示，订单与个人资�
   assert.equal(prepareErpFile(file,[1],clock).kept,1);
   for(const label of ['客户ID','订单号','buyer_nick','trade_no','receiver_address','App_Secret','平台交易编号','手机号码']){
     const {v}=await inspect('wdt','商家编码,发货日期,发货总量,'+label+'\n001,2026-11-12,4,REDACT_ME');
-    assert.match(v.sheets[0].why,/个人|订单|登录/);
+    if(label==='App_Secret')assert.match(v.sheets[0].why,/登录/);
+    else assert.deepEqual([v.kept,v.discarded],[1,1],label);
     assert.ok(!JSON.stringify(v).includes('REDACT_ME'));
   }
   const changed=await inspect('wdt',{商品:[...one,['货品编号','规格名称','商家编码','品牌'],['W2','蓝,M','002','A']]});

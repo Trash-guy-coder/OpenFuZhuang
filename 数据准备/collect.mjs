@@ -184,6 +184,9 @@ function checkedRows(c,s,all,clock){
       if(entry.errors?.length)issues.set(i,entry.errors.join('，'));
       return;
     }
+    if(c.localFile&&s.id==='B02'&&entry.blocked){
+      issues.set(i,entry.blocked);return;
+    }
     inspect(s,entry,i,issues);
     if(c.localFile&&!entry.values.SKU编码)return;
     const v=entry.values,keys=kit.recordKeys(s,v);

@@ -167,7 +167,7 @@ test('WPS 图片按单元格关系定位，外部地址和缺失的引用不读�
   assert.equal(result.photos[0].col,'E');assert.equal(result.photos[1].col,'F');
   assert.doesNotMatch(JSON.stringify(result),/example\.invalid|private\.png|DISPIMG/);
 });
-test('只认明确图片列，未下载的链接和文件名仅保留位置，隐私列仍拦截',async()=>{
+test('只认明确图片列，未下载的链接和文件名仅保留位置，丢弃隐私列且禁止从这些列读取图片',async()=>{
   const h='货品编号,规格编号,货品规格名称,';
   const {v,result}=await parse(h+'主图地址,SKU图片,细节图1,pic_big\nA,0001,颜色:绿;尺码:M,https://example.invalid/secret.jpg,private.png,https://example.invalid/x,hidden.webp');
   assert.equal(v.kept,1);
@@ -176,7 +176,12 @@ test('只认明确图片列，未下载的链接和文件名仅保留位置，�
   assert.doesNotMatch(JSON.stringify(result),/example\.invalid|secret\.jpg|private\.png|hidden\.webp/);
   for(const name of ['收货地址','买家图片地址','图片地址手机','收件人','订单号','主图地址Cookie']){
     const blocked=await parse(h+name+'\nA,001,颜色:黑;尺码:M,不能收');
-    assert.equal(blocked.result,null,name);
+    if(name.includes('Cookie'))assert.equal(blocked.result,null,name);
+    else{
+      assert.deepEqual([blocked.v.kept,blocked.v.discarded],[1,1],name);
+      assert.equal(blocked.v.pictures,undefined);
+      assert.doesNotMatch(JSON.stringify([blocked.v,blocked.result]),/不能收/);
+    }
   }
 });
 test('网店管家的条码与附加码不自动认作 SKU，管易云订单占用数不能当作已锁量',async()=>{
@@ -216,12 +221,17 @@ test('独立款图表按本批商品表核对。只有款号时保留整款，SK
   assert.equal(file.result,null);
   assert.equal(prepareErpFile(file,[1]).pictures.bound,0);
 });
-test('独立图片表不能用来绕过品牌、条码、个人列或业务表校验',async()=>{
+test('独立图片表清除个人列，不能绕过品牌、条码或业务表校验',async()=>{
   for(const [columns,row] of [
     [['条码','主图'],['0001','']], [['客户姓名','款号','主图'],['private','A','']],
     [['款号','销售额','商品图片'],['A',100,'']],[['货号','主图'],['A','']]]){
     const {v,result}=await parse(input([header,a],[],['款图',[columns,row],[],[],false,[],
       [{row:2,column:columns.length,image:sampleImage(0,0)}]]));
+    if(columns[0]==='客户姓名'){
+      assert.equal(v.discarded,1);
+      assert.doesNotMatch(JSON.stringify([v,result]),/客户姓名|private/);
+      continue;
+    }
     assert.notEqual(v.sheets[1].table,'ERP-PICTURES');
     assert.equal(result?.pictureBindings,undefined);
   }

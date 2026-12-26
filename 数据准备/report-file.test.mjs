@@ -168,11 +168,17 @@ test('待核款号需本人点选确认，不能选条码或平台 ID，也不�
   assert.throws(()=>confirmGoodsColumns(f,o));
   assert.deepEqual(f.result.rows[0],{款号:'T01',SKU编码:'00001',颜色:'红',尺码:'M'});
 });
-test('订单、个人、凭据列和跨品牌冲突不交付，未知列值不写结果',async()=>{
+test('ERP 丢弃个人及订单列，其他入口保持原策略，凭据和跨品牌冲突不交付',async()=>{
   for(const id of ['other','jd','qinsi','compass','ross']){
     const [,h,d]=samples[id];
     for(const label of ['手机号','收货人','订单编号','订单号','会员ID','access_token','App Secret','password']){
       const f=await csv(id,h+','+label,d+',notForOutput');
+      if(id==='other'&&!/access_token|App Secret|password/.test(label)){
+        const v=prepareErpFile(f);
+        assert.deepEqual([v.kept,v.discarded],[1,1]);
+        assert.doesNotMatch(JSON.stringify([f.choices,v,f.result,exportFile(f).Sheets]),/notForOutput/);
+        continue;
+      }
       assert.equal(prepareErpFile(f).preview,undefined,id+' '+label);
       assert.equal(f.result,null);
     }

@@ -64,7 +64,8 @@ export function erpWorkbook(result,writeChunk){
     ...(run.input?[[run.input.files?'原文件组合 SHA-256':'原文件 SHA-256',run.input.sha256],['处理子表',run.input.sheets.length],['未处理子表',run.input.skipped],
       ...run.input.sheets.map(s=>['表 '+s.sheet+' · 第 '+s.header+' 行表头',(s.referenceRows?s.referenceRows+' 行款图对照':s.count+' 行')+' · '+s.mapping.map(f=>f.col+' 列 '+f.name+' → '+f.field).join('，')])]:[]),
     ...(run.range?[['修改时间（北京时间）',run.range.from+' 至 '+run.range.to],['接口返回记录',run.range.total],['完整页数',run.range.pages],['排除非目标记录',run.range.excluded]]:[]),
-    ...(run.nonData?[['表头后原行数',run.read+run.nonData],['合计或重复表头行',run.nonData]]:[]),
+    ...(run.discarded?[['已丢弃的个人或订单列',run.discarded]]:[]),
+    ...(run.nonData?[['表头后原行数',run.read+run.nonData],['合计或小计行',run.nonData]]:[]),
     ['读取规格',run.read],['通过字段检查',run.kept],['待核',run.held],['使用提示','同一 SKU 只能对应一组款色码。未能明确拆分的颜色和尺码请回 ERP 核对。'],
     ...pictureSummary(run),['使用范围',run.usage]],[25,78]);
   mappingSheets(sheet,result);
@@ -126,6 +127,7 @@ export async function saveErp(result,destination,signal){
       summary:{folder,read:run.read,kept:run.kept,held:run.held,book,source:v.id,...(run.range?{range:run.range}:{}),
         ...(styles?{styleCount:run.styleCount}:{}),
         ...(run.input?.selectedSource?{detected:v.name}:{}),...(run.nonData?{nonData:run.nonData}:{}),
+        ...(run.discarded?{discarded:run.discarded}:{}),
         ...(run.skuChecks?{skuChecks:run.skuChecks}:{}),
         ...(run.pictures?{pictures:run.pictures}:{}),
         ...(reports?{reports:true,restricted:run.restricted,temporary:run.temporary,folded:run.folded,excluded:run.excluded}:{}),

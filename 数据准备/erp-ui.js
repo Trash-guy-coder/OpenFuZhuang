@@ -373,7 +373,8 @@ window.mountErp=function({request,upload,providers,imports,workbook,hasLocation,
   }
   function batchNotes(data){
     const checks=data.skuChecks,box=block('erpBatchNotes');
-    if(data.nonData)box.append(note('另有 '+data.nonData+' 行合计或分页表头，已单列在「非明细行」，不计入读取行数。'));
+    if(data.discarded)box.append(note('已丢弃 '+data.discarded+' 列个人或订单信息。'));
+    if(data.nonData)box.append(note('另有 '+data.nonData+' 行合计或小计，已单列在「非明细行」，不计入读取行数。'));
     if(checks){
       const parts=[];
       if(checks.catalog)parts.push('SKU 对应商品 '+checks.matched+' 行');
@@ -632,8 +633,24 @@ window.mountErp=function({request,upload,providers,imports,workbook,hasLocation,
       if(held){
         const reasons=el('details','','erpReasons');
         reasons.append(el('summary',held+' 行待核 · 查看原因和原表行号'));
-        for(const item of data.reasons)reasons.append(note(item.count+' 行 · '+item.reason+'　首处 '+item.first));
-        reasons.append(note('这里列出影响行数最多的五组原因，全部记录见 Excel「待核明细」。'));
+        if(data.blocked?.length!==held){
+          for(const item of data.reasons)reasons.append(note(item.count+' 行 · '+item.reason+'　首处 '+item.first));
+          reasons.append(note('这里列出影响行数最多的五组原因，全部记录见 Excel「待核明细」。'));
+        }
+        if(data.blocked?.length){
+          const list=block('erpBlocked'),more=button('查看更多原行',render,'erpMoreBlocked','text');
+          let shown=0;
+          function render(){
+            const next=Math.min(shown+30,data.blocked.length);
+            for(;shown<next;shown++){
+              const {ref,reason}=data.blocked[shown];
+              list.append(note(ref+' · '+reason));
+            }
+            more.hidden=shown===data.blocked.length;
+          }
+          render();
+          reasons.append(el('strong','已隔离的商品行 · 不显示原值'),list,more);
+        }
         summary.append(reasons);
         if(!kept)summary.append(el('p',archiveOnly?'可查看原图和原行。尚未配款，不会下载或另存图片。':'本次没有通过字段检查的明细。可先保存待核记录。','erpWarn'));
       }
