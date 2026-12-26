@@ -48,6 +48,8 @@ export function confirmedLabels(input){
   return features.filter(k=>input.includes(k));
 }
 const metaFields={
+  labelMode:/^特征填写方式$/,
+  size:/^(?:尺码|尺码名称|size)$/,
   name:/^(?:款名|品名|商品名称|款式名称|款式名|产品名称|设计款名|stylename)$/,
   category:/^(?:品类|分类|类目|款式品类|品类名称|category)$/,
   series:/^(?:系列|系列名称|款式系列|series)$/,
@@ -183,13 +185,16 @@ export function makeDesignData(parts,{resolved=false}={}){
     const code=identity(row);
     if(!items.has(code))items.set(code,{id:key(),style:row.style,dev:row.style?'':row.dev,name:'',category:'',
       names:new Set(),ambiguous:false,existing:new Set(),conflict:false,lines:0,
-      byColor:new Map(),blankColors:new Set(),byVersion:new Map()});
+      byColor:new Map(),blankColors:new Set(),byVersion:new Map(),additive:true});
     const s=items.get(code);
     s.lines++;
     s.name||=row.meta.name||'';s.category||=row.meta.category||'';
     for(const name of owner.names)s.names.add(name);
     s.ambiguous||=owner.invalid||!!row.warning;
-    if(row.tag)s.existing.add(row.tag);
+    if(row.tag){
+      s.existing.add(row.tag);
+      s.additive&&=!!row.meta.size&&!!row.meta.color&&row.meta.labelMode==='逐行补充且各尺码设计相同';
+    }
     s.conflict||=row.invalidTag;
     const color=row.meta.color||'',ver=row.meta.version||'';
     if(color){
@@ -213,10 +218,17 @@ export function makeDesignData(parts,{resolved=false}={}){
     const versionSigs=new Set([...byVersion.values()].map(v=>[...v].join(' / ')));
     const versionConflict=byVersion.size>1&&versionSigs.size>1;
     const blankOnlyColors=[...blankColors].filter(c=>!byColor.has(c));
+    const sizeConflict=!versionConflict&&colorEntries.some(c=>c.tags.length>1);
+    if(s.additive&&!colorConflict&&!versionConflict&&!conflict&&existing.size>1){
+      const union=new Set([...existing].flatMap(v=>v.split('、')));
+      existing.clear();existing.add(features.filter(v=>union.has(v)).join('、'));
+    }
+    delete s.additive;
     const disagree=conflict||existing.size>1;
     const locked=!disagree&&existing.size===1;
     const tagReason=conflict&&existing.size>1?'原表标签不一致且含未映射词':
       conflict?'原表含未映射特征词，需核对':
+      sizeConflict?'同款同色尺码特征不一致，请经理确认整款标签':
       colorConflict?'同款异色标签不一致，请经理确认整款标签':
       versionConflict?'同款改稿前后标签不一致，请核对最新版本':
       '原表标签不一致或待核';

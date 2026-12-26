@@ -228,7 +228,7 @@ function photoStrip(){
   if(!pics)return '';
   const s=pics.stats;
   return `<section class="panel photoLine"><div><h3>款图核对　${fmt(s.photos)} 张　<span class="hint">${fmt(s.styles)} 款</span></h3>
-    <p>已配图 ${fmt(s.ready)} 款　缺图 ${fmt(s.missing)} 款　待核 ${fmt(s.review)} 款${s.unmatched?'　未配款 '+fmt(s.unmatched)+' 处':''}${s.duplicates?'　折叠同图 '+fmt(s.duplicates)+' 次':''}</p></div>
+    <p>已配图 ${fmt(s.ready)} 款　缺图 ${fmt(s.missing)} 款　待核 ${fmt(s.review)} 款${s.unmatched?'　未配款 '+fmt(s.unmatched)+' 处':''}${s.duplicates?'　折叠同图 '+fmt(s.duplicates)+' 次':''}</p>${s.rightsPending?'<p class="hint">'+fmt(s.rightsPending)+' 张图片授权待核。请在交付表「逐图授权」登记，随原表重新导入。</p>':''}</div>
     <div class="btns">${batch.demo?'':btn('folder','补图片文件夹','small')+btn('photos','补图','small')}${pics.issues.length?btn('photoIssues','看问题 '+fmt(pics.issues.length),'small'):''}${s.styles?btn('gallery','按款看图 '+icon('arrow',15),'small soft'):''}${btn('visionHome','看图找款'+(pics.unassigned?' · '+fmt(pics.unassigned):''),'small '+(pics.unassigned?'primary':'soft'))}</div></section>`;
 }
 function photoDelivery(){

@@ -147,7 +147,7 @@ def exercise(browser, root):
     sample.write_text('款号,SKU编码,颜色,尺码,款名,款式角色,款式特征,买家电话\n'
         'A0,009,黑,M,短裙,利润款,质感款,13812345678\n'
         '001,M01,白,S,短外套,,图案款、结构款,\n'
-        '001,M02,白,M,短外套,,图案款,\n'
+        '001,M02,白,M,短外套,,结构款、图案款,\n'
         '002,T01,蓝,L,衬衣,动销款,,\n'
         '002,T02,蓝,M,衬衣,引流款,,\n'
         '003,R01,黑,M,卫衣,待定,,\n',encoding='utf-8-sig')
@@ -228,6 +228,14 @@ def exercise(browser, root):
     assert [row[:3] for row in b2_out[1:]]==[('M2',None,'利润款'),('M4','图案款','动销款')]
     print('PASS 独立页 19 档宽度、5 图放大、全部快捷键、小键盘、长按、边界、跨页恢复、文本款号及 B2 待核队列')
 
+    sizes=root/'同色不同尺码.csv'
+    sizes.write_text('款号,SKU编码,颜色,尺码,款式角色,款式特征\nK17,SM,黑,M,利润款,基础款\nK17,SL,黑,L,利润款,图案款',encoding='utf-8-sig')
+    import_tags(sizes);code('K17');chosen('','9')
+    assert '尺码差异' in L('.tgIssue').inner_text() and '黑 M' in L('.tgIssue').inner_text() and '黑 L' in L('.tgIssue').inner_text()
+    key('1');key('2');key('Space');L('.tgEnd:visible').wait_for()
+    rows=read_book(download(lambda:cmd('excel')))
+    assert len(rows)==2 and rows[1][:3]==('K17','基础款、图案款','利润款')
+    print('PASS 同款同色不同尺码只核一次，确认双标签后只交付一款')
     load_app(done)
     assert L('[data-do="styleTags"]').count()==0
     action('delivery')
@@ -381,7 +389,7 @@ def exercise(browser, root):
         p.goto(args.tags.resolve().as_uri())
         code('JK001');pics(5)
         start=time.monotonic()
-        import_tags(args.large/'大色码.xlsx',args.large/'大款图.xlsx')
+        import_tags(args.large/'大色码.xlsx',args.large/'大款图.xlsx',args.large/'练习授权.csv')
         code('0000001')
         pics(6)
         if L('[data-tag=auto]').count():

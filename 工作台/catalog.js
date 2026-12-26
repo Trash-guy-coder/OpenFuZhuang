@@ -1,7 +1,7 @@
 'use strict';
 // 所有平台共用取数标准。方案里只保存列的位置，源值留在当前会话。
 function makeCatalog(db, kit) {
-  const tags=(typeof makeStyleTags==='function'?makeStyleTags:require('./tagging.js').makeStyleTags)();
+  const tags=(typeof makeStyleTags==='function'?makeStyleTags:require('./tagging.js').makeStyleTags)(db.exampleImageRights);
   const assert=(ok,msg)=>{ if(!ok) throw new Error(msg); };
   const plain=x=>!!x && Object.getPrototypeOf(x)===Object.prototype;
   const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
@@ -17,7 +17,8 @@ function makeCatalog(db, kit) {
     if(kit.unsafe(t,isId)||badchars.test(raw)||/(?:[a-z]+:\/\/|www\.|mailto:|data:|file:|收件|地址[：:]|住址|门牌|真实姓名|姓名[：:]|抖音号[：:]|身份证|银行卡|账号密码|验证码|微信号|工号[：:]|买家昵称|客户姓名|快递单号|收货人|[\u4e00-\u9fff]{2,}(?:省|市|区|县|镇).{1,30}(?:路|巷|街|号楼)\d*|(?:\D|^)\d{3,4}[- ]\d{7,8}(?:\D|$))/i.test(t))return true;
     return /(?:^|\D)1[3-9]\d{9}(?!\d)|(?:^|\D)\d{6}(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dxX](?!\d)/.test(t.replace(/[ \-().]/g,''));
   };
-  function unsafeValue(v,id=false){
+  function unsafeValue(v,id=false,field=''){
+    if(kit.imageDigest(field,v))return false;
     const t=compact(v).trim();
     return String(v).length>1200||hasPrivate(v,id)||formula.test(t)&&!/^--?$/.test(t)||/^[\s\uFEFF]*[＝＋＠]/.test(v);
   }
@@ -101,6 +102,14 @@ function makeCatalog(db, kit) {
   catalog.D05={id:'D05',base:'D05',title:'款式图片',dept:'设计开发',key:'款号',keys:['款号'],req:['款号'],
     grain:'同款最多 '+maxPerStyle+' 张，细节最多 '+detailLimit+' 张',check:'同款色码共用，空位可留空。正背可合可分。用原款号，图片可嵌表或另交原图。',fields:['款号'],
     either:[],defaults:[],zone:'common',alias:{款号:[...db.aliases.B02.款号,'款式编码','款式编号','款式货号','货号','款式号','style_no']}};
+  // 桌面单品销售有自己的粒度，店铺编码不能映射为线下门店。
+  const erpBase=['ERP来源','店铺','业务日','日期口径','SKU编码','观察日','销售口径确认'];
+  const erpKeys=['ERP来源','店铺','业务日','日期口径','SKU编码','仓代号','渠道','观察日'];
+  catalog['ERP-SKU']={id:'ERP-SKU',base:'ERP-SKU',title:'ERP 单品销售汇总',dept:'商品运营',
+    check:'核实来源、店铺和 SKU。观察日按报表截至日填写。核清各列日期及净售定义后填“已核实”。',grain:'一来源、店铺、仓、SKU、业务日和观察版本',
+    key:erpKeys.join('+'),keys:erpKeys,req:erpBase,zone:'common',either:[],defaults:['ERP来源','观察日','销售口径确认'],
+    fields:[...erpBase,...'仓代号 款号 渠道 单位 销售日期 发货日期 支付日期 退货日期 退款日期 发货总量 赠品数量 销售件数 销售数量 净销售件数 净销售数量 支付件数 退款件数 退款数量 退货量'.split(' ')],
+    localOnly:true,anchors:[['日期口径','店铺','SKU编码','业务日']],alias:{}};
   for(const [source,list] of Object.entries(db.reports)){
     for(const [base,s] of Object.entries(list)){
       const account=base==='M02'?'店铺':'账号代号';
@@ -169,7 +178,7 @@ function makeCatalog(db, kit) {
       if(v==null)return '';
       if(plain(v))return typeof v.date==='string'?v.date:'回源检查';
       if(typeof v==='number'&&db.fields[j]?.type==='标识文本')return '数字型编号';
-      if(unsafeValue(v,db.fields[j]?.type==='标识文本')||conflict(j,name,s))return '回源检查';
+      if(unsafeValue(v,db.fields[j]?.type==='标识文本',j)||conflict(j,name,s))return '回源检查';
       return String(v).slice(0,42);
     });
   }
@@ -231,6 +240,10 @@ function makeCatalog(db, kit) {
       raw.every(k=>s.aliases.款号.includes(k)||['款名','款式名称','商品名称','品类','产品名称','款式名','款式品类','商品名','季节','波段'].includes(k)))){
       const skuFields=namesFor(catalog.B02,raw).SKU编码;
       score=raw.some(v=>skuFields.includes(v))?19:headers.some(viewFor)?49:19;
+    }
+    if(raw.includes('日期口径')&&raw.includes('sku编码')&&raw.includes('店铺')){
+      if(s.id==='ERP-SKU')score=200;
+      else if(['R01','R02','M02'].includes(s.id))score=-1;
     }
     return {map,ambiguous,score};
   }

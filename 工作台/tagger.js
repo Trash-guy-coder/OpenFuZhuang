@@ -142,7 +142,7 @@ function mountStyleTagger(root,batch,settings={}){
     release();
     $('.tgBlank').textContent='正在读取款图…';
     if(!settings.worker){
-      const pics=(c.previews||[]).filter(p=>matched.has(p.hash)||p.src?.startsWith('data:image/jpeg;base64,')).map((p,i)=>({...p,key:i+1}));
+      const pics=(c.previews||[]).filter(p=>(!p.hash||tags.allows(c,p.hash,'内部预览'))&&(matched.has(p.hash)||p.src?.startsWith('data:image/jpeg;base64,'))).map((p,i)=>({...p,key:i+1}));
       startPhotos(pics,c.有图?'点「补看原图」选择本批带图表格、图片 ZIP 或原图。':'这款暂无图片，可先跳过');
       const refs=pics.flatMap(p=>matched.has(p.hash)?[{key:p.key,hash:p.hash}]:[]);
       if(refs.length){
@@ -180,7 +180,7 @@ function mountStyleTagger(root,batch,settings={}){
       const c=at(i),v=selected(i);
       if(!tags.eligible(c)||v.review||v.empty||v.features.length||manual.has(c.款号)||guess(i))continue;
       if(settings.agent&&!tags.inputs(c).every(x=>matched.has(x.SHA256)))continue;
-      tasks.push({card:queue[i],style:c.款号,...(settings.agent?{inputs:tags.inputs(c)}:{})});
+      tasks.push({card:queue[i],style:c.款号,...(settings.agent?{inputs:tags.inputs(c),rights:c.图片权限}:{})});
     }
     if(!tasks.length)return;
     prediction='feature-'+(++predictId)+'-'+performance.now();
@@ -218,7 +218,7 @@ function mountStyleTagger(root,batch,settings={}){
       on(reader,'error',()=>{reader.terminate();reader=null;matched.clear();ready('读取失败，请用新版 Edge 或 Chrome 打开。')});
     }
     reading=true;button.disabled=true;button.textContent='核对中…';
-    const wanted=batch.cards.flatMap(c=>(c.previews||[]).flatMap(p=>p.hash?[[p.hash,p.bytes]]:[]));
+    const wanted=batch.cards.flatMap(c=>[...(c.previews||[]).flatMap(p=>p.hash&&tags.allows(c,p.hash,'内部预览')?[[p.hash,p.bytes]]:[]),...tags.inputs(c).map(p=>[p.SHA256,p.字节])]);
     reader.postMessage({type:'index',files,wanted});
   });
   function refresh(){
@@ -262,7 +262,7 @@ function mountStyleTagger(root,batch,settings={}){
         title='等候原图';why='补看原图后可在本机识别';kind='missing';
       }else{title='本机识别中';why='可先选角色或手动标特征';kind='loading'}
     }else if(!tags.eligible(c)&&c.图片?.length){
-      title='手动选择';why=c.图片状态==='待核'?'款图仍待核对':'缺少清晰的整款图';kind='uncertain';
+      title='手动选择';why=c.图片状态==='待核'?'款图仍待核对':!c.图片.some(p=>tags.allows(c,p.SHA256,'本机识别'))?'图片用途未核准本机识别，请检查 D03 授权清单':'缺少清晰的整款图';kind='uncertain';
     }
     status.hidden=!title;status.dataset.state=kind;
     status.querySelector('b').textContent=title;status.querySelector('span').textContent=why;
@@ -302,7 +302,7 @@ function mountStyleTagger(root,batch,settings={}){
     const info=[c.款名,colors.slice(0,3).join('、')+(colors.length>3?' 等 '+num(colors.length)+' 色':''),skuCount?num(skuCount)+' 个 SKU':''].filter(Boolean);
     const meta=$('.tgMeta');meta.textContent=info.join('　·　');meta.hidden=!info.length;
     const issue=$('.tgIssue');
-    const diffText=c.色款特征差异?.length?'色款差异：'+c.色款特征差异.map(d=>d.颜色+'（'+d.特征.join('、')+'，'+d.证据+'）').join('；'):'';
+    const diffText=c.色款特征差异?.length?(c.色款特征差异.some(d=>d.尺码)?'尺码差异　':'色款差异　')+c.色款特征差异.map(d=>[d.颜色,d.尺码].filter(Boolean).join(' ')+'（'+d.特征.join('、')+'，'+d.证据+'）').join('；'):'';
     const roleText=c.角色候选?'请核实原表中的 '+c.角色候选.join('、')+(c.标签依据?'（'+c.标签依据.slice(0,3).join('、')+'）':''):'';
     issue.textContent=[roleText,diffText].filter(Boolean).join('　');
     issue.hidden=!issue.textContent;

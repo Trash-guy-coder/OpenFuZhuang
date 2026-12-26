@@ -102,7 +102,9 @@ export async function visuals(folder,parts,plans,job,models,report,choices,setti
     stats.examined++;
     let image;
     try{image=await job.sourcePicture(ref)}catch{stats.failed++;continue}
-    const file=(show||!rec.view&&!settings.noModel)?await prepare(image.hash,()=>image.blob,ref,!rec.view):null;
+    const permit=job.rights?.(image.hash,image.style,r.day);
+    const infer=!rec.view&&!settings.noModel&&st.tags.permitted(permit,'本机识别');
+    const file=(show&&st.tags.permitted(permit,'内部预览')||!show&&infer)?await prepare(image.hash,()=>image.blob,ref,infer):null;
     const decision={ref,hash:image.hash,style:image.style||'',view:image.view||'',approved:false};
     if(file?.suggestion){
       decision.suggestion=file.suggestion;

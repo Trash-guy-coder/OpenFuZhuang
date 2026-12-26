@@ -288,6 +288,7 @@ function makeAlbum(cat,engine,{zip,sha,notify=()=>{}},streams,imageCheck){
         report(rec.style,rec.view,rec.location,'同一原图指向多种类型或款号，请核实后只留正确位置');
       }
     }
+    const rights=cat.tags.rightsIndex(result.rows,book?.rows.values());
     const volumes=[];
     let index=0;
     function include(rec,manual,serial){
@@ -346,6 +347,7 @@ function makeAlbum(cat,engine,{zip,sha,notify=()=>{}},streams,imageCheck){
           counts.set(kind,serial);card.图片.push(include(rec,manual,serial));
         }
       }
+      if(card.图片.length)card.图片权限=Object.fromEntries(card.图片.map(p=>[p.SHA256,rights(p.SHA256,style,result.day)]));
       if(own.length){stats.review++;card.图片状态='待核'}
       else if(!card.图片.length){
         stats.missing++;card.图片状态='缺图';
@@ -353,6 +355,10 @@ function makeAlbum(cat,engine,{zip,sha,notify=()=>{}},streams,imageCheck){
       }else{stats.ready++;card.图片状态='已配图'}
     }
     stats.styles=styles.size;
+    stats.rightsPending=items.filter(p=>{
+      const grant=rights(p.SHA256,p.款号,result.day);
+      return !grant.uses.some(use=>cat.tags.permitted(grant,use));
+    }).length;
     result.photos={stats,items,issues,volumes,decisions,bareView,unassigned:queue.size,assigned:attachedCount};
     async function sourcePicture(ref){
       const rec=queue.get(ref)||allowed.get(ref);
@@ -365,6 +371,7 @@ function makeAlbum(cat,engine,{zip,sha,notify=()=>{}},streams,imageCheck){
     async function preview(id,edge=1100){
       const rec=allowed.get(id);
       assert(rec,'此图片不在本批可核对的范围内。');
+      assert(cat.tags.permitted(rights(rec.meta.hash,rec.style,result.day),'内部预览'),'当前图片未核准内部预览，请核对素材授权清单。');
       return imageCheck.thumbnail(rec.asset,edge,rec.meta);
     }
     // 单卷可用普通浏览器下载。合并大包只写入用户选定的流，介质不足时不能当作已完成。
@@ -396,7 +403,7 @@ function makeAlbum(cat,engine,{zip,sha,notify=()=>{}},streams,imageCheck){
       }
     }
     await cat.tags.identify(result,sha,!!options.forTagsOnly);
-    return {result,preview,volume,sourcePicture,queue};
+    return {result,preview,volume,sourcePicture,queue,rights};
   }
   return {organize,convention,indexLoose,cellFiles,photoCodes};
 }

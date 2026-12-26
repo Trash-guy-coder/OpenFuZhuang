@@ -219,6 +219,16 @@ function makeIntake(db,kit,cat,deps,streams,xlsxReader){
           digest=await sha(bytes);
           if(ext==='xls')({parts,skipped}=excel(bytes,ext,cellLinks));else parts=connector(bytes);
         }else fail('支持 XLSX、XLS、CSV、TSV、取数结果 JSON 及 JPG、PNG、WebP、图片 ZIP。ET 请另存 XLSX。');
+        // 仅识别本工具导出的销售汇总工作簿。对账页不能被二次解释为业务明细。
+        if(parts.some(p=>p.sheetLabel==='单品销售汇总'&&p.data[0].c.includes('日期口径'))&&
+            parts.some(p=>p.sheetLabel==='本批核对'&&p.data[0].c[0]==='核对项目')){
+          const helper=new Set(['字段核对','原文件核对','非明细行','SKU 核对','原行去向','本批核对','待核明细']);
+          parts=parts.filter(p=>{
+            if(!helper.has(p.sheetLabel))return true;
+            skipped.push('第 '+p.sheet+' 张为'+p.sheetLabel+'，未计入销售汇总'+(p.sheetLabel==='待核明细'?'，请回桌面单独复核':''));
+            return false;
+          });
+        }
         assert(parts.length,'没有可用记录。');
         for(const part of parts){
           assert(part.data.length>=2&&part.data.length-1<=limits.rows,'每张表需要表头和 1 至 120000 条明细。');

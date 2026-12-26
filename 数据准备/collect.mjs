@@ -92,7 +92,7 @@ async function local(c,folder,s){
   });
 }
 function sanitize(k,v){
-  check(typeof v==='string'&&v.length<=800&&!kit.unsafe(v,db.fields[k].type==='标识文本')&&
+  check(typeof v==='string'&&v.length<=800&&!kit.unsafe(v,db.fields[k].type==='标识文本',k)&&
     !/^[=+@]|^-(?!\d+(?:\.\d+)?$)|[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v.trim()),
     '发现可疑内容、公式或过长字段，请回源脱敏。整批停止。');
 }

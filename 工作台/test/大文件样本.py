@@ -52,6 +52,11 @@ def build(root, count, width, height, rows):
                                                           'x_offset': 6, 'y_offset': 6, 'object_position': 1})
         print('写入工作簿', count, flush=True)
         wb.close()
+    # 清单只对应本测试程序刚生成的纹理文件。
+    permits=['素材代号,授权版次,文件版本,授权依据,用途,权限范围,到期日,款号,文件摘要']
+    for i,(h,(code,_)) in enumerate(manifest.items()):
+        permits.append(f'IMG{i},V1,V1,SYNTH,内部预览、本机识别,内部预览、本机识别,2099-01-01,{code},{h}')
+    (root/'练习授权.csv').write_text('\n'.join(permits),encoding='utf-8-sig')
     (root / '期望.json').write_text(json.dumps(manifest), encoding='utf-8')
     with ZipFile(target) as z:
         assert len([n for n in z.namelist() if n.startswith('xl/media/')]) == len(manifest) == count

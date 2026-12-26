@@ -134,6 +134,8 @@ function renderJourney(host,data,options={}){
     el(main,'h4',row.采购单号+'　行 '+row.行号+' / '+row.交付批+'　'+row.交付节点);
     const parts=el(main,'div',null,'parts');
     part(parts,'原订量',row.订量==null?null:row.订量+row.单位);
+    part(parts,'约定交付点',row.交付点代号);part(parts,'实到',row.实到点代号?.join('、'));
+    part(parts,'实际加工厂',row.实际加工厂代号);part(parts,'跟单核对',row.交付点提示);
     part(parts,'首诺',row.首诺日);part(parts,'当前预计',row.当前预计日);
     if(row.首诺日)part(parts,'本批首诺日内合格',row.本批首诺日内合格量==null?null:row.本批首诺日内合格量+row.单位);
     if(row.已核部分合格量!=null)part(parts,'已核部分合格',row.已核部分合格量+row.单位);
@@ -153,7 +155,7 @@ function renderJourney(host,data,options={}){
           const e=eventById.get(refs[i]);if(!e)continue;
           const line=el(d,'div',null,'parts');reference(line,e.证据);
           if(e.日期)part(line,e.日期字段,e.日期);
-          for(const k of ['交期修订编号','修订序号','预计日','修订原因','采购状态','收退单号','动作','数量','合格量'])
+          for(const k of ['交期修订编号','修订序号','预计日','修订原因','采购状态','交付点代号','实到点代号','实际加工厂代号','收退单号','动作','数量','合格量'])
             if(e.原表[k])part(line,k,e.原表[k]);
         }
         if(i<refs.length){const next=btn(d,'继续查看',()=>{next.remove();add()})}

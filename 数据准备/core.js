@@ -24,7 +24,10 @@ function createKit(db) {
   const netSalesBasis = /^(?:净售|净销|净销售|净售件数|净销件数|净销售件数|净售数量|净销数量|净销售数量)$/;
   const isNetSalesBasis = v => typeof v === 'string' && netSalesBasis.test(v.normalize('NFKC').replace(/\s+/g, ''));
   const getSource = id => db.sources.find(x => x.id === id);
-  const unsafe = (s,code=false) => {
+  // 文件摘要中可能恰好出现连续 11 或 18 位数字。只在专用列识别完整十六进制摘要。
+  const imageDigest=(field,v)=>field==='文件摘要'&&typeof v==='string'&&v.length===64&&/^[0-9a-f]+$/i.test(v);
+  const unsafe = (s,code=false,field='') => {
+    if(imageDigest(field,s))return false;
     if (/(?:https?:\/\/|www\.|[@＠]|手机|电话|联系人|收件人|收货地址|身份证|银行卡|底价|成本价|工价|供应价|微信|密码|secret|token|(?:成本|核价|报价|单价|毛利|利润).{0,5}[\d￥¥]|(?:^|\D)1[3-9]\d(?:[\s-]?\d){8}(?!\d))/i.test(s)) return true;
     if (code && /^\d{18}$/.test(s)) return /^\d{6}(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{4}$/.test(s);
     return /(?:^|\D)\d{17}[\dxX](?!\d)/.test(s);
@@ -115,7 +118,7 @@ function createKit(db) {
           hold(line,'列数或单元格类型异常，检查原记录'); continue;
         }
         const r=Object.fromEntries(keys.map(k=>[k,row[names.indexOf(k)]?.trim()||null]));
-        if(Object.entries(r).some(([k,v])=>v && (v.length>800||unsafe(v,db.fields[k].type==='标识文本')||/^[=+@]|^-\D|[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v)))) {
+        if(Object.entries(r).some(([k,v])=>v && (v.length>800||unsafe(v,db.fields[k].type==='标识文本',k)||/^[=+@]|^-\D|[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v)))) {
           fail(src.name+'第 '+line+' 条疑含敏感内容、公式或过长字段。请在源表检查脱敏，整批未生成。');
         }
         const numKeys=['款号','开发号','SKU编码','条码','版次','稿件代号','评审事件号'];
@@ -179,6 +182,6 @@ function createKit(db) {
       matched,development:development.length,unmatched:unmatched.length,missingWhy};
     return {manifest,tables:{B02,D01},cards,development,unmatched,issues};
   }
-  return {decode,parse,headers,run,stamp,unsafe,recordKeys,reviewDay,isNetSalesBasis};
+  return {decode,parse,headers,run,stamp,unsafe,imageDigest,recordKeys,reviewDay,isNetSalesBasis};
 }
 if(typeof module!=='undefined') module.exports={createKit};

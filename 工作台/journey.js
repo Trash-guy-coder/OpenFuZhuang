@@ -24,12 +24,12 @@ function makeJourney(){
     T01:['样衣','封样日 实际回样日','打样单号 打样阶段 版次 版型号 样衣号 颜色 样衣尺码 样板状态 放行范围 打样数量 打样方式 供方代号 要求回样日 实际回样日 封样日 转款状态 转款确认日'],
     T02:['放码','','版型号 版次 部位 基码 目标尺码 档差 单位'],
     S04:['样衣流转','业务时间','样衣号 流转号 版次 动作 去向代号 应还日'],
-    S03:['面辅料','','版次 用料行号 部位 料号 色号 供料方式 单耗 单位 含损标记 缸号'],
+    S03:['面辅料','','版次 用料行号 部位 料号 色号 供料方式 单耗 单位 含损标记 缸号 用量口径 生产批次 用料范围 分母口径 结批状态 领料量 补领量 退料量 可回用余料 合格成衣件数'],
     S05:['备料','','需求批次 料号 需求日 需求量 物料可用量 预计入量 净需求量 色号 单位'],
-    M04:['商品决定','业务时间','决策号 颜色 渠道 结果 原因 批准量 上新日'],
+    M04:['商品决定','业务时间','决策号 颜色 渠道 结果 原因 批准量 上新日 首次实际可售日 可售依据 预售开始日'],
     M07:['订货','订货日','订货单号 原订货单号 轮次 门店代号 颜色 尺码 订货件数 季节 波段'],
-    'S02.order':['交期','修订时间','采购单号 行号 交付批 交付节点 供方代号 SKU编码 订量 单位 首诺日 预计日 交期修订编号 修订序号 修订原因 采购状态'],
-    'S02.receipt':['收退','业务时间','收退单号 收退行号 采购单号 行号 交付批 SKU编码 动作 数量 单位 合格量 原收货行号'],
+    'S02.order':['交期','修订时间','采购单号 行号 交付批 交付节点 供方代号 交付点代号 实际加工厂代号 SKU编码 订量 单位 首诺日 预计日 交期修订编号 修订序号 修订原因 采购状态'],
+    'S02.receipt':['收退','业务时间','收退单号 收退行号 采购单号 行号 交付批 SKU编码 动作 数量 单位 合格量 原收货行号 实到点代号 实际加工厂代号'],
     Q01:['生产','快照日 实际完工日','生产单号 SKU编码 供方代号 生产方式 计划完工日 实际完工日 完工数量 合格入库量 不合格入库量 单位'],
     Q02:['质检','检验日','检验单号 检验批 检验环节 SKU编码 检验数量 合格数 不合格数 样本量 样本不合格数 单位'],
     Q03:['工序','报工日','生产单号 汇报单号 工序 汇报数量 合格数 不合格数 单位'],
@@ -37,6 +37,7 @@ function makeJourney(){
     W01:['调拨','调拨日','调拨单号 调出仓 调入仓 SKU编码 调拨数量 调出数量 调入数量 单位'],
     L02:['直播过款','开始时间','账号代号 场次号 过款序号 结束时间 讲法摘要'],
     E01:['转化','业务日','平台 店铺 商品代号 流量来源 商品访客数 支付人数 支付件数 成交件数'],
+    'ERP-SKU':['经营','业务日','ERP来源 店铺 渠道 SKU编码 日期口径 销售日期 发货日期 支付日期 退款日期 退货日期 观察日 销售件数 销售数量 净销售件数 净销售数量 发货总量 赠品数量 支付件数 退货量 退款件数 退款数量 单位 销售口径确认'],
     M02:['经营','业务日','店铺 商品代号 SKU编码 统计口径 件数 观察日'],
     'compass-M02':['经营','业务日','店铺 商品代号 统计口径 件数 观察日'],
     'sycm-M02':['经营','业务日','店铺 商品代号 统计口径 件数 观察日'],
@@ -211,8 +212,17 @@ function makeJourney(){
           note='合格量按本批收退业务时间统计，首诺含当天。不能据此判定整单完结';
         }else note='存在退冲、未知动作或合格量缺失，回查原收退行';
       }
+      const points=unique(records.map(r=>r.values.交付点代号)),arrivals=unique(samples.map(r=>r.values.实到点代号));
+      const factories=unique([...records,...samples].map(r=>r.values.实际加工厂代号));
+      const locations=records.filter(r=>r.values.交付点代号);
+      const point=points.length===1?points[0]:points.length>1?schedule(locations).当前证据:null;
+      const agreed=points.length>1?locations.find(r=>r.id===point)?.values.交付点代号||null:point;
+      const review=[!agreed?(points.length?'交付点修订顺序待核':'未注明交付点，仅计供方'):'',
+        agreed&&arrivals.some(x=>x!==agreed)?'约定和实到不一致，请跟单核对':'',factories.length>1?'多家加工厂，分批归属待核':''].filter(Boolean);
       const paused=uncertain||stopped;
       summary.push({款号:label(first),...pick(v,nodeKeys),供方代号:suppliers.length===1?suppliers[0]:null,
+        交付点代号:agreed,实到点代号:arrivals,实际加工厂代号:factories.length===1?factories[0]:null,交付点提示:review.join('、'),
+        交付点记录:locations.map(r=>({证据:r.id,交付点代号:r.values.交付点代号})),
         订量:q.length===1?q[0]:null,首诺日:firstDate,...forecast,
         计入当前订量:confirmed?'0':paused?null:q[0],待核证据:holds,
         ...(paused?{已核部分合格量:known}:{}),
@@ -220,6 +230,65 @@ function makeJourney(){
         验收说明:paused?(confirmed?'撤单保留历史收退。':'待核期间仅列已核部分，暂停完整判定。')+note:note,变更及原单证据:records.map(r=>r.id),收退证据:samples.map(r=>r.id)});
     }
     return summary;
+  }
+  // 统一按 28 位小数转为整数，除法只在最后一步四舍五入。
+  function materialUsage(rows){
+    const groups=new Map(),result=[];
+    const scaled=s=>BigInt(s.split('.')[0]+(s.split('.')[1]||'').padEnd(28,'0')),scale=10n**28n;
+    const fmt=(n,d,places=6)=>{
+      const a=n<0n?-n:n,q=(a*10n**BigInt(places)*2n+d)/(2n*d);
+      const s=q.toString().padStart(places+1,'0');
+      return (n<0n&&q?'-':'')+(s.slice(0,-places)+'.'+s.slice(-places)).replace(/0+$/,'').replace(/\.$/,'');
+    };
+    const nums=['领料量','补领量','退料量','可回用余料'];
+    for(const r of rows)if(r.table==='S03'&&allowed(r)){
+      const id=key(r.values,['款号','版次','用料行号']);
+      if(!groups.has(id))groups.set(id,new Map());
+      const v=r.values;
+      groups.get(id).set(JSON.stringify([v.用量口径||'',v.生产批次||'']),r);
+    }
+    for(const g of groups.values())for(const r of g.values()){
+      const v=r.values;
+      if(v.用量口径!=='实耗')continue;
+      const find=type=>g.get(JSON.stringify([type,v.生产批次||'']))||g.get(JSON.stringify([type,'']));
+      const plan=find('计划'),approved=find('核定');
+      const q={款号:v.款号,版次:v.版次,用料行号:v.用料行号,部位:v.部位,料号:v.料号,生产批次:v.生产批次||null,单位:v.单位,
+        计划单耗:plan?.values.单耗??null,核定单耗:approved?.values.单耗??null,实耗单耗:v.单耗??null,
+        净耗料量:null,复算单耗:null,较计划增加:null,较计划偏差百分比:null,较核定增加:null,较核定偏差百分比:null,
+        计划证据:plan?.id||null,核定证据:approved?.id||null,实耗证据:r.id,提示:''};
+      result.push(q);
+      const notes=[];
+      let comparable=true;
+      if(nums.some(k=>v[k]!=null)||v.合格成衣件数!=null){
+        if(!v.生产批次||v.结批状态!=='已结批'||v.分母口径!=='合格成衣件数'||!v.单位||!v.含损标记||
+          !/^\d+$/.test(v.合格成衣件数||'')||BigInt(v.合格成衣件数)===0n||!nums.every(k=>v[k]!=null)){
+          notes.push('需已结批、完整领退料及正数合格成衣件数');comparable=false;
+        }else{
+          const [a,b,c,d]=nums.map(k=>scaled(v[k])),net=a+b-c-d;
+          if(net<0n){notes.push('净耗料量为负，请核对余料是否重复扣减');comparable=false}
+          else{
+            q.净耗料量=fmt(net,scale,28);
+            q.复算单耗=fmt(net,scale*BigInt(v.合格成衣件数));
+            if(q.实耗单耗!=null&&scaled(q.实耗单耗)!==scaled(q.复算单耗)){notes.push('原表与复算单耗不一致');comparable=false}
+            q.实耗单耗??=q.复算单耗;
+          }
+        }
+      }
+      if(!v.生产批次)notes.push('批次未注明，仅列原表对比');
+      if(v.结批状态&&v.结批状态!=='已结批'){notes.push('未结批，不定稿');comparable=false}
+      for(const [type,base] of [['计划',plan],['核定',approved]]){
+        const b=base?.values;
+        if(!comparable||b?.单耗==null||q.实耗单耗==null)continue;
+        if(['料号','部位','单位','含损标记','色号','用料范围','分母口径'].some(k=>(b[k]||'')!==(v[k]||''))){
+          notes.push(type+'口径不可比');continue;
+        }
+        const ref=scaled(b.单耗),diff=scaled(q.实耗单耗)-ref;
+        q['较'+type+'增加']=fmt(diff,scale,28);
+        if(ref>0n)q['较'+type+'偏差百分比']=fmt(100n*diff,ref,2);
+      }
+      q.提示=notes.join('、');
+    }
+    return result;
   }
   function report(rows){
     const events=[],orders=[],receipts=[],quarantine=new Map(),paths=new Set();
@@ -263,7 +332,7 @@ function makeJourney(){
     const plan=delivery(orders,receipts,quarantine);
     return {format:'openfuzhuang-history/1',...profile(rows),
       experience:{paths:paths.size,withReasons:covered.size,withoutReasons:paths.size-covered.size,hasMissing:missing.size},
-      timeline:events,delivery:plan};
+      timeline:events,delivery:plan,materials:materialUsage(rows)};
   }
   function write(files,data){
     const utf=s=>new TextEncoder().encode(s);
@@ -275,9 +344,10 @@ function makeJourney(){
       files['款式历程.jsonl']=lines(data.timeline);
       files['款式复盘.html']=utf(page(data));
     }
+    if(data.materials.length)files['用料核对.jsonl']=lines(data.materials);
     if(data.delivery.length)files['交期核对.jsonl']=lines(data.delivery);
     if(data.decisions)files['品牌经验.jsonl']=lines(data.timeline.filter(e=>e.路径));
   }
-  return {profile,report,write,purchaseKey,cancelled,activeOrder,liveIndex,liveReview};
+  return {profile,report,write,materialUsage,purchaseKey,cancelled,activeOrder,liveIndex,liveReview};
 }
 if(typeof module!=='undefined')module.exports={makeJourney};

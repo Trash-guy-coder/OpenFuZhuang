@@ -81,6 +81,7 @@ export function reportWorkbook(result,writeChunk){
       const used=fields.filter((k,i)=>i<3||mapped.has(k));
       fields.splice(0,fields.length,...used);
       fields.splice(3,0,'日期口径');
+      fields.push('ERP来源');
     }
     const title=reportName(id);
     const resolved=rows.some(r=>r.erp?.resolved);
@@ -89,7 +90,7 @@ export function reportWorkbook(result,writeChunk){
       where.set(r.id,[title,i+2]);
       const matched=r.erp?.resolved;
       const cleaned=values(r,fields);
-      if(id===erpSales)cleaned[3]=r.basis;
+      if(id===erpSales){cleaned[3]=r.basis;cleaned[fields.indexOf('ERP来源')]=run.source}
       return [...cleaned,...(resolved?[matched?.款号||'',matched?.颜色||'',matched?.尺码||'',matched?pos(r.erp.match):'']:[])];
     })],[],albumLinks(result,rows,fields));
   }

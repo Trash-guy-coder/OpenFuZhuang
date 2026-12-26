@@ -59,7 +59,13 @@ def synthetic(p,root):
         for i in range(31):
             add('EXTRA%02d'%i,'BAND','#%02x536a'%(36+i*5))
     (root/'清单.csv').write_text('\n'.join(rows),encoding='utf-8-sig')
-    return [root/'清单.csv',root/'原图.zip']
+    # 本测试生成的 49 张虚构图逐一登记，另测无授权时不识别。
+    with ZipFile(root/'原图.zip') as z:
+        permissions=['素材代号,授权版次,文件版本,授权依据,用途,权限范围,到期日,款号,文件摘要']
+        for i,name in enumerate(z.namelist()):
+            permissions.append(f'EX{i},V1,V1,SYNTH,内部预览、本机识别,内部预览、本机识别,2099-01-01,{name.split("_")[0]},{hashlib.sha256(z.read(name)).hexdigest()}')
+    (root/'练习授权.csv').write_text('\n'.join(permissions),encoding='utf-8-sig')
+    return [root/'清单.csv',root/'原图.zip',root/'练习授权.csv']
 
 
 def extract(file):
@@ -167,7 +173,9 @@ def check(browser,root):
     draw=browser.new_page(offline=True,viewport=dict(width=256,height=256))
     draw.screenshot(path=blank)
     draw.close()
-    load(known,blank);state('uncertain');key('Space')
+    permit=root/'空白图授权.csv'
+    permit.write_text('素材代号,授权版次,文件版本,授权依据,用途,权限范围,到期日,款号,文件摘要\nBLANK,V1,V1,SYNTH,内部预览、本机识别,内部预览、本机识别,2099-01-01,JK001,'+hashlib.sha256(blank.read_bytes()).hexdigest(),encoding='utf-8-sig')
+    load(known,blank,permit);state('uncertain');key('Space')
     assert L('.tgEnd h2').text_content()=='全部标完'
     key('v');state('empty')
     row=extract(download(lambda:click('excel')))[1]
@@ -241,11 +249,11 @@ def check(browser,root):
     subprocess.run([sys.executable,'-B',str(ROOT/'工作台'/'独立复核.py'),str(done/'common.zip')],check=True)
     skip,report=run('原表',photo,labeled)
     assert not (skip/'款式打标.html').exists() and not report['featureTags']['pending']
-    vacant,report=run('空白图',known,blank)
+    vacant,report=run('空白图',known,blank,permit)
     assert report['featureTags']['uncertain']==1
     jump(vacant/'款式打标.html');state('uncertain');key('Space')
     empty=download(lambda:click('save'))
-    cleared,r=run('选择留空',known,blank,opts=('--labels',str(empty)))
+    cleared,r=run('选择留空',known,blank,permit,opts=('--labels',str(empty)))
     assert not r['featureTags']['pending'] and not (cleared/'款式打标.html').exists()
     with ZipFile(cleared/'common.zip') as z:
         assert json.loads(z.read('款式证据.jsonl'))['特征留空'] is True
@@ -257,7 +265,7 @@ def check(browser,root):
         jump(args.tags)
         state('proposed')
         p.set_default_timeout(180000)
-        load(args.large/'大色码.xlsx',args.large/'大款图.xlsx')
+        load(args.large/'大色码.xlsx',args.large/'大款图.xlsx',args.large/'练习授权.csv')
         assert '15000' in L('.tgPosition').inner_text()
         assert L('.tgCode').inner_text()=='0000001'
         p.wait_for_function("()=>document.querySelectorAll('.tgThumbs img').length===6")

@@ -1,6 +1,6 @@
 'use strict';
 // 款式标签按原款号收一次。只提取白名单枚举，保留待定原因，不把备注、数字或陌生原文带进款卡。
-function makeStyleTags(){
+function makeStyleTags(exampleRights){
   const features=['基础款','图案款','质感款','结构款'];
   const roles=['引流款','动销款','利润款'];
   const format='galaxy-style-tags/1';
@@ -42,12 +42,19 @@ function makeStyleTags(){
     card.角色来源=reason?'待补':'原表';
     const validFeaturesList=features.filter(k=>data?.features.has(k));
     const colorEntries=data?[...data.byColor.entries()].map(([color,v])=>({颜色:color,特征:features.filter(k=>v.features.has(k)),证据:v.refs[0]})):[];
-    if(colorEntries.length)card[Symbol.for('ofz.colorEvidence')]=colorEntries;
+    const sizeEntries=data?[...data.byColor].flatMap(([,v])=>v.sizes):[];
+    const sizeConflict=!!data&&[...data.byColor.values()].some(v=>!v.additive&&new Set(v.sizes.map(x=>x.特征.join('、'))).size>1);
+    if(colorEntries.length)card[Symbol.for('ofz.colorEvidence')]=sizeEntries.length?sizeEntries:colorEntries;
     const colorSigs=new Set(colorEntries.map(x=>x.特征.join('、')));
     const colorConflict=colorEntries.length>1&&colorSigs.size>1;
     const blankOnlyColors=data?[...data.blankColors].filter(c=>!data.byColor.has(c)):[];
     const unknownFeature=!!data?.unknownFeature;
-    if(colorConflict){
+    if(sizeConflict){
+      card.款式特征=[];card.特征来源='';
+      card.特征待核=true;
+      card.特征待核原因=unknownFeature?'同款同色尺码特征不一致且含未映射词':'同款同色尺码特征不一致';
+      card.色款特征差异=sizeEntries;
+    }else if(colorConflict){
       // 同款异色存在不同特征时，保留各方白名单证据，不自动求并集作为真值。
       card.款式特征=[];
       card.特征来源='';
@@ -103,8 +110,13 @@ function makeStyleTags(){
       let colorAdded=false;
       if(color){
         if(input.features.length){
-          if(!g.byColor.has(color)){g.byColor.set(color,{features:new Set(),refs:[]});colorAdded=true}
+          if(!g.byColor.has(color)){g.byColor.set(color,{features:new Set(),refs:[],sizes:[],additive:true});colorAdded=true}
           const slot=g.byColor.get(color);
+          const size=row.values.尺码;
+          if(size){
+            slot.sizes.push({颜色:color,尺码:size,特征:features.filter(k=>input.features.includes(k)),证据:row.id});
+            slot.additive&&=row.values.特征填写方式==='逐行补充且各尺码设计相同';
+          }
           const prevSize=slot.features.size;
           for(const k of input.features)slot.features.add(k);
           if(slot.features.size>prevSize||!slot.refs.length){slot.refs.push(row.id);colorAdded=true}
@@ -120,9 +132,44 @@ function makeStyleTags(){
   const base=c=>({role:c.款式角色||'',features:c.款式特征||[]});
   const current=(c,edits)=>edits.get(c.款号)||base(c);
   // 严格使用本批确认为此款的原图。未配图、旧库缩略图、参考图不参与识别。
+  // 同一款式的授权互不继承。授权清单每行绑定一个文件，合同代号可重复。
+  const uses=['内部预览','本机识别','外部模型','训练','公开展示'];
+  const useNames={'预览':'内部预览','仅限预览':'内部预览','本机AI识别':'本机识别','AI训练':'训练'};
+  function purposes(raw){
+    const labels=String(raw||'').split(/[、,，;；|/\s]+/).filter(Boolean).map(s=>Object.hasOwn(useNames,s)?useNames[s]:s);
+    return labels.every(s=>uses.includes(s))?new Set(labels):new Set();
+  }
+  const today=()=>new Date(Date.now()+28800000).toISOString().slice(0,10);
+  function rightsIndex(rows=[],prior=[]){
+    const map=new Map();
+    for(const list of [prior,rows])for(const r of list){
+      if(r.table!=='D03'||r.status==='dupe')continue;
+      const v=r.values,h=v?.文件摘要?.toLowerCase();
+      if(!h)continue;
+      const ok=r.status==='ok'&&r.zone==='common'&&!r.skip&&!r.frozen&&!r.redacted&&!r.blocked&&
+        v.款号&&v.素材代号&&v.授权版次&&v.文件版本&&v.授权依据&&v.到期日&&/^[a-f\d]{64}$/.test(h);
+      const requested=purposes(v.用途),permitted=purposes(v.权限范围);
+      const entry={style:v.款号,asset:v.素材代号,version:v.文件版本,license:v.授权版次,
+        from:v.生效日||'',until:v.到期日,uses:ok?uses.filter(k=>requested.has(k)&&permitted.has(k)):[]};
+      // 同一文件遇到多套冲突凭据，等待负责人核清，不能任选一份扩大用途。
+      const prev=map.get(h);
+      map.set(h,prev===undefined||JSON.stringify(prev)===JSON.stringify(entry)?entry:null);
+    }
+    return (hash,style,day=today())=>{
+      // 仅随项目发布的自绘或 CC0 练习文件。逐字节匹配，用户给出的 D03 优先。
+      if(!map.has(hash)&&exampleRights&&Object.hasOwn(exampleRights.files,hash))
+        return {status:'公开练习',uses:exampleRights.uses,from:'',until:exampleRights.until};
+      const a=map.get(hash);
+      if(!a||style&&a.style!==style||!a.uses.length)return {status:'授权待核',uses:[]};
+      if(a.from&&day<a.from||day>=a.until)return {status:day>=a.until?'授权到期':'尚未生效',uses:[]};
+      return {status:'已核',uses:a.uses,from:a.from,until:a.until};
+    };
+  }
+  const permitted=(permit,use,day=today())=>!!permit?.uses?.includes(use)&&(!permit.from||permit.from<=day)&&day<permit.until;
+  const allows=(card,hash,use)=>permitted(card.图片权限?.[hash],use);
   function inputs(c){
     if(c.图片状态!=='已配图'||c.特征来源||c.特征待核||c.款式特征?.length)return [];
-    const pics=(c.图片||[]).filter(p=>Math.min(p.宽,p.高)>=96&&p.SHA256&&
+    const pics=(c.图片||[]).filter(p=>allows(c,p.SHA256,'本机识别')&&Math.min(p.宽,p.高)>=96&&p.SHA256&&
       ['平铺图','模特上身多视角','设计细节图'].includes(p.图片类型));
     return pics.some(p=>p.图片类型!=='设计细节图')?pics:[];
   }
@@ -293,7 +340,7 @@ function makeStyleTags(){
     const edits=read(result,data);
     return {...result,cards:result.cards.map(c=>project(c,edits))};
   }
-  return {features,roles,label,columns,extract,collect,fill,base,current,advance,update,project,counts,statusSummary,featureVector,matrix,identify,file,read,apply,
+  return {rightsIndex,permitted,allows,uses,today,features,roles,label,columns,extract,collect,fill,base,current,advance,update,project,counts,statusSummary,featureVector,matrix,identify,file,read,apply,
     inputs,basis,eligible,reviewable,done,decide,featurePending,featureCounts,widths,validReview,verdict};
 }
 if(typeof module!=='undefined')module.exports={makeStyleTags};

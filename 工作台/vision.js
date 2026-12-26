@@ -35,12 +35,18 @@ function makeVision(ai,cat,imageCheck,notify=()=>{}){
     cat.assert(blob&&/^image\/(?:jpeg|png|webp)$/.test(blob.type)&&blob.size<=32*1024*1024,'请选择本机 JPG、PNG 或 WebP 静态图。');
     return readAsset({size:blob.size,read:async()=>new Uint8Array(await blob.arrayBuffer())});
   }
+  function licensed(book,current){
+    const rights=cat.tags.rightsIndex(current?.result?.rows,book?.rows.values());
+    return (hash,style)=>{const grant=rights(hash,style,current?.result?.day);
+      return cat.tags.permitted(grant,'本机识别')&&cat.tags.permitted(grant,'内部预览')};
+  }
   function entries(book,current,memo){
+    const can=licensed(book,current);
     const refs=new Map();
-    if(book)for(const p of book.photos.values())if(p.feature)refs.set(p.hash,p);
+    if(book)for(const p of book.photos.values())if(p.feature&&can(p.hash,p.style))refs.set(p.hash,p);
     for(const p of current?.result?.photos?.items||[]){
       const sig=memo.get(p.SHA256);
-      if(sig)refs.set(p.SHA256,{style:p.款号,view:p.角度,hash:p.SHA256,feature:sig});
+      if(sig&&can(p.SHA256,p.款号))refs.set(p.SHA256,{style:p.款号,view:p.角度,hash:p.SHA256,feature:sig});
     }
     return refs;
   }
@@ -48,7 +54,9 @@ function makeVision(ai,cat,imageCheck,notify=()=>{}){
     const had=entries(book,null,memo);
     let n=0,skipped=0;
     const next=[];
+    const can=licensed(book,current);
     for(const p of possible){
+      if(!can(p.SHA256,p.款号)){skipped++;continue}
       if(had.has(p.SHA256))memo.set(p.SHA256,had.get(p.SHA256).feature);
       if(!memo.has(p.SHA256))next.push(p);
     }
@@ -61,7 +69,7 @@ function makeVision(ai,cat,imageCheck,notify=()=>{}){
       else memo.set(p.SHA256,await feature(src));
       notify('提取本机图像特征',++n,count);
     }
-    return {built:n-skipped,skipped,pending:next.length-n};
+    return {built:next.slice(0,n).filter(p=>memo.get(p.SHA256)).length,skipped,pending:next.length-n};
   }
   function nearest(src,sig,refs){
     const best=new Map();
@@ -75,6 +83,7 @@ function makeVision(ai,cat,imageCheck,notify=()=>{}){
   }
   async function query(src,book,current,memo,excludeSelf=false){
     const refs=entries(book,current,memo);
+    cat.assert(licensed(book,current)(src.hash,src.style),'请先核准该图片的内部预览和本机识别用途。');
     const exact=refs.get(src.hash);
     const sig=exact?.feature||await feature(src);
     if(excludeSelf)refs.delete(src.hash);
@@ -91,6 +100,6 @@ function makeVision(ai,cat,imageCheck,notify=()=>{}){
       /^(商品主图|商品图片|产品主图|商品图|款图|款式图|主图|货品图片|宝贝图片|产品图片|主图片)$/.test(cat.fold(labels[x.col])));
     return found.length===1?found[0].asset:null;
   }
-  return {query,similarity,nearest,index,readAsset,rowImage,entries,fromFile};
+  return {licensed,query,similarity,nearest,index,readAsset,rowImage,entries,fromFile};
 }
 if(typeof module!=='undefined')module.exports={makeVision};

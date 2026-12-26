@@ -87,7 +87,7 @@ test('C1 反例B: 9月已存在款在12月修订标签、换图、改色码及�
   // 9 月批次：K17（黑/M）、V1 评审、主图 A、标签 基础款 + 动销款
   const sepB02='款号,SKU编码,颜色,尺码,款名,款式角色,款式特征\nK17,K17M,黑,M,九月外套,动销款,基础款';
   const sepD01='款号,版次,评审时间,结果,原因\nK17,V1,2026-09-05 10:00:00,通过,版型利落';
-  const parts1=await s.loadBatch([csv('b02.csv',sepB02),csv('d01.csv',sepD01),{name:'K17_正面平铺图.png',bytes:imgA}]);
+  const parts1=await s.loadBatch([csv('b02.csv',sepB02),csv('d01.csv',sepD01),csv('rights.csv','素材代号,文件版本,授权版次,款号,文件摘要,用途,权限范围,到期日,授权依据\nA,V1,V1,K17,'+hashA+',训练,训练,2099-01-01,DEMO'),{name:'K17_正面平铺图.png',bytes:imgA}]);
   const plans1=s.defaults(parts1);
   const org1=await s.organize(parts1,plans1,{scope:'BrandC',day:'2026-09-10',book:lib.book});
   const ev1=s.registry.buildEvent(lib.book,org1.result,parts1,plans1,new Map(),{},undefined,{at:'2026-09-10T02:00:00Z'});
@@ -242,7 +242,7 @@ test('C2+B1: 计划上新日与首次实际可售日区分、[D0,D0+120) 窗口�
     'K20,K20-B-M,黑,M,未知工艺款,利润款,图案款、绗缝'
   ].join('\n');
   const m04='决策号,业务时间,款号,颜色,渠道,结果,上新日\nDEC1,2026-08-20 10:00:00,K17,黑,天猫,批准,2026-08-28\nDEC2,2026-08-20 10:00:00,K18,黑,天猫,批准,2026-09-01';
-  // K17 有 2026-09-01 首次实际可售库存快照（晚于计划上新日 08-28），09-03 缺货；K18 无任何实际可售证据
+  // K17 有独立核实的 2026-09-01 实际可售日和库存快照（晚于计划上新日 08-28），09-03 缺货；K18 无任何实际可售证据
   const m01=[
     '货主代号,仓代号,SKU编码,快照时间,库存量,可售量,单位',
     'O1,W1,K17-B-M,2026-09-01 09:00:00,20,20,件',
@@ -282,7 +282,7 @@ test('C2+B1: 计划上新日与首次实际可售日区分、[D0,D0+120) 窗口�
   // 8 月 26 日预测输入冻结，分别测无 outcomeAsOf、未满 120 天和满 120 天事后结果
   const inputsOnly=await s.freeze.freezeAt(book,{asOf:'2026-08-26T23:59:59+08:00',timeZone:'Asia/Shanghai',ruleVersion:'v1'});
   const withFull120=await s.freeze.freezeAt(book,{asOf:'2026-08-26T23:59:59+08:00',outcomeAsOf:'2027-01-05T23:59:59+08:00',
-    timeZone:'Asia/Shanghai',ruleVersion:'v1',refundBackfillCutoff:'2027-01-05'});
+    timeZone:'Asia/Shanghai',ruleVersion:'v1',actualSellableDays:{K17:'2026-09-01'},refundBackfillCutoff:'2027-01-05'});
   // 预测输入与内容签名严禁受事后结果影响
   assert.equal(withFull120.contentHash,inputsOnly.contentHash);
   assert.deepEqual(withFull120.predictionInputs,inputsOnly.predictionInputs);
@@ -313,7 +313,7 @@ test('C2+B1: 计划上新日与首次实际可售日区分、[D0,D0+120) 窗口�
   assert.equal(k18Out.launch.d0Source,'planned_only_proxy');
 
   // 观察未满 120 天单独汇报，不混同于缺日或零销量
-  const immature=s.metrics.compute120DayOutcome('K17',[...book.rows.values()],{timeZone:'Asia/Shanghai',outcomeAsOf:'2026-09-10T23:59:59+08:00'});
+  const immature=s.metrics.compute120DayOutcome('K17',[...book.rows.values()],{timeZone:'Asia/Shanghai',outcomeAsOf:'2026-09-10T23:59:59+08:00',actualSellableDays:{K17:'2026-09-01'}});
   assert.equal(immature.window.complete,false);
   assert.equal(immature.completeness.maturity,'incomplete_window');
   assert.equal(immature.window.observedCalendarDays,10);

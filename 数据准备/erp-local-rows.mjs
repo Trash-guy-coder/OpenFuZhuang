@@ -65,12 +65,12 @@ export function cleanSales(selected,day){
       const v=r.values;
       for(const k of salesFields){
         const src=Object.hasOwn(plan.map,k)?c[plan.map[k]]:plan.fixed[k];
-        const kind=['业务日','销售日期'].includes(k)?'day':['单位','币种'].includes(k)?'text':k.endsWith('金额')?'money':quantity.includes(k)||k==='统计时库存量'?'qty':'id';
+        const kind=['业务日','销售日期','支付日期','退款日期','退货日期','观察日'].includes(k)?'day':['单位','币种','渠道','销售口径确认'].includes(k)?'text':k.endsWith('金额')?'money':quantity.includes(k)||k==='统计时库存量'?'qty':'id';
         v[k]=cell(src,k,r,kind);
       }
       if(!v.SKU编码||!v.业务日||!v.店铺)issue(r,'缺少业务日、店铺或 SKU 编码');
       if(v.业务日&&v.业务日>day)issue(r,'业务日晚于截止日');
-      if(v.销售日期&&v.销售日期>day)issue(r,'销售日期晚于截止日');
+      for(const k of ['销售日期','支付日期','退款日期','退货日期','观察日'])if(v[k]&&v[k]>day)issue(r,k+'晚于截止日');
       if(!quantity.some(k=>v[k]!=null))issue(r,'没有可核实的数量，留空不能当作零');
       if(quantity.some(k=>v[k]?.includes('.')&&(k.endsWith('件数')||['件','双','套','个','条','箱'].includes(v.单位))))
         issue(r,'计件单位出现小数，请核实');
@@ -82,7 +82,7 @@ export function cleanSales(selected,day){
       if(r.errors.length)hold(r,r.errors.join('，'));
       delete r.errors;
       if(!v.SKU编码||!v.业务日||!v.店铺)continue;
-      const key=JSON.stringify([r.basis,v.店铺,v.业务日,v.仓代号,v.SKU编码]);
+      const key=JSON.stringify([r.basis,v.店铺,v.业务日,v.仓代号,v.SKU编码,v.渠道,v.观察日]);
       if(!groups.has(key))groups.set(key,[]);
       // 额外列的差异也阻止折叠。仅用于这次判重，不写出额外列。
       const extra=c.flatMap((x,i)=>used.has(i)||!val(x)?[]:[[n.t[i],x]]);

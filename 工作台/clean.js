@@ -36,7 +36,7 @@ function makeCleaner(db,kit,cat) {
     assert(plain(a)&&Object.keys(a).every(k=>['set','reason','skip'].includes(k))&&reasons.includes(a.reason)&&
       (a.skip===undefined||typeof a.skip==='boolean')&&plain(a.set),'人工操作格式有误。');
     for(const [k,v] of Object.entries(a.set)){
-      assert(s.fields.includes(k)&&!(s.basis&&k==='统计口径')&&typeof v==='string'&&!unsafeValue(v,isId(k)),'修正内容涉及受保护字段、疑似敏感信息或公式。请回源核实。');
+      assert(s.fields.includes(k)&&!(s.basis&&k==='统计口径')&&typeof v==='string'&&!unsafeValue(v,isId(k),k),'修正内容涉及受保护字段、疑似敏感信息或公式。请回源核实。');
     }
   }
   function normalized(k,raw,r,s,ctx,rules) {
@@ -109,6 +109,7 @@ function makeCleaner(db,kit,cat) {
     if(v!==trim)r.steps.push(k+(mapped?' 人工对照':' 规范格式'));
     return v;
   }
+  let salesMetrics;
   function checkRow(s,r,ctx) {
     const v=r.values;
     const missing=s.req.filter(k=>!v[k]);
@@ -133,7 +134,21 @@ function makeCleaner(db,kit,cat) {
         if(!v.原因)note(r,'评审原因未说明，保留空值');
         if(v.转款状态&&(!v.开发号||!v.款号))note(r,'缺少转款两端编号，保留原稿');
         break;
-      case 'D03':if(!v.到期日||v.到期日<=ctx.day)note(r,'授权到期或期限未核，不复用素材');break;
+      case 'ERP-SKU':{
+        if(v.销售口径确认!=='已核实')add(r,'请核对店铺、SKU、日期及净售定义后确认销售口径');
+        if(!['业务日','销售日期','发货日期','支付日期'].includes(v.日期口径))add(r,'日期口径不明');
+        const facts=salesMetrics??=(typeof makeMetrics==='function'?makeMetrics:require('./metrics.js').makeMetrics)(db,cat);
+        const err=facts.erpIssue(v);
+        if(err)add(r,err);
+        break;
+      }
+      case 'D03':
+        if(v.文件摘要){
+          v.文件摘要=v.文件摘要.toLowerCase();
+          if(!/^[a-f0-9]{64}$/.test(v.文件摘要))add(r,'图片摘要须为原文件 SHA256');
+        }
+        if(!v.文件摘要||!v.授权依据||!v.文件版本||!v.款号)note(r,'逐图授权待核，请按图片摘要、款号、文件版本和授权依据绑定');
+        if(!v.到期日||v.到期日<=ctx.day)note(r,'授权到期或期限未核，不复用素材');break;
       case 'S02.order':
         if(journey.cancelled(v)){
           r.cancelReview='采购撤单待跟单确认，暂停当前敞口与交期判断';note(r,r.cancelReview);
@@ -153,7 +168,11 @@ function makeCleaner(db,kit,cat) {
         if(v.合格量&&+v.合格量>+v.数量)add(r,'合格量超过本行数量');
         if(/冲回|冲销/.test(v.动作)&&!v.原收货行号)add(r,'冲回需对应原收货行');
         break;
-      case 'S03':if(v.单耗&&(!v.单位||!v.含损标记))add(r,'单耗需同时有单位和含损标记');break;
+      case 'S03':
+        if(v.用量口径&&!['计划','核定','实耗'].includes(v.用量口径))add(r,'用量口径请核对计划、核定或实耗');
+        if(v.用量口径==='实耗'&&!v.生产批次)note(r,'生产批次未注明，仅保留原表，不跨批累计');
+        if(v.单耗&&!v.用量口径)note(r,'用量口径未明，不能推定计划或实耗');
+        if(v.单耗&&(!v.单位||!v.含损标记))add(r,'单耗需同时有单位和含损标记');break;
       case 'M01':if(Number(v.库存量)<0)add(r,'负库存请回仓库核查，未改成零');break;
       case 'M03':if(!v.成本||!v.净收入||!v.渠道费)note(r,'财务项不齐，不估算利润');break;
       case 'C02':
@@ -496,7 +515,7 @@ function makeCleaner(db,kit,cat) {
           add(r,'明细列数与表头不符，请检查原表');r.frozen=true;r.redacted=true;
           for(const k of [...s.keys,...s.either]){
             const raw=row.c[p.map[k]];
-            if(typeof raw==='string'&&!unsafeValue(raw,isId(k)))r.values[k]=raw.trim()||null;
+            if(typeof raw==='string'&&!unsafeValue(raw,isId(k),k))r.values[k]=raw.trim()||null;
           }
           continue;
         }
@@ -525,7 +544,7 @@ function makeCleaner(db,kit,cat) {
         for(const k of s.fields){
           if(k==='原因'&&split)continue;
           const raw=own(p.map,k)?row.c[p.map[k]]:p.fixed[k]??(s.basis&&k==='统计口径'?s.basis:'');
-          if(typeof raw==='string'&&unsafeValue(raw,isId(k))){
+          if(typeof raw==='string'&&unsafeValue(raw,isId(k),k)){
             rejected=true;
             if(s.keys.includes(k))original[k]=null;
           }else original[k]=raw;
@@ -591,6 +610,11 @@ function makeCleaner(db,kit,cat) {
     for(const r of rows)if(r.table==='Q01'&&r.status==='ok')r.productionReview=business.completion(r.values);
     const batch={scope,day,rows};
     linker.bind(batch,options);
+    if(rows.some(r=>r.table==='ERP-SKU')){
+      const sales=(salesMetrics??=(typeof makeMetrics==='function'?makeMetrics:require('./metrics.js').makeMetrics)(db,cat))
+        .aggregateSales(rows.filter(r=>r.table==='ERP-SKU'),{cutoffDay:day});
+      batch.erpSales={audit:sales.erpAudit,facts:sales.facts,discrepancies:sales.discrepancies};
+    }
     if(rows.some(r=>['M02','sycm-M02','compass-M02'].includes(r.table))){
       const metrics=(typeof makeMetrics==='function'?makeMetrics:require('./metrics.js').makeMetrics)(db,cat);
       batch.reconciliation=metrics.salesCheck(rows);
@@ -624,12 +648,16 @@ function makeCleaner(db,kit,cat) {
       const incomingSkus=new Set(c.色码.map(x=>x.SKU编码));
       const remaining=new Set(options.book.cards.get(c.款号).skus
         .filter(r=>!incomingSkus.has(r.values.SKU编码)).map(r=>r.values.颜色));
+      const retainedSizes=new Set(options.book.cards.get(c.款号).skus.filter(r=>!incomingSkus.has(r.values.SKU编码))
+        .map(r=>JSON.stringify([r.values.颜色,r.values.尺码])));
+      const sizes=(old.colors||[]).filter(x=>colors.has(x.颜色)&&(x.尺码?retainedSizes.has(JSON.stringify([x.颜色,x.尺码])):remaining.has(x.颜色)));
+      const mismatch=sizes.some(x=>x.特征.join('、')!==c.款式特征.join('、'));
       const other=(old.colors||[]).filter(x=>!colors.has(x.颜色)&&remaining.has(x.颜色));
       // 分两批提交的黑色和白色也要互核。缺列不撤销之前的待核。
-      if(old.hold||incoming.length&&other.some(x=>x.特征.join('、')!==c.款式特征.join('、'))){
+      if(old.hold||mismatch||incoming.length&&other.some(x=>x.特征.join('、')!==c.款式特征.join('、'))){
         c.特征待核=true;
-        c.特征待核原因=old.hold?.reason||'同款异色特征不一致';
-        c.色款特征差异=old.hold?.colors||[...other,...incoming];
+        c.特征待核原因=old.hold?.reason||(mismatch?'同款同色尺码特征不一致':'同款异色特征不一致');
+        c.色款特征差异=old.hold?.colors||[...other,...sizes,...incoming];
         c.款式特征=[];c.特征来源='';
       }
     }

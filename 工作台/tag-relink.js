@@ -11,7 +11,7 @@ let featureStream;
 function startFeatures(data){
   const cards=[],index=new Map();
   for(const t of data.tasks.slice(0,3)){
-    cards[t.card]={款号:t.style,图片状态:'已配图',图片:t.inputs};
+    cards[t.card]={款号:t.style,图片状态:'已配图',图片:t.inputs,图片权限:t.rights};
     for(const p of t.inputs)index.set(p.SHA256,{style:t.style,view:p.角度});
   }
   const job={result:{cards,tagProof:data.proof},async sourcePicture(hash){

@@ -98,11 +98,11 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
       if(m.hold||m.empty||m.features){
         assert([m.hold,m.empty,m.features].filter(Boolean).length===1&&(!m.empty||m.empty===true),'特征状态冲突。');
         const colors=m.hold?.colors||m.colors||[];
-        assert(Array.isArray(colors)&&colors.every(c=>plain(c)&&safe(c.颜色)&&safe(c.证据)&&Array.isArray(c.特征)&&
+        assert(Array.isArray(colors)&&colors.every(c=>plain(c)&&safe(c.颜色)&&(!c.尺码||safe(c.尺码))&&safe(c.证据)&&Array.isArray(c.特征)&&
           eq(c.特征,cat.tags.features.filter(k=>c.特征.includes(k)))),'色款特征依据无效。');
         delete next.features;delete next.empty;delete next.hold;delete next.colors;
         if(m.hold){
-          assert(['同款异色特征不一致','同款异色特征不一致且含未映射词','原表存在未映射特征词'].includes(m.hold.reason),'特征待核原因异常。');
+          assert(['同款同色尺码特征不一致','同款同色尺码特征不一致且含未映射词','同款异色特征不一致','同款异色特征不一致且含未映射词','原表存在未映射特征词'].includes(m.hold.reason),'特征待核原因异常。');
           next.hold={reason:m.hold.reason,colors};
         }else if(m.empty)next.empty=true;
         else if(colors.length)next.colors=colors;
@@ -131,7 +131,7 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
   function validate(r){
     const s=catalog[r.table];
     assert(s?.zone==='common'&&r.status==='ok'&&r.zone==='common'&&plain(r.values)&&!r.errors?.length&&
-      !r.frozen&&!r.redacted&&Object.entries(r.values).every(([k,v])=>s.fields.includes(k)&&(v===null||typeof v==='string'&&!unsafeValue(v,db.fields[k].type==='标识文本'))),'仅允许已核对的普通业务资料入库。');
+      !r.frozen&&!r.redacted&&Object.entries(r.values).every(([k,v])=>s.fields.includes(k)&&(v===null||typeof v==='string'&&!unsafeValue(v,db.fields[k].type==='标识文本',k))),'仅允许已核对的普通业务资料入库。');
     assert(s.req.every(k=>r.values[k])&&(!s.either.length||s.either.some(k=>r.values[k])),'款式库记录缺少标识。');
     if(r.firstMatch!==undefined)assert(['auto','rule','unbound','unknown'].includes(r.firstMatch),'首次配款判定无效。');
     if(r.chosen)assert(safe(r.chosen.style)&&r.chosen.style,'无效的人工配款。');
@@ -561,6 +561,8 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
   }
   function detail(book,{query='',page=0,style='',offset=0,mode='styles',day}={}){
     const asOf=queryDay(book,day);
+    const grants=cat.tags.rightsIndex(book.rows.values());
+    const preview=p=>p.feature&&cat.tags.permitted(grants(p.hash,p.style,asOf),'内部预览');
     const txt=cat.fold(query).slice(0,70),list=[],limit=12;
     let count=0;
     const info=summarize(book);
@@ -577,12 +579,12 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
         list.push({...r,...history,day:event.day,sha:event.sources.find(s=>s.part===r.id.split('/')[1].split('-')[0])?.sha256});
       }
       return {info,entity:entity?{no:entity.no,name:entity.name,skus:entity.skus.length,tables:entity.tables,labels:entity.labels,
-        images:imageRows(entity.images,(x,type,serial)=>({angle:x.view,type,serial,sha:x.hash,thumb:x.feature?.thumb||'',origin:x.proof}))}:null,rows:list,count};
+        images:imageRows(entity.images,(x,type,serial)=>({angle:x.view,type,serial,sha:x.hash,thumb:preview(x)?x.feature.thumb:'',origin:x.proof}))}:null,rows:list,count};
     }
     for(const c of book.cards.values()){
       if(txt&&!cat.fold(c.no+' '+c.name).includes(txt)&&!c.skus.some(r=>cat.fold(r.values.SKU编码).includes(txt)))continue;
       if(count++<page*limit||list.length>=limit)continue;
-      list.push({no:c.no,name:c.name,skus:c.skus.length,rows:c.refs.length,photos:c.images.length,thumb:c.images.find(x=>x.feature)?.feature.thumb,review:c.tables.D01||0});
+      list.push({no:c.no,name:c.name,skus:c.skus.length,rows:c.refs.length,photos:c.images.length,thumb:c.images.find(preview)?.feature.thumb,review:c.tables.D01||0});
     }
     return {info,styles:list,count};
   }
@@ -633,8 +635,16 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     if(pending.length)wb.sheet('过款待核',[['证据','问题'],...pending.map(r=>[r.id,r.liveReview])]);
     if(production.length)wb.sheet('完工待核',[['证据','完工数量','合格入库量','不合格入库量','单位','原因','计入合格率分母'],
       ...production.map(r=>[r.id,r.values.完工数量,r.values.合格入库量,r.values.不合格入库量,r.values.单位,r.productionReview,'否'])]);
-    files['款式目录.xlsx']=wb.finish();
     const flow=engine.journey.report([...book.rows.values()]);
+    if(flow.materials.length){
+      const fields=Object.keys(flow.materials[0]);
+      wb.sheet('用料核对',[fields,...flow.materials.map(m=>fields.map(k=>m[k]))]);
+    }
+    if(flow.delivery.length){
+      const fields=['采购单号','行号','交付批','交付节点','供方代号','交付点代号','实到点代号','实际加工厂代号','交付点提示','计入当前订量','本批合格量','验收说明'];
+      wb.sheet('交期核对',[fields,...flow.delivery.map(p=>fields.map(k=>Array.isArray(p[k])?p[k].join('、'):p[k]))]);
+    }
+    files['款式目录.xlsx']=wb.finish();
     if(flow.events||flow.modes.length)engine.journey.write(files,flow);
     files['批次索引.json']=encoder.encode(JSON.stringify({范围:'配款统计覆盖累计库，当前可用记录另按查询日和场次筛选。供企业内部使用，不含原图、缩略图、受限表或模型向量。',汇总:summary,查询日:asOf,当前可用行数:active.length,失效答复:history.length,过款待核:pending.length,批次:book.events.map(({brand,saleReviews,purchaseHolds,...info})=>info)},null,2));
     const current=r=>({证据:r.id,表:r.table,记录:r.values,款号:label(r)||null,配款:r.link||null,...(r.firstMatch?{首次配款:r.firstMatch}:{}),未配原因:r.unbound||null,

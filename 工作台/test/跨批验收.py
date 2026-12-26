@@ -99,7 +99,10 @@ def rows(pack,key):
 def test(p,folder):
     start(p,folder);shot('01-home')
     enter(True);shot('02-new')
-    load([csv(first),csv(cross,1),csv(review,2),csv(finance,3),{'name':'品牌原图.zip','mimeType':'application/zip','buffer':args.images.read_bytes()}])
+    variant=resized(photo)
+    assert hashlib.sha256(variant).digest()!=hashlib.sha256(photo).digest()
+    grant='素材代号,授权版次,文件版本,授权依据,用途,权限范围,到期日,款号,图片摘要\nS1,V1,V2,自绘练习,内部预览、本机识别,内部预览、本机识别,2099-01-01,00127,'+hashlib.sha256(variant).hexdigest()
+    load([csv(first),csv(cross,1),csv(review,2),csv(finance,3),csv(grant,4),{'name':'品牌原图.zip','mimeType':'application/zip','buffer':args.images.read_bytes()}])
     assert '中文模型建议' in L('.suggest').inner_text()
     shot('03-ai')
     click('confirmFields');click('check')
@@ -120,8 +123,6 @@ def test(p,folder):
     L('.matchTile').first.wait_for()
     assert '00127' in L('.matchTile').first.inner_text() and '100 分' in L('.matchTile').first.inner_text()
     assert '相同原图已登记的类型' in dialog()
-    variant=resized(photo)
-    assert hashlib.sha256(variant).digest()!=hashlib.sha256(photo).digest()
     click('visionPick')
     L('#queryImg').set_input_files(pic('试用压缩图.jpg',variant));wait()
     L('.matchTile').first.wait_for()
@@ -173,7 +174,8 @@ def test(p,folder):
     assert b'PrivateCompany' not in saved and b'ERP99' not in saved
     click('libEntry');click('libManage');all_data=readzip(get('libExport'))
     assert b'PrivateCompany' not in b''.join(all_data.values())
-    assert len(rows(all_data,'有效记录.jsonl'))==12
+    stored=rows(all_data,'有效记录.jsonl')
+    assert len(stored)==13 and sum(r['表']=='D03' for r in stored)==1
     nextbatch()
     nextfile='店铺,日期,商品ID,成交件数,成交金额(元)\nS1,20260910,999,11,127.00\nS1,20261001,999,10,123.00\nS2,20260910,999,9,77.00'
     load([csv(stock.replace(',02,',',04,')),csv(nextfile,1)]);click('check')

@@ -255,6 +255,7 @@ export function cleanReports(selected,file,goodsResult,clock,options={}){
   }
   list.sort((a,b)=>a.sheet-b.sheet||a.line-b.line);
   const skuChecks=reconcileErp(selected,list);
+  for(const row of list)if(row.table===erpSales)row.erpSource=file.provider||file.source;
   const counts={ok:0,hold:0,dupe:0,skip:0};
   const reasons=new Map();
   for(const row of list){

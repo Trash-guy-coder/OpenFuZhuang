@@ -277,6 +277,8 @@ export async function runAgent(args,{onWorkbook}={}){
     }
     const r=job.result,p=r.photos?.stats;
     report.styleTags=st.tags.counts(r.cards);
+    if(r.erpSales)report.erpSales=r.erpSales.audit;
+    if(p?.rightsPending)report.warnings.push(p.rightsPending+' 张图片授权待核。可在普通业务包的逐图授权.csv 批量登记，核清前不预览或识别。');
     // 只向通用助手摘要给出普通分区的原因和定位，不带文件名、款号、原值和受限明细。
     const common=r.rows.filter(row=>row.zone==='common');
     const groups=st.reviewGroups(common);

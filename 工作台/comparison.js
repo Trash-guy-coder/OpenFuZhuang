@@ -3,6 +3,8 @@
 // 图像句柄、库内缩略图及临时映射均留在本机 Worker，不进入业务记录、进度或交付文件。
 function makeComparison(cat,engine,album,checker,parts,plans,session,book){
   const result=session?.result,limit=cat.maxPerStyle;
+  const rights=cat.tags.rightsIndex(result?.rows,book?.rows.values());
+  const permitted=(hash,style)=>cat.tags.permitted(rights(hash,style,result?.day),'内部预览');
   const sheets=new Map(),lists=new Map();
   let loose,byRow,byCode,reference,byHash,tagRefs;
   const main=cat.pictureTable;
@@ -143,7 +145,7 @@ function makeComparison(cat,engine,album,checker,parts,plans,session,book){
     for(const entry of stored.slice(0,limit)){
       const type=cat.photoKind(entry.view),number=(counts.get(type)||0)+1;
       counts.set(type,number);
-      if(entry.feature?.thumb)pics.push({thumb:entry.feature.thumb,view:entry.view,type,number});
+      if(entry.feature?.thumb&&permitted(entry.hash,entry.style))pics.push({hash:entry.hash,thumb:entry.feature.thumb,view:entry.view,type,number});
     }
     if(pics.length)return {...base,groups:[{name:'库内缩略图',pics}],library:true};
     const hint=stored.length?'库内仅有图片记录，未保存缩略图。可补选本地原图。':
@@ -274,11 +276,19 @@ function makeComparison(cat,engine,album,checker,parts,plans,session,book){
       cat.assert(p,'当前预览已切换，请重新选择。');
       const edge=zoom?1300:detail.has(key)?420:120;
       if(p.path)return session.preview(p.path,edge);
+      const hash=p.hash||(await checker.inspect(p.asset)).hash;
+      cat.assert(permitted(hash),'图片预览授权待核');
       if(p.thumb)return new Blob([Uint8Array.from(atob(p.thumb),s=>s.charCodeAt(0))],{type:'image/jpeg'});
       return checker.thumbnail(p.asset,edge);
     }
+    async function canSuggest(key){
+      const p=handles.get(key);
+      if(!p?.asset)return false;
+      const hash=(await checker.inspect(p.asset)).hash;
+      return cat.tags.permitted(rights(hash,undefined,result?.day),'本机识别');
+    }
     const samePhoto=()=>msg.mode==='rows'&&msg.rows.slice(0,10).includes(msg.active)?exact(byRow?.get(msg.active)):null;
-    return {manifest:{...selected,groups,covers,pos,total},keys,preview,samePhoto};
+    return {manifest:{...selected,groups,covers,pos,total},keys,preview,canSuggest,samePhoto};
   }
   return {page,exact};
 }

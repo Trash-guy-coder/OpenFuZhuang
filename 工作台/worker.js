@@ -58,7 +58,7 @@ async function compare(msg){
       let blob;
       try{blob=await page.preview(key)}catch{}
       if(seq===renderSeq)self.postMessage({compare:token,key,blob});
-      if(blob&&uncertain.has(key))suggest.push([key,blob]);
+      if(blob&&uncertain.has(key)&&await page.canSuggest(key))suggest.push([key,blob]);
     }
     if(seq===renderSeq&&msg.mode==='rows'&&page.manifest.groups[0]?.raw){
       const hit=await page.samePhoto();

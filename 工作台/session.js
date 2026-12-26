@@ -46,7 +46,7 @@ function makeWorkspace(registry,vault,vision,linker,learned,cat){
     const details=candidates.map(item=>{
       const c=group.styles.get(item.style);
       const first=options.find(o=>o.style===item.style);
-      return {...item,colors:[...c.colorLabels].slice(0,6),sizes:[...c.sizeLabels].slice(0,7),thumb:first?.thumb||book()?.cards.get(item.style)?.images?.find(p=>p.feature)?.feature.thumb||''};
+      return {...item,colors:[...c.colorLabels].slice(0,6),sizes:[...c.sizeLabels].slice(0,7),thumb:first?.thumb||book()?.cards.get(item.style)?.images?.find(p=>p.feature&&cat.tags.permitted(cat.tags.rightsIndex([],book().rows.values())(p.hash,item.style),'内部预览'))?.feature.thumb||''};
     });
     return {clues,hasImg,id,candidates:details,identity:linker.identity(row),evidence:linker.descriptor(row),styles:group.styles.size,
       ...(!session?{historical:row,latest:info().latest}:{})};
@@ -54,12 +54,14 @@ function makeWorkspace(registry,vault,vision,linker,learned,cat){
   async function analyze(msg){
     const q=msg.mode,indexed=vision.entries(book(),session,memo);
     if(q==='overview'){
-      const list=session?.result?.photos?.items||[];
-      return {refs:indexed.size,ready:list.filter(p=>indexed.has(p.SHA256)).length,pending:list.filter(p=>!indexed.has(p.SHA256)&&!memo.has(p.SHA256)).length,
-        unresolved:session?.queue?.size||0,ignored:list.filter(p=>memo.has(p.SHA256)&&!memo.get(p.SHA256)).length};
+      const list=session?.result?.photos?.items||[],can=vision.licensed(book(),session);
+      const eligible=list.filter(p=>can(p.SHA256,p.款号));
+      return {refs:indexed.size,ready:eligible.filter(p=>indexed.has(p.SHA256)).length,pending:eligible.filter(p=>!indexed.has(p.SHA256)&&!memo.has(p.SHA256)).length,
+        unresolved:session?.queue?.size||0,ignored:list.length-eligible.length+eligible.filter(p=>memo.has(p.SHA256)&&!memo.get(p.SHA256)).length};
     }
     if(q==='index'){
-      const items=msg.choice?libraryImages(prepareEvent(msg.choice)):undefined;
+      const can=vision.licensed(book(),session);
+      const items=msg.choice?libraryImages(prepareEvent(msg.choice)).filter(p=>can(p.SHA256,p.款号)):undefined;
       paused=false;return vision.index(book(),session,memo,msg.cap||0,()=>paused,items);
     }
     if(session?.result?.photos?.items?.length&&session.result.photos.items.length<=12&&q!=='source'){
@@ -138,7 +140,8 @@ function makeWorkspace(registry,vault,vision,linker,learned,cat){
       case 'libPlan':{
         const x=prepareEvent(msg.choice,msg.tags);
         const available=vision.entries(book(),session,memo);
-        const pendingImages=libraryImages(x).filter(p=>!available.has(p.SHA256)&&!memo.has(p.SHA256)).length;
+        const can=vision.licensed(book(),session);
+        const pendingImages=libraryImages(x).filter(p=>!available.has(p.SHA256)&&!memo.has(p.SHA256)&&can(p.SHA256,p.款号)).length;
         return {stats:x.meta.stats,pending:x.pending,total:x.conflicts.length,changed:x.changed,
           conflicts:x.conflicts.slice(msg.offset||0,(msg.offset||0)+8),current:info(),pendingImages};
       }

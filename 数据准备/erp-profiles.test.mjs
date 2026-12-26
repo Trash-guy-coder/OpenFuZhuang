@@ -261,7 +261,7 @@ test('快麦 · 主商品与规格两种商家编码同表时独立识别，核�
   assert.equal(r.list[1].erp.款号,'K3');
   assert.equal(r.list[1].values.SKU编码,'0021');
   const sales=matrix(book(reportWorkbook(r)),'单品销售汇总');
-  assert.deepEqual(sales[0],['店铺','业务日','SKU编码','日期口径','款号','销售数量','核对款号','核对颜色','核对尺码','对应商品表原行']);
+  assert.deepEqual(sales[0],['店铺','业务日','SKU编码','日期口径','款号','销售数量','ERP来源','核对款号','核对颜色','核对尺码','对应商品表原行']);
   assert.deepEqual(sales[1].slice(0,6),['S01','2026-11-10','0021','销售日期','K3','6']);
 });
 test('Excel 销售日期按原生日期值读取，数字编号和错误公式隔离，文本 SKU 不改写',async()=>{

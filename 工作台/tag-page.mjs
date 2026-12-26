@@ -51,11 +51,12 @@ export async function assistantTagPage(result,previews=new Map(),progress=null,r
   const cards=result.cards.map(c=>{
     const {款号,款式角色,款式特征,补标原因,角色候选,标签依据,角色来源,特征来源,特征待核,特征待核原因,色款特征差异,图片状态}=c;
     const show=!!补标原因||!!特征待核||!manualOnly&&tags.eligible(c);
-    const pics=show?(c.图片||[]).map(p=>({name:p.角度,src:thumbs.get(previews.get(p.路径)),hash:p.SHA256,bytes:p.字节})):[];
+    const pics=show?(c.图片||[]).filter(p=>tags.allows(c,p.SHA256,'内部预览')).map(p=>({name:p.角度,src:thumbs.get(previews.get(p.路径)),hash:p.SHA256,bytes:p.字节})):[];
     if((补标原因||特征待核)&&!c.图片?.length)for(const src of references.get(c.款号)||[])pics.push({name:'参考图 · 类型待核',src:thumbs.get(src)});
     return {款号,款式角色,款式特征,补标原因,角色候选,标签依据,角色来源,特征来源,特征待核,...(特征待核原因?{特征待核原因}:{}),...(色款特征差异?{色款特征差异}:{}),图片状态,
       预选:info.proposals?.get(c.款号),
-      图片:tags.inputs(c).map(({角度,图片类型,SHA256,宽,高})=>({角度,图片类型,SHA256,宽,高,路径:SHA256})),
+      图片权限:c.图片权限,
+      图片:tags.inputs(c).map(({角度,图片类型,SHA256,宽,高,字节})=>({角度,图片类型,SHA256,宽,高,字节,路径:SHA256})),
       ...(pics.length?{previews:pics}:{}),...(c.图片?.length?{有图:true}:{}),
       ...(show&&c.款名?{款名:c.款名}:{}),
       ...(show&&c.色码.length?{颜色:[...new Set(c.色码.map(s=>s.颜色))].slice(0,6),skuCount:c.色码.length}:{})};

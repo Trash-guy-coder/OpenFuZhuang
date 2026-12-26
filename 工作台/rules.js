@@ -14,14 +14,25 @@ function makeRules(db,cat,engine,sha){
     engine.ruleMap(r.rules);
     const seen=new Set();
     for(const col of r.columns){
-      assert(keysOnly(col,['table','fingerprint','map','photos'])&&own(catalog,col.table)&&typeof col.fingerprint==='string'&&
+      assert(keysOnly(col,['table','fingerprint','map','photos','erpProfile'])&&own(catalog,col.table)&&typeof col.fingerprint==='string'&&
         /^[0-9a-f]{64}$/.test(col.fingerprint)&&!seen.has(col.fingerprint)&&plain(col.map),'列规则损坏或同一表头有多种对应。');
       seen.add(col.fingerprint);
       const s=catalog[col.table];
+      if(col.erpProfile)assert(s.id==='ERP-SKU'&&keysOnly(col.erpProfile,['source','basis'])&&
+        typeof col.erpProfile.source==='string'&&/^[a-z][a-z0-9_-]{0,30}$/.test(col.erpProfile.source)&&
+        ['发货日期','销售日期','业务日','支付日期'].includes(col.erpProfile.basis),'ERP 来源或日期口径无效');
       if(col.photos!==undefined)assert(cat.pictureTable(s.id)&&plain(col.photos)&&Object.entries(col.photos).every(
         ([j,v])=>/^(0|[1-9]\d?)$/.test(j)&&cat.canonicalView(v)),'图片列类型无效。');
       for(const [k,i] of Object.entries(col.map))assert(s.fields.includes(k)&&Number.isInteger(i)&&(i>=0&&i<100||col.table==='D01'&&k==='原因'&&i===-1),'规则中有未知字段或列位置。');
     }
+  }
+  function erpProfile(part,plan){
+    if(plan.table!=='ERP-SKU'||plan.map.ERP来源==null||plan.map.日期口径==null)return;
+    const all=part.data.slice(plan.header+1),value=(r,k)=>r.c[plan.map[k]];
+    if(!all.length)return;
+    const source=value(all[0],'ERP来源'),basis=value(all[0],'日期口径');
+    if(!source||!basis||!all.every(r=>value(r,'ERP来源')===source&&value(r,'日期口径')===basis))return;
+    return {source,basis};
   }
   async function recipe(parts,plans,options){
     const {scope,rules=[]}=options;
@@ -34,6 +45,11 @@ function makeRules(db,cat,engine,sha){
       const fingerprint=await signature(part,plan.header);
       const map=Object.fromEntries(Object.entries(plan.map).sort(([a],[b])=>a.localeCompare(b)));
       const col={table:plan.table,fingerprint,map,...(cat.pictureTable(plan.table)&&!part.locked?{photos:plan.photos||{}}:{})};
+      // 只复用明确确认过的来源与日期定义。观察日和店铺始终重新从本批取证。
+      if(plan.fixed?.销售口径确认==='已核实'){
+        const profile=erpProfile(part,plan);
+        if(profile)col.erpProfile=profile;
+      }
       assert(!columns.has(fingerprint)||JSON.stringify(columns.get(fingerprint))===JSON.stringify(col),'同一表头使用了不同字段规则，请分批保存。');
       columns.set(fingerprint,col);
     }
@@ -56,6 +72,11 @@ function makeRules(db,cat,engine,sha){
       if(choices.length!==1)continue;
       const {h,found}=choices[0];
       const next={...auto(part,h,found.table),map:{...found.map},...(found.photos?{photos:Object.fromEntries(Object.entries(found.photos).map(([i,v])=>[i,cat.canonicalView(v)]))}:{}),fixed:{},use:plans[part.id]?.use??true};
+      if(found.erpProfile&&next.map.销售口径确认==null){
+        const current=erpProfile(part,next);
+        if(current?.source===found.erpProfile.source&&current?.basis===found.erpProfile.basis)
+          next.fixed.销售口径确认='已核实';
+      }
       const s=catalog[found.table];
       for(const [k,i] of Object.entries(next.map))assert(i===-1?cat.reasonPair(headersOf(part,h)):!cat.conflict(k,headersOf(part,h)[i],s),'列规则与新表有冲突，请重新确认。');
       updated[part.id]=next;matched.push(part.id);

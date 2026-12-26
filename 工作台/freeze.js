@@ -131,19 +131,41 @@ function makeFreeze(db,cat,engine,registry,metrics,{fflate,sha}){
       .sort((a,b)=>cmp(a.table,b.table)||cmp(a.head,b.head));
     return {styles,periods,aliases,rules};
   }
-  function buildPredictionSamples(frozen,{scope,asOf,asOfDay,timeZone,ruleVersion}){
+  function modelUse(spec){
+    const purpose=spec.imagePurpose??'训练';
+    assert(['本机识别','外部模型','训练','公开展示'].includes(purpose),'请明确测款图片用途。');
+    return purpose;
+  }
+  function buildPredictionSamples(frozen,{scope,asOf,asOfDay,timeZone,ruleVersion,imagePurpose,current}){
+    const rights=cat.tags.rightsIndex(frozen.rows.values()),now=cat.tags.rightsIndex(current.rows.values());
+    const reviews=new Map();
+    for(const item of frozen.featureReviews.values()){
+      if(!reviews.has(item.style))reviews.set(item.style,[]);
+      reviews.get(item.style).push(item);
+    }
     const inputs=[],reconciliation=[];
     const cards=[...frozen.cards.values()].sort((a,b)=>cmp(a.no,b.no));
     for(const c of cards){
       const tagState=cardFeatureState(c,frozen);
       const colors=[...new Set(c.skus.map(r=>r.values.颜色).filter(Boolean))].sort(cmp);
       const sizes=[...new Set(c.skus.map(r=>r.values.尺码).filter(Boolean))].sort(cmp);
-      const photoHashes=c.images.map(p=>p.hash).sort(cmp);
+      const photoHashes=[],expiry=[];
+      for(const p of c.images){
+        const then=rights(p.hash,c.no,asOfDay),grant=now(p.hash,c.no);
+        if(!cat.tags.permitted(then,imagePurpose,asOfDay)||!cat.tags.permitted(grant,imagePurpose))continue;
+        photoHashes.push(p.hash);expiry.push(grant.until);
+      }
+      photoHashes.sort(cmp);
+      const history=reviews.get(c.no)||[];
+      if(history.some(x=>x.batch===tagState.designFeatureBatch&&!x.evidence.hashes.every(h=>photoHashes.includes(h)))){
+        tagState.designFeatureVector=null;tagState.designFeatures=[];tagState.designFeatureStatus='hold';
+        tagState.designFeatureReason='图像衍生特征用途待核';
+      }
       const preCutoffReviews=c.refs.filter(r=>r.table==='D01').map(r=>({
         ref:r.id,version:r.values.版次||null,time:r.values.评审时间||null,
         stage:r.values.评审阶段||null,result:r.values.结果||null
       })).sort((a,b)=>cmp(a.time||'',b.time||'')||cmp(a.ref,b.ref));
-      const reviewEvidence=[...frozen.featureReviews.values()].filter(x=>x.style===c.no&&
+      const reviewEvidence=history.filter(x=>
         tagState.designFeatureStatus==='confirmed'&&x.evidence.hashes.every(h=>photoHashes.includes(h))).map(x=>({
         batch:x.batch,day:x.day,model:x.evidence.model,suggested:x.evidence.suggested,
         final:x.evidence.final,verdict:cat.tags.verdict(x.evidence,x.evidence.final),hashes:x.evidence.hashes
@@ -155,7 +177,7 @@ function makeFreeze(db,cat,engine,registry,metrics,{fflate,sha}){
         scope,style:c.no,name:c.name||'',asOf,asOfDay,timeZone,ruleVersion,
         sampleWeight:1,sampleCount:1,
         skuCount:c.skus.length,colorCount:colors.length,colors,sizes,
-        photoCount:c.images.length,photoHashes,
+        photoCount:photoHashes.length,photoHashes,imagePurpose,photoUseUntil:expiry.sort()[0]||null,
         reviewCountAtCutoff:preCutoffReviews.length,
         preCutoffReviews,
         styleRole:tagState.styleRole,
@@ -177,7 +199,7 @@ function makeFreeze(db,cat,engine,registry,metrics,{fflate,sha}){
         designFeatureStatus:tagState.designFeatureStatus,
         designFeatureVector:tagState.designFeatureVector,
         styleRole:tagState.styleRole,
-        skuCount:c.skus.length,photoCount:c.images.length,
+        skuCount:c.skus.length,photoCount:photoHashes.length,withheldPhotos:c.images.length-photoHashes.length,
         exclusionReasons
       });
     }
@@ -201,7 +223,7 @@ function makeFreeze(db,cat,engine,registry,metrics,{fflate,sha}){
     exclusions.sort((a,b)=>cmp(a.batch||'',b.batch||'')||cmp(a.ref||'',b.ref||''));
     excludedBatches.sort((a,b)=>cmp(a.id||'',b.id||''));
     const identityMap=canonicalIdentityMap(frozenBook);
-    const {inputs,reconciliation}=buildPredictionSamples(frozenBook,{scope,asOf,asOfDay,timeZone,ruleVersion});
+    const {inputs,reconciliation}=buildPredictionSamples(frozenBook,{scope,asOf,asOfDay,timeZone,ruleVersion,imagePurpose:modelUse(spec),current:book});
     const boundRows=[...frozenBook.rows.values()].map(r=>({
       ref:r.id,table:r.table,style:r.table==='B02'||r.table==='D05'?r.values.款号:(r.link?.款号||null),
       basis:r.link?.依据||r.unbound||null,proof:r.link?.对照||null
@@ -234,7 +256,8 @@ function makeFreeze(db,cat,engine,registry,metrics,{fflate,sha}){
           .concat([...earlier.rows.values()].filter(r=>r.table==='C01'));
       }
       outcomes=metrics.computeOutcomes(inputs.map(s=>s.style),allOutcomeRows,{
-        targetBasis:spec.targetBasis,
+        targetBasis:spec.targetBasis,channel:spec.channel,channelByShop:spec.channelByShop,
+        fulfillmentWarehouses:spec.fulfillmentWarehouses,coverageStart:spec.coverageStart,
         saleReviews:outcomeBook.events.flatMap(e=>(e.saleReviews||[]).map(r=>({...r,batch:e.id}))),
         timeZone,outcomeAsOf:spec.outcomeAsOf,
         actualSellableDays:spec.actualSellableDays,
@@ -276,7 +299,11 @@ function makeFreeze(db,cat,engine,registry,metrics,{fflate,sha}){
     const inputs=[],reconciliation=[];
     const cards=[...result.cards].sort((a,b)=>cmp(a.款号,b.款号));
     for(const c of cards){
-      const fv=cat.tags.featureVector(c);
+      const imagePurpose=modelUse(spec);
+      const photoHashes=(c.图片||[]).map(p=>p.SHA256).filter(h=>cat.tags.allows(c,h,imagePurpose)).sort(cmp);
+      const derived=c.特征复核&&cat.tags.inputs({...c,款式特征:[],特征来源:''}).map(p=>p.SHA256);
+      const blocked=derived&&(!derived.length||derived.some(h=>!photoHashes.includes(h)));
+      const fv=blocked?{vector:null,status:'hold',reason:'图像衍生特征用途待核'}:cat.tags.featureVector(c);
       const colors=[...new Set((c.色码||[]).map(x=>x.颜色).filter(Boolean))].sort(cmp);
       const sizes=[...new Set((c.色码||[]).map(x=>x.尺码).filter(Boolean))].sort(cmp);
       const modelingEligible=fv.vector!==null;
@@ -284,16 +311,16 @@ function makeFreeze(db,cat,engine,registry,metrics,{fflate,sha}){
         scope:result.scope,style:c.款号,name:c.款名||'',day:result.day,timeZone,ruleVersion,
         sampleWeight:1,sampleCount:1,
         skuCount:(c.色码||[]).length,colorCount:colors.length,colors,sizes,
-        photoCount:(c.图片||[]).length,reviewCount:(c.评审||[]).length,
+        photoCount:photoHashes.length,photoHashes,imagePurpose,reviewCount:(c.评审||[]).length,
         styleRole:c.款式角色||null,styleRoleSource:c.角色来源||null,
-        designFeatures:c.款式特征||[],
+        designFeatures:blocked?[]:c.款式特征||[],
         designFeatureVector:fv.vector,
         designFeatureStatus:fv.status,
         designFeatureSource:c.特征来源||null,
         designFeatureReason:fv.reason||null,
         ...(c.色款特征差异?.length?{colorDiffs:c.色款特征差异}:{}),
         ...(c.未独立标注颜色?.length?{untaggedColors:c.未独立标注颜色}:{}),
-        ...(c.特征复核?{featureReview:c.特征复核}:{}),
+        ...(!blocked&&c.特征复核?{featureReview:c.特征复核}:{}),
         modelingEligible
       };
       inputs.push(sample);
@@ -329,6 +356,8 @@ function makeFreeze(db,cat,engine,registry,metrics,{fflate,sha}){
   }
   function exportFrozenZip(snapshot){
     assert(snapshot?.manifest&&Array.isArray(snapshot.predictionInputs),'请先生成冻结快照。');
+    for(const sample of snapshot.predictionInputs)if(sample.photoHashes?.length)
+      assert(sample.photoUseUntil>cat.tags.today()&&sample.imagePurpose,'冻结包含未核准或已到期的图片，请重新核实授权。');
     const enc=s=>new TextEncoder().encode(s);
     const jsonl=list=>enc(list.map(x=>JSON.stringify(x)).join('\n')+(list.length?'\n':''));
     const files=Object.create(null);

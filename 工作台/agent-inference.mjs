@@ -161,7 +161,7 @@ export async function preselect(job,models,{all=false,enabled=true,previews=fals
       const img=index===undefined?null:outputs[index];
       if(img?.scores===undefined)task.failed=true;
       else{
-        if(previews&&prepared.size<48&&img.jpeg)prepared.set(p.路径,{jpeg:Buffer.from(img.jpeg)});
+        if(previews&&st.tags.permitted(job.rights?.(p.SHA256,task.style,job.result.day),'内部预览')&&prepared.size<48&&img.jpeg)prepared.set(p.路径,{jpeg:Buffer.from(img.jpeg)});
         stats.images++;
         task.pics.push({kind:p.图片类型,hash:p.SHA256,scores:img.scores});
       }

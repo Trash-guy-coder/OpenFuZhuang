@@ -297,7 +297,10 @@ def test(play, args, tmp):
             path.write_bytes(base64.b64decode(data))
             formats.append(path)
         table.write_text('款号,主图,工艺细节图\n00127,item.jpeg,item.webp', encoding='utf8')
-        imported([table, *formats])
+        rights=tmp/'格式演练授权.csv'
+        rights.write_text('素材代号,授权版次,文件版本,授权依据,用途,权限范围,到期日,款号,文件摘要\n'+'\n'.join(
+            f'D{i},V1,V1,SYNTH,内部预览,内部预览,2099-01-01,00127,{sha256(f.read_bytes()).hexdigest()}' for i,f in enumerate(formats)),encoding='utf-8-sig')
+        imported([table, *formats,rights])
         el('[data-angle="1"]').select_option(label='正面平铺图')
         check()
         click('gallery')
@@ -346,7 +349,7 @@ def test(play, args, tmp):
             large = args.load / '大款图.xlsx'
             expected = json.loads((args.load / '期望.json').read_text())
             t0 = time.perf_counter()
-            imported([large])
+            imported([large,args.load/'练习授权.csv'])
             t1 = time.perf_counter()
             check()
             t2 = time.perf_counter()

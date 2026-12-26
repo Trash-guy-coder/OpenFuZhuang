@@ -34,7 +34,7 @@ def audit_samples(temp):
     samples=temp/'逐表抽查'
     check('逐表生成公开样包','node',TEST/'逐表抽查.mjs',samples)
     bundles=sorted(samples.glob('*.zip'))
-    assert len(bundles)==63,'业务表数量变化，请检查新增类型及验收覆盖'
+    assert len(bundles)==64,'业务表数量变化，请检查新增类型及验收覆盖'
     check('独立复核',sys.executable,'-B',ROOT/'工作台/独立复核.py',*bundles,capture=True)
     n=links=0
     for path in bundles:

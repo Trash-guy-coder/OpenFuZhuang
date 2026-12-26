@@ -37,14 +37,14 @@ self.onmessage=async({data})=>{
         }
         if(found.length===1)p=plans[part.id]=found[0];
       }
-      if(!cat.pictureTable(p.table)||part.locked||p.confirm||cat.verify(part,p).length){p.use=false;ignored++}
+      if(!cat.pictureTable(p.table)&&p.table!=='D03'||part.locked||p.confirm||cat.verify(part,p).length){p.use=false;ignored++}
     }
     cat.assert(parts.some(p=>plans[p.id].use),'没找到可直接使用的款号表。请提供明确的「款号」列，或先用清洗工作台核对列名和资料类型。');
     const job=await album.organize(parts,plans,{day:data.day,scope:data.scope,forTagsOnly:true});
     const r=job.result;
     cat.assert(r.cards.length,'没有可用的原款号。请将编号保留为文本，核对空值和重复行，或使用完整清洗工作台。');
     active=job;current=makeComparison(cat,engine,album,check,parts,plans,job);
-    const warnings=[ignored?'跳过 '+ignored+' 张非主表或需要核实列名的工作表':'',
+    const warnings=[r.photos?.stats.rightsPending?'有图片授权待核，加入 D03 后可预览或识别':'',ignored?'跳过 '+ignored+' 张非主表或需要核实列名的工作表':'',
       r.stats.hold?r.stats.hold+' 条待核记录未纳入':'',
       r.photos?.stats.review||r.photos?.stats.unmatched?'部分图片有冲突或未能配款':''].filter(Boolean);
     self.postMessage({batch:{scope:r.scope,day:r.day,tagProof:r.tagProof,cards:r.cards},warnings});

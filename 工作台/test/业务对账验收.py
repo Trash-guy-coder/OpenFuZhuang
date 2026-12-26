@@ -1,4 +1,4 @@
-"""用同一组虚构原表验证命令行、独立复核和 4 份内部矛盾的副本。"""
+"""用同一组虚构原表验证命令行、独立复核和 7 份内部矛盾的副本。"""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
@@ -9,6 +9,8 @@ import sys
 
 ROOT=Path(__file__).resolve().parents[2]
 samples=[
+    '款号,版次,用料行号,部位,料号,供料方式,单耗,单位,含损标记,用量口径,生产批次|K17,V1,1,前片,F01,自供,1.3,米,含损,计划,|K17,V1,1,前片,F01,自供,1.6,米,含损,实耗,B1',
+    'ERP来源,店铺,SKU编码,业务日,日期口径,净销售件数,发货总量,销售日期,观察日,单位,销售口径确认|wdt,S,K17M,2026-09-12,发货日期,17,20,2026-09-11,2026-09-13,件,已核实',
     '款号,SKU编码,颜色,尺码,款式特征,款式角色|K17,K17M,黑,M,基础款,利润款',
     '采购单号,行号,交付批,供方代号,SKU编码,订量,单位,交付节点,首诺日,预计日,修订序号,修订原因|P1,1,B1,V4,K17M,50,件,合格入仓,2026-09-08,2026-09-12,1,等布',
     '收退单号,收退行号,采购单号,行号,交付批,SKU编码,业务时间,动作,数量,单位,合格量|R1,1,P1,1,B1,K17M,2026-09-08 10:00:00,收货,30,件,30|R2,1,P1,1,B1,K17M,2026-09-08 12:00:00,收货,20,件,21',
@@ -43,6 +45,9 @@ def trial(folder):
     def encode(data):
         return (json.dumps(data,ensure_ascii=False)+'\n').encode('utf-8')
     for i,(name,table,field,value,reason) in enumerate([
+        ('用料核对.jsonl',None,'较计划增加','3','用料差额或口径不符'),
+        ('交期核对.jsonl',None,'交付点代号','F9','交付点与原单或修订不符'),
+        ('销售事件.json',None,'facts',[],'ERP 日期或数量与来源不符'),
         ('交期核对.jsonl',None,'已核部分合格量','31','分批合格量不符'),
         ('标准记录.jsonl','Q01','计入合格率分母',True,'合格率分母判定不符'),
         ('标准记录.jsonl','M02','首次配款','unbound','原行首次配款与统计不符'),
@@ -63,7 +68,7 @@ def trial(folder):
             for n,body in altered.items():z.writestr(n,body)
         bad=verify(copy)
         assert bad.returncode!=0 and reason in bad.stderr,(reason,bad.stderr)
-    print('PASS 混合业务包保留并列出 4 项待核。独立复核拒绝部分合格量、分母、首次配款及对账组数矛盾的 4 份副本。')
+    print('PASS 混合业务包保留并列出 4 项待核。独立复核拒绝用料、交付点、销售事件、部分合格量、分母、首次配款及对账组数矛盾的 7 份副本。')
 
 if __name__=='__main__':
     with TemporaryDirectory(prefix='ofz-qa-162-',ignore_cleanup_errors=True) as tmp:
