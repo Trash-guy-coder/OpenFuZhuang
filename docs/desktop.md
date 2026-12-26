@@ -1,6 +1,6 @@
-# Windows 桌面版 v0.16.4 图解
+# Windows 桌面版 v0.17.0 图解
 
-[下载 openfuzhuang.zip](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.4/openfuzhuang.zip) · [版本说明与校验值](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/v0.16.4) · [回项目首页](../README.md)
+[下载 openfuzhuang.zip](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.17.0/openfuzhuang.zip) · [版本说明与校验值](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/v0.17.0) · [回项目首页](../README.md)
 
 1. 在 Windows x64 上右键 `openfuzhuang.zip`，选「全部解压」。升级时请先保存工作，点「结束本批」，将新版解压到新文件夹。
 2. 双击 **openfuzhuang**（完整文件名为 `openfuzhuang.cmd`）。不用另装 Node.js。保留旁边的 `app` 文件夹和启动窗口。
@@ -8,7 +8,7 @@
 
 若提示找不到文件，请确认已把整个压缩包解压到本机，启动文件与 `app` 仍在同一目录。处理本机文件不需要登录。连接办公平台时还需要对应的官方工具和本人权限。源码包和轻量包使用系统安装的 Node.js 22。
 
-**[下载 4 份实拍样表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.4/OpenFuZhuang-v0.16.4-Photo-Examples.zip)**，解压后按步骤选表。照片来自[史密森学会公开馆藏](../工作台/示例/实拍/README.md)。工作室、设计人、商品编号和业务数据均为虚构。下方企业看板与 ERP 导表示例来自基于 v0.16.4 的本地开发版，下载包仍为 v0.16.4。办公平台列表与结果来自离线模拟，截图不展示真实保存位置。
+**[下载 4 份实拍样表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.17.0/OpenFuZhuang-v0.17.0-Photo-Examples.zip)**，解压后按步骤选表。照片来自[史密森学会公开馆藏](../工作台/示例/实拍/README.md)。工作室、设计人、商品编号和业务数据均为虚构。办公平台列表与结果来自离线模拟，截图不展示真实保存位置。
 
 ![首页可以直接导入报表，也可以连接办公平台、打开 ERP 或进入设计打标](./images/desktop-start.png)
 
@@ -19,9 +19,11 @@
 | 表在飞书、钉钉或企业微信里 | [选部门和表格](#直接选择办公表格) |
 | 负责人要查看部门进度 | [查看企业看板](#查看企业看板) |
 
+**用过企业看板的负责人**　首次用新版打开旧看板时，程序会先核对原文件备份，再把现有任务和验收记录保存为第 1 轮。备份失败时原文件保留。请勿让两个版本同时操作看板。[查看换轮和备份说明](../数据准备/企业AI准备.md#每周每月或按波段整理)
+
 ## 启动失败时怎么处理
 
-本地开发版会在启动窗口显示下一步。按提示处理后重新双击启动文件。
+启动窗口会显示故障原因和下一步。按提示处理后重新双击启动文件。
 
 | 看到的提示 | 可以先做什么 |
 | --- | --- |
@@ -91,4 +93,4 @@
 
 ![企业准备看板显示已归档、符合标准、依据已核和经验可复用，示例有 1 个部门通过验收](./images/company-board.png)
 
-[如何设置企业、分发任务和验收](../数据准备/企业AI准备.md) · [回到桌面版下载](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/v0.16.4)
+[如何设置企业、分发任务和验收](../数据准备/企业AI准备.md) · [回到桌面版下载](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/v0.17.0)

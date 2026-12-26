@@ -93,7 +93,7 @@ office_files=office_runtime+[
 ]
 office_files.extend([
     'office-window.test.mjs','report-file.test.mjs','erp.test.mjs','erp-plus.test.mjs','erp-profiles.test.mjs',
-    'erp-file.test.mjs','erp-download.test.mjs','jst-oauth.test.mjs','jst-local.mjs',
+    'erp-file.test.mjs','ERP导表验收.py','erp-download.test.mjs','jst-oauth.test.mjs','jst-local.mjs',
     'batch-ledger.test.mjs','office-faults.test.mjs',
     '示例/免接口虚构报表.mjs','示例/三家ERP虚构导出.mjs','示例/七家ERP多图虚构导出.mjs',
 ])
