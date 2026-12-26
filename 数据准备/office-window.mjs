@@ -139,7 +139,7 @@ export async function desktopInstance(name=homedir()+'|'+(process.env.SESSIONNAM
   }};
 }
 // 页面被遮挡时，首次绘制和 visible 回执都可能很晚。只有进程退出才代表窗口消失。
-export async function launchDesktop({createOffice,openLocal,start=openWindow,onReady,schedule=setTimeout,instance}){
+export async function launchDesktop({createOffice,openLocal,start=openWindow,onReady,onLaunchError,schedule=setTimeout,instance}){
   let workbench,visible=false,exited=false,fallback=false,closed=false,timer;
   const activate=async(restore=true)=>{
     if(!exited&&!closed&&!fallback)await workbench?.activate(restore);
@@ -160,14 +160,18 @@ export async function launchDesktop({createOffice,openLocal,start=openWindow,onR
   async function useDefault(){
     if(visible||fallback||closed)return;
     fallback=true;
-    await openLocal(service.address);
+    try{await openLocal(service.address)}
+    catch{throw Object.assign(Error('浏览器未能启动。'),{code:'OFZ_BROWSER'})}
   }
   try{
     workbench=await start(service.address,{onExit(code,signal){
       if(exited||fallback||closed)return;
       exited=true;clearTimeout(timer);
       if(visible||code===0||signal)close();
-      else useDefault().catch(close);
+      else useDefault().catch(error=>{
+        if(closed)return;
+        close();onLaunchError?.(error);
+      });
     }});
     if(!workbench)await useDefault();
     else if(!visible&&!exited&&!closed){
