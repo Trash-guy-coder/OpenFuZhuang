@@ -14,6 +14,9 @@ on:
 permissions:
   contents: read
 
+env:
+  PYTHONUTF8: '1'
+
 jobs:
   dual-tz-regression:
     name: Dual-TZ & Build (${{ matrix.os }})
