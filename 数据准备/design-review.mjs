@@ -1,5 +1,5 @@
 import {check} from './transport.mjs';
-import {makeDesignData,designCounts,identity} from './design-model.mjs';
+import {makeDesignData,syncDesignCounts,identity} from './design-model.mjs';
 import {designReport} from './design-fields.mjs';
 import {checkReceipt} from './prep-model.mjs';
 import {ledgerSelection} from './design-ledger.mjs';
@@ -8,7 +8,7 @@ const approved='对照会改变已经派出的任务或已核标签。已保留�
 const split='同一开发号将被拆到不同款式。请先核实整组转款记录。';
 function completeReceipt(j,cleared){
   const r=j.receipt,d=j.data;
-  r.design=designCounts(d);
+  syncDesignCounts(r,d);
   // 原索引保持不变。只核销确实属于本次已定位款式的「附件缺少款号」，不豁免其他原因。
   if(cleared){check(r.issues>=cleared,'附件待核数量与原批次不一致。');r.issues-=cleared}
   if(r.report===designReport&&r.read===d.rows.length&&!r.skip&&d.rosterOnly!==false){

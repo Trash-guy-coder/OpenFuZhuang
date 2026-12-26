@@ -133,10 +133,11 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     assert(s?.zone==='common'&&r.status==='ok'&&r.zone==='common'&&plain(r.values)&&!r.errors?.length&&
       !r.frozen&&!r.redacted&&Object.entries(r.values).every(([k,v])=>s.fields.includes(k)&&(v===null||typeof v==='string'&&!unsafeValue(v,db.fields[k].type==='标识文本'))),'仅允许已核对的普通业务资料入库。');
     assert(s.req.every(k=>r.values[k])&&(!s.either.length||s.either.some(k=>r.values[k])),'款式库记录缺少标识。');
+    if(r.firstMatch!==undefined)assert(['auto','rule','unbound','unknown'].includes(r.firstMatch),'首次配款判定无效。');
     if(r.chosen)assert(safe(r.chosen.style)&&r.chosen.style,'无效的人工配款。');
   }
   const rowRecord=(r,id)=>({id:id+'/'+r.id,table:r.table,values:r.values,status:'ok',zone:'common',tags:r.tags||{},
-    ...(r.originalResult?{originalResult:r.originalResult}:{}),...(r.chosen?{chosen:r.chosen}:{}),...(r.action?{action:r.action}:{})});
+    ...(r.firstMatch?{firstMatch:r.firstMatch}:{}),...(r.originalResult?{originalResult:r.originalResult}:{}),...(r.chosen?{chosen:r.chosen}:{}),...(r.action?{action:r.action}:{})});
   const diff=(a,b)=>{
     const data=catalog[a.table].fields.filter(k=>(a.values[k]??null)!==(b.values[k]??null)).map(k=>[k,a.values[k],b.values[k]]);
     if(!eq(a.chosen,b.chosen))data.push(['人工配款',a.chosen?.style||'',b.chosen?.style||'']);
@@ -186,6 +187,30 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
       assert(['name','code'].includes(k)&&typeof v==='string'&&v.trim()&&(!book.brandIdentity[k]||book.brandIdentity[k]===v),
         '原表品牌与已保存的品牌库不符，请核对品牌后重新选择库。');
   }
+  const {purchaseKey,cancelled,liveIndex,liveReview}=engine.journey;
+  const isPurchase=r=>r.table==='S02.order'||r.table==='S02.receipt';
+  const reviewId=r=>JSON.stringify([purchaseKey(r.values),rowKey(r)]);
+  // 只保存普通区待核单据的定位与证据行，不把异常数量当成正式记录。
+  function purchaseExceptions(rows,id){
+    const list=[];
+    for(const r of rows){
+      if(!isPurchase(r)||r.status!=='hold'||r.zone!=='common'||r.redacted||r.frozen||r.upstream)continue;
+      const keys=['采购单号','行号','交付批'];
+      if(!keys.every(k=>r.values[k]&&safe(r.values[k])))continue;
+      const names=new Set([...keys,...cat.recordKeys(catalog[r.table],r.values)]);
+      const values=Object.fromEntries([...names].map(k=>[k,r.values[k]||null]));
+      if(Object.values(values).every(v=>v===null||safe(v)))list.push({table:r.table,values,id:id+'/'+r.id});
+    }
+    return list;
+  }
+  function queryDay(book,day){
+    const zone=book.events.at(-1)?.timeZone||'Asia/Shanghai';
+    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).format(Date.now());
+    const d=day||book.asOfDay||book.events.reduce((d,e)=>e.day>d?e.day:d,today);
+    cat.context({scope:book.scope,day:d});
+    return d;
+  }
+  const expired=(r,day)=>r.table==='C02'&&!!r.values.失效日&&r.values.失效日<=day;
   function buildEvent(book,result,parts,plans,memo=new Map(),choice={},id='B'+String(book.events.length+1).padStart(5,'0'),options={}){
     assert(book&&result?.scope===book.scope,'当前批次与已解锁的品牌库不一致。');
     assert(plain(choice),'请重新核对要入库的变更。');
@@ -220,11 +245,26 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
         }
       }
       const save=rowRecord(r,id);
+      if(old&&save.firstMatch)save.firstMatch=old.firstMatch||'unknown';
       if(old?.chosen&&!save.chosen&&eq(descriptor(old),descriptor(save)))save.chosen=old.chosen;
+      const cancellation=r.table==='S02.order'&&cancelled(r.values);
+      if(cancellation){
+        if(!old&&!choose({ref:r.id,table:r.table,prior:'原采购行',fields:[['采购状态','待确认',r.values.采购状态]],
+          reason:'请按原单核实撤单。采用后该节点不再计入当前订量。'}))continue;
+        save.cancelConfirmed=true;
+      }
       const locked=!!(old&&r.table==='B02'&&old.values.款号!==r.values.款号||r.blocked&&!r.developmentHold);
       if(old){
-        if(!locked&&fingerprint(old)===fingerprint(save)&&eq(old.chosen,save.chosen)){stats.same++;continue}
-        if(!choose({ref:r.id,table:r.table,prior:old.id,fields:diff(old,save)},locked))continue;
+        if(!locked&&fingerprint(old)===fingerprint(save)&&eq(old.chosen,save.chosen)){
+          if(isPurchase(r)&&book.purchaseReviews?.has(reviewId(r))){
+            // 仅凭另一行可用不能核销异常。重新核对同一单据才允许恢复。
+            if(!choose({ref:r.id,table:r.table,prior:old.id,fields:[['待核原行','仍有异常','已核实原单']]}))continue;
+            rows.push(save);stats.updates++;continue;
+          }
+          stats.same++;continue
+        }
+        if(!choose({ref:r.id,table:r.table,prior:old.id,fields:diff(old,save),
+          ...(cancellation&&!locked?{reason:'请跟单核对原单。采用撤单后保留原订量，当前订量为零，暂停预计日。'}:{})},locked))continue;
         stats.updates++;
       }else{
         if(locked){choose({ref:r.id,table:r.table,prior:'库内对照',fields:[['归属冲突','',r.unbound]]},true);continue}
@@ -283,10 +323,13 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     const sources=result.sources.filter(s=>s.zone==='common').map(s=>({part:s.part,sha256:s.sha256,table:s.table,sheet:s.sheet,header:s.header,map:s.map,
       ...(s.recognition?{recognition:s.recognition}:{}),...(s.layout?{layout:s.layout}:{}),...(s.split?{split:s.split}:{})}));
     const reviews=saleReviews(book,result.rows);
+    const exceptions=purchaseExceptions(result.rows,id);
+    if(exceptions.length)stats.purchaseHolds=exceptions.length;
     const meta={id,day:result.day,scope:book.scope,at,version:db.version,photoPolicy:3,stats,sources,
-      ...(brand&&(rows.length||stats.same)?{brand}:{}),...(reviews.length?{saleReviews:reviews}:{}),
+      ...(exceptions.length?{purchaseHolds:exceptions}:{}),
+      ...(brand&&(rows.length||stats.same||exceptions.length)?{brand}:{}),...(reviews.length?{saleReviews:reviews}:{}),
       ...(options?.timeZone?{timeZone:options.timeZone}:{}),...(options?.ruleVersion?{ruleVersion:options.ruleVersion}:{})};
-    return {meta,rows,photos,rules,marks,conflicts,pending,changed:!!(rows.length||photos.length||rules.length||marks.length||
+    return {meta,rows,photos,rules,marks,conflicts,pending,changed:!!(exceptions.length||rows.length||photos.length||rules.length||marks.length||
         meta.brand&&Object.keys(meta.brand).some(k=>!book.brandIdentity[k]))};
   }
   function replay(book,event,options={}){
@@ -307,8 +350,25 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
       assert(r.id.startsWith(meta.id+'/')&&(r.table==='M07'?/^F\d+S\d+-\d+(?:-C[1-9]\d{0,2})?$/:/^F\d+S\d+-\d+$/).test(r.id.slice(meta.id.length+1)),'入库来源定位异常。');
       const k=rowKey(r);
       if(r.table==='B02'&&book.rows.has(k))assert(book.rows.get(k).values.款号===r.values.款号,'同一 SKU 的主款不能静默变更。');
+      if(book.rows.has(k)&&r.firstMatch)assert(r.firstMatch===(book.rows.get(k).firstMatch||'unknown'),'不能修改首次配款判定。');
+      if(isPurchase(r)&&book.purchaseReviews)book.purchaseReviews.delete(reviewId(r));
+      if(r.cancelConfirmed)assert(r.table==='S02.order'&&cancelled(r.values),'撤单证据不匹配。');
       book.rows.set(k,r);
       if(!book.firstSeen.has(k))book.firstSeen.set(k,{batch:meta.id,day:meta.day,at:meta.at});
+    }
+    if(meta.purchaseHolds){
+      assert(Array.isArray(meta.purchaseHolds)&&meta.stats.purchaseHolds===meta.purchaseHolds.length,'采购待核计数不符。');
+      book.purchaseReviews??=new Map();
+      for(const h of meta.purchaseHolds){
+        assert(isPurchase(h)&&plain(h.values)&&safe(h.id)&&h.id.startsWith(meta.id+'/')&&
+          /^F\d+S\d+-\d+$/.test(h.id.slice(meta.id.length+1))&&
+          ['采购单号','行号','交付批'].every(k=>h.values[k]&&safe(h.values[k])),'采购待核证据异常。');
+        const names=cat.recordKeys(catalog[h.table],h.values);
+        assert(Object.entries(h.values).every(([k,v])=>(names.includes(k)||['采购单号','行号','交付批'].includes(k))&&
+          (v===null||safe(v))),'采购待核定位异常。');
+        const k=reviewId(h),prev=book.purchaseReviews.get(k);
+        book.purchaseReviews.set(k,{group:purchaseKey(h.values),refs:[...(prev?.refs||[]),h.id]});
+      }
     }
     const replace=photos.some(p=>p.drop)?new Map([...book.photos.values()].map(p=>[p.hash,p])):null;
     for(const raw of photos){
@@ -393,6 +453,17 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
       }
     }
     const snapshotDay=options.asOfDay||book.events.reduce((day,e)=>e.day>day?e.day:day,'0000-01-01');
+    book.asOfDay=options.asOfDay||'';
+    const sessions=liveIndex(rows),holds=new Map();
+    for(const {group,refs} of book.purchaseReviews?.values()||[]){
+      if(!holds.has(group))holds.set(group,[]);
+      for(const ref of refs)holds.get(group).push(ref);
+    }
+    for(const r of rows){
+      if(r.table==='S02.order')r.purchaseHolds=holds.get(purchaseKey(r.values))||[];
+      if(r.table==='L02')r.liveReview=liveReview(r.values,sessions);
+      if(r.table==='Q01')r.productionReview=engine.completion(r.values);
+    }
     const snapshot={scope:book.scope,day:snapshotDay,rows};
     bind(snapshot,{},true);
     const eventById=new Map(book.events.map(e=>[e.id,e]));
@@ -448,6 +519,7 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     const copy=empty(book.scope);
     for(const [k,v] of book.rows)copy.rows.set(k,{...v});
     copy.brandIdentity={...book.brandIdentity};
+    copy.purchaseReviews=new Map(book.purchaseReviews||[]);
     copy.events=book.events.slice();
     copy.journal=book.journal?book.journal.slice():[];
     copy.firstSeen=new Map(book.firstSeen||[]);
@@ -459,9 +531,9 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
   }
   function dailyReview(book){
     const info=summarize(book);
-    const links=[];
+    const links=[],day=queryDay(book);
     for(const r of book.rows.values()){
-      if(main(r.table))continue;
+      if(main(r.table)||expired(r,day)||r.liveReview)continue;
       const prov=book.provenance?.get(r.id)||null;
       links.push({id:r.id,table:r.table,style:label(r)||null,basis:r.link?.依据||r.unbound||null,
         masterProof:prov?.masterProof||null,masterBatch:prov?.masterBatch||null,masterDay:prov?.masterDay||null,
@@ -487,7 +559,8 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     x.meta.confirmedFor=old.id;
     return x;
   }
-  function detail(book,{query='',page=0,style='',offset=0,mode='styles'}={}){
+  function detail(book,{query='',page=0,style='',offset=0,mode='styles',day}={}){
+    const asOf=queryDay(book,day);
     const txt=cat.fold(query).slice(0,70),list=[],limit=12;
     let count=0;
     const info=summarize(book);
@@ -500,7 +573,8 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
         if(txt&&!cat.fold(r.id+catalog[r.table].title+JSON.stringify(r.values)).includes(txt))continue;
         if(count++<offset||list.length>=limit)continue;
         const event=book.events[Number(r.id.split('/')[0].slice(1).split('-')[0])-1];
-        list.push({...r,day:event.day,sha:event.sources.find(s=>s.part===r.id.split('/')[1].split('-')[0])?.sha256});
+        const history=expired(r,asOf)?{values:{...r.values,已审答复:null},answerReview:'截至 '+asOf+' 答复已失效，仅供历史追溯'}:{};
+        list.push({...r,...history,day:event.day,sha:event.sources.find(s=>s.part===r.id.split('/')[1].split('-')[0])?.sha256});
       }
       return {info,entity:entity?{no:entity.no,name:entity.name,skus:entity.skus.length,tables:entity.tables,labels:entity.labels,
         images:imageRows(entity.images,(x,type,serial)=>({angle:x.view,type,serial,sha:x.hash,thumb:x.feature?.thumb||'',origin:x.proof}))}:null,rows:list,count};
@@ -512,7 +586,15 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     }
     return {info,styles:list,count};
   }
-  function exportBook(book){
+  function exportBook(book,{day}={}){
+    const asOf=queryDay(book,day);
+    const active=[],history=[],pending=[],production=[];
+    for(const r of book.rows.values()){
+      if(expired(r,asOf))history.push(r);
+      else if(r.liveReview)pending.push(r);
+      else active.push(r);
+      if(r.productionReview)production.push(r);
+    }
     const encoder=new TextEncoder();
     const files=Object.create(null);
     const jsonl=(name,iter,project)=>{
@@ -522,9 +604,19 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     };
     const wb=createReviewWorkbook(fflate,notify);
     const summary=summarize(book);
-    wb.sheet('款式目录',[['款号','款名','色码数','款图数','评审数','业务记录含主表'],...[...book.cards.values()].map(c=>[c.no,c.name,c.skus.length,c.images.length,c.tables.D01||0,c.refs.length])],[20,36,14,14,14,22]);
+    const inUse=r=>!expired(r,asOf)&&!r.liveReview;
+    const activeCounts=c=>{
+      if(!history.length&&!pending.length)return c.tables;
+      const counts={};
+      for(const r of c.refs)if(inUse(r))counts[r.table]=(counts[r.table]||0)+1;
+      return counts;
+    };
+    wb.sheet('款式目录',[['款号','款名','色码数','款图数','评审数','当前业务记录含主表'],...[...book.cards.values()].map(c=>[c.no,c.name,c.skus.length,c.images.length,c.tables.D01||0,c.refs.filter(inUse).length])],[20,36,14,14,14,22]);
+    const b=summary.binding;
+    if(b)wb.sheet('配款统计',[['需配款','首次自动','首次沿用已核规则','首次未配','首次未知','首次自动率（%）','人工确认','最终已配','最终配款率（%）'],
+      [b.eligible,b.firstAuto,b.firstRule,b.firstUnbound,b.firstUnknown,b.firstAutoRate??'不可计算',b.manual,b.bound,b.rate??'不可计算']]);
     wb.sheet('批次索引',[['入库批次','资料截止日','入库时间 UTC','新增','更新','跳过相同'],...book.events.map(e=>[e.id,e.day,e.at,e.stats.newRows,e.stats.updates,e.stats.same])],[23,19,28,13,13,13]);
-    wb.sheet('业务归属',[['证据','表','归属款号','依据或未配原因','对照证据'],...[...book.rows.values()].map(r=>[r.id,catalog[r.table].title,label(r),r.link?.依据||r.unbound||(main(r.table)?'主表':'无需配款'),r.link?.对照||''])],[32,28,22,50,32]);
+    wb.sheet('业务归属',[['证据','表','归属款号','依据或未配原因','对照证据'],...active.map(r=>[r.id,catalog[r.table].title,label(r),r.link?.依据||r.unbound||(main(r.table)?'主表':'无需配款'),r.link?.对照||''])],[32,28,22,50,32]);
     if(book.styleTags.size)wb.sheet('款式打标',[['款号','款式特征','款式角色','特征来源','角色来源','特征批次','角色批次','特征截止日','角色截止日','特征待核原因','核对状态'],
       ...[...book.styleTags].map(([code,{features:f,role:r,hold,empty,featureBatch}])=>[code,f?.value.join('、')||'',r?.value||'',f?.source||'',r?.source||'',featureBatch||f?.batch||'',r?.batch||'',f?.day||'',r?.day||'',hold?.reason||'',hold?'待核':empty?'留空':f?.value.length?'已确认':'未标注'])],[20,36,16,16,16,25,25,18,18,40,16]);
     if(book.featureReviews.size){
@@ -535,17 +627,31 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
         ...reviews.map(r=>[r.款号,r.AI预选特征.join('、'),r.人工确认特征.join('、'),r.复核结果,r.识别版本,r.批次,r.截止日,r.图片摘要.length])],[23,34,34,14,16,23,18,12]);
       jsonl('款式特征复核.jsonl',reviews,x=>x);
     }
+    if(book.purchaseReviews?.size)wb.sheet('采购待核',[['采购单号','行号','交付批','证据','核对方法'],
+      ...[...book.purchaseReviews.values()].flatMap(x=>x.refs.map(ref=>[...JSON.parse(x.group),ref,'核实后重交同一原行']))]);
+    if(history.length)wb.sheet('失效答复',[['证据','查询日','失效日','状态'],...history.map(r=>[r.id,asOf,r.values.失效日,'已失效，仅供追溯'])]);
+    if(pending.length)wb.sheet('过款待核',[['证据','问题'],...pending.map(r=>[r.id,r.liveReview])]);
+    if(production.length)wb.sheet('完工待核',[['证据','完工数量','合格入库量','不合格入库量','单位','原因','计入合格率分母'],
+      ...production.map(r=>[r.id,r.values.完工数量,r.values.合格入库量,r.values.不合格入库量,r.values.单位,r.productionReview,'否'])]);
     files['款式目录.xlsx']=wb.finish();
     const flow=engine.journey.report([...book.rows.values()]);
     if(flow.events||flow.modes.length)engine.journey.write(files,flow);
-    files['批次索引.json']=encoder.encode(JSON.stringify({范围:'截至当前库版本的有效记录。供企业内部使用，不含原图、缩略图、受限表或模型向量。',汇总:summary,批次:book.events.map(({brand,saleReviews,...info})=>info)},null,2));
-    const current=r=>({证据:r.id,表:r.table,记录:r.values,款号:label(r)||null,配款:r.link||null,未配原因:r.unbound||null,
+    files['批次索引.json']=encoder.encode(JSON.stringify({范围:'配款统计覆盖累计库，当前可用记录另按查询日和场次筛选。供企业内部使用，不含原图、缩略图、受限表或模型向量。',汇总:summary,查询日:asOf,当前可用行数:active.length,失效答复:history.length,过款待核:pending.length,批次:book.events.map(({brand,saleReviews,purchaseHolds,...info})=>info)},null,2));
+    const current=r=>({证据:r.id,表:r.table,记录:r.values,款号:label(r)||null,配款:r.link||null,...(r.firstMatch?{首次配款:r.firstMatch}:{}),未配原因:r.unbound||null,
       ...(r.chosen?.confirmedFor?{补配原证据:r.chosen.confirmedFor}:{}),...(r.originalResult?{原始评审词:r.originalResult}:{}),...(Object.keys(r.tags||{}).length?{归组:r.tags}:{})});
-    jsonl('有效记录.jsonl',book.rows.values(),current);
+    const record=r=>({...current(r),...(r.table==='Q01'?{提示:r.productionReview?[r.productionReview]:[],计入合格率分母:!r.productionReview&&+r.values.完工数量>0}:{}),
+      ...(r.table==='C02'?{查询日:asOf,答复状态:'有效期内，需核对适用范围'}:{}),
+      ...(r.purchaseHolds?.length?{待核证据:r.purchaseHolds}:{}),...(r.cancelConfirmed?{撤单已确认:true}:{})});
+    jsonl('有效记录.jsonl',active,record);
+    if(history.length)jsonl('失效答复.jsonl',history,r=>({...current(r),查询日:asOf,原因:'已到失效日，仅供历史追溯'}));
+    if(pending.length)jsonl('过款待核.jsonl',pending,r=>({...current(r),原因:r.liveReview}));
+    if(book.purchaseReviews?.size)jsonl('采购待核.jsonl',book.purchaseReviews.values(),x=>({原单行及交付批:JSON.parse(x.group),证据:x.refs}));
+    if(book.journal?.some(e=>e.rows.some(r=>r.cancelConfirmed)))jsonl('采购变更历史.jsonl',
+      book.journal.flatMap(e=>e.rows.filter(r=>r.table==='S02.order')),r=>({证据:r.id,记录:r.values,撤单已确认:!!r.cancelConfirmed}));
     jsonl('款式档案.jsonl',book.cards.values(),c=>({款号:c.no,款名:c.name,...(c.labels?{款式角色:c.labels.role?.value||null,款式特征:c.labels.features?.value||[],标签记录:c.labels,
       ...(c.labels.hold?{特征待核:true,特征待核原因:c.labels.hold.reason,色款特征差异:c.labels.hold.colors}:{}),
-      ...(c.labels.empty?{特征留空:true}:{})}:{}),色码:c.skus.map(r=>r.values),各表条数:c.tables,证据:c.refs.map(r=>r.id),款图:imageRows(c.images,(p,图片类型,序号)=>({图片类型,序号,角度:p.view,SHA256:p.hash,来源:p.proof,原图卷:p.volume,路径:p.path}))}));
-    jsonl('未配款.jsonl',[...book.rows.values()].filter(r=>r.unbound),current);
+      ...(c.labels.empty?{特征留空:true}:{})}:{}),色码:c.skus.map(r=>r.values),各表条数:activeCounts(c),证据:c.refs.filter(inUse).map(r=>r.id),款图:imageRows(c.images,(p,图片类型,序号)=>({图片类型,序号,角度:p.view,SHA256:p.hash,来源:p.proof,原图卷:p.volume,路径:p.path}))}));
+    jsonl('未配款.jsonl',active.filter(r=>r.unbound),record);
     return fflate.zipSync(files,{level:5,mtime:new Date(2000,0,1)});
   }
   return {rowEventTime,empty,summarize,buildEvent,replay,rebuild,stage,resolveEvent,detail,exportBook,dailyReview};

@@ -467,14 +467,21 @@ function issuePick(){
   const title=batch.tab==='unbound'?'按未配款原因筛选':'按问题筛选';
   return `<div class="filters" style="padding-top:0"><select id="issue" style="max-width:100%;width:100%" aria-label="${title}">${opt('',title+' · '+agg.size+' 类',batch.issue)}${[...agg.entries()].sort((a,b)=>b[1]-a[1]).map(([msg,n])=>opt(msg,n+' 条 · '+msg,batch.issue)).join('')}</select></div>`;
 }
+function reconciliationNotice(result){
+  const a=result.reconciliation;
+  if(!a?.total)return '';
+  const x=a.items[0],details=[x.quantityDiff!=='0'?'合计减分码差 '+x.quantityDiff+' 件':'',
+    x.amountDiff&&x.amountDiff!=='0'?'金额不平':'',x.scopeConflict?'归属冲突':''].filter(Boolean);
+  return notice('业务对账仍有 '+a.total+' 组待核。首组'+details.join('、')+'。请商品运营核对 '+x.refs.slice(0,2).join(' 与 ')+'，完整来源见 Excel「业务对账」。',true);
+}
 function review(){
   if(batch.media.only)return libraryPhotos(true);
   const stats=batch.result.stats;
   const left=batch.result.binding.unbound;
   return `<div class="title"><div><h1>${stats.hold?fmt(stats.hold)+' 条记录需要核对':left?fmt(left)+' 条还没配上款':'检查整理结果'}</h1><p>${stats.hold?'选中一行，对照原表后保存修正。也可以先下载可用记录。':left?'缺少对应关系时可以先留空。确认款号后，再点「找款并确认」。':'可以点开记录核对来源，再下载结果。'}</p></div><div class="btns">
     ${btn('profile',icon('table')+'字段概况')}${batch.rules.length||batch.result.sources.some(x=>meta.lexicon[x.table])?btn('dict',icon('swap')+'批量对照'):''}${btn('delivery','查看交付 '+icon('arrow'),'primary big')}</div></div>
-    ${tagEntry()}${bindingPanel()}${photoStrip()}
-    <div class="stats">${['all','hold','ok','dupe','skip'].map(t=>btn('tab',`<b>${types[t]}</b><strong>${fmt(t==='all'?stats.read:stats[t])}</strong>`,'stat '+(t==='hold'&&stats.hold?'attn ':'')+(batch.tab===t?'on':''),`data-tab="${t}"`)).join('')}</div>
+    ${reconciliationNotice(batch.result)}${tagEntry()}${bindingPanel()}${photoStrip()}
+    <div class="stats">${['all','hold','ok','dupe','skip'].map(t=>btn('tab',`<b>${t==='hold'&&batch.result.reconciliation?.total?'逐行待核':types[t]}</b><strong>${fmt(t==='all'?stats.read:stats[t])}</strong>`,'stat '+(t==='hold'&&stats.hold?'attn ':'')+(batch.tab===t?'on':''),`data-tab="${t}"`)).join('')}</div>
     <div class="strip">${stats.notes?btn('notes','含提示 '+stats.notes+' 条',batch.tab==='notes'?'soft small':'link'):''}${stats.edited?btn('changes','人工处理 '+stats.edited+' 条',batch.tab==='edited'?'soft small':'link'):''}
     <span class="spacer"></span>${btn('progress',icon('clock',15)+'核对进度','small')}${batch.undo.length?btn('undo',icon('undo',15)+'撤销','small'):''}${batch.redo.length?btn('redo',icon('redo',15)+'恢复','small'):''}</div>
     ${batch.scope==='DEMO-A'&&batch.demo&&stats.hold?`<div class="smallLine">${notice('练习提示　验货原单已确认实检 4 件，其中 3 件可复架。试着把可复架量改成 3，再保存修正。')}</div>`:''}
@@ -674,16 +681,17 @@ function deliver(){
     ${card.评审.length?card.评审.slice(0,25).map(x=>`<div class="event"><div class="line">${badge(x.结果,x.结果==='通过'?'':'warn')}<span class="tiny">${esc(x.版次)} · ${esc(x.时间)}</span></div><p>${esc([x.评审阶段,x.评审岗位,x.原因||'原因未说明'].filter(Boolean).join(' · '))}</p>${btn('jump',x.证据+'　查看来源','link',`data-row="${x.证据}"`)}</div>`).join(''):'<p class="hint">本批没有匹配到已确认的评审记录。</p>'}</div>
     <details class="evidence"><summary>查看来源记录</summary><div class="pile">${Object.entries(card.关联).map(([id,refs])=>`<div><h3>${esc(summaryName(id))} · ${refs.length} 条来源</h3><div class="group">${refs.slice(0,15).map(x=>btn('jump',x,'small',`data-row="${x}"`)).join('')}${refs.length>15?'<small>此处仅列前 15 条，资料包保留全部</small>':''}</div></div>`).join('')}</div>
     <p class="hint">每次评审只记一次。未配款的评审单独保留。零星评审不足以代表品牌长期倾向。</p></details></section>`:'';
-  const heading=stats.hold?'还有 '+fmt(stats.hold)+' 条待核':!stats.ok?'请查看核对清单':batch.demo?'示例已整理好':'已整理 '+fmt(stats.ok)+' 条可用记录';
-  const compact=common&&batch.instant&&!stats.hold&&!r.binding.unbound&&!r.photos?.issues?.length;
+  const auditGroups=common?r.reconciliation?.total||0:0;
+  const heading=stats.hold?'还有 '+fmt(stats.hold)+' 条待核':auditGroups?'资料可下载，另有 '+fmt(auditGroups)+' 组对账待核':!stats.ok?'请查看核对清单':batch.demo?'示例已整理好':'已整理 '+fmt(stats.ok)+' 条可用记录';
+  const compact=common&&batch.instant&&!r.reconciliation?.total&&!stats.hold&&!r.binding.unbound&&!r.photos?.issues?.length;
   const intro=batch.demo&&batch.scope==='DEMO-K17'?'查看 K17 的评审和交期，再下载 Excel。要换成自己的表，请点「退出示例」。':
     batch.demo?'先看款图和评审，再下载 Excel。点「退出示例」就能换成自己的表。':
     batch.instant?'已按原表列名整理，原文件没有改动。要修改对应关系，请回到「核对字段」。':'只把可用行写进标准表。请按权限分别保存，原表不会改动。';
-  return `<div class="title exportTitle"><div><h1>${heading}</h1><p>${intro}</p></div><div class="btns">${batch.demo?'':btn('progress',icon('clock')+'核对进度')}${batch.demo&&batch.instant?'':btn('save',icon('tune')+'保存列规则')}</div></div>
+  return `<div class="title exportTitle"><div><h1>${heading}</h1><p>${intro}</p>${common?reconciliationNotice(r):''}</div><div class="btns">${batch.demo?'':btn('progress',icon('clock')+'核对进度')}${batch.demo&&batch.instant?'':btn('save',icon('tune')+'保存列规则')}</div></div>
   ${Object.keys(r.zones).length>1?`<div class="scope-buttons">${Object.entries(r.zones).map(([z,c])=>btn('zone',esc(zones[z])+'　'+fmt(c.ok),'small '+(zone===z?'on':''),`data-zone="${z}"`)).join('')}</div>`:''}
   <div class="deliver${view?' hasProof':''}"><div class="pile exportActions">
   <section class="panel delivery pile"><div class="line"><h2>${zones[zone]}</h2><span>${files.length} 张表${common&&r.cards.length?'　/　'+fmt(r.cards.length)+' 款':''}</span></div>
-  <div><span class="headcount">${fmt(stats.ok)}</span>　条可用记录<p>读取 ${fmt(stats.read)} 条　·　待核 ${fmt(stats.hold)}　·　折叠 ${fmt(stats.dupe)}　·　排除 ${fmt(stats.skip)}</p></div>
+  <div><span class="headcount">${fmt(stats.ok)}</span>　条可用记录<p>读取 ${fmt(stats.read)} 条　·　${auditGroups?'逐行待核':'待核'} ${fmt(stats.hold)}　·　折叠 ${fmt(stats.dupe)}　·　排除 ${fmt(stats.skip)}</p>${auditGroups?`<p>商品运营对账待核 ${fmt(auditGroups)} 组</p>`:''}</div>
   <div class="btns">${btn('excel',icon('download')+(stats.ok?'下载 Excel':'下载核对表'),'primary big')}${btn('download',icon('layers')+(stats.ok?'完整资料包 ZIP':'核对清单 ZIP'))}</div>
   <p>${!common?'本区独立交付，请保存在受限目录。':'日常看表选 Excel。给内部工具用，选 ZIP。'}${common&&r.photos?.stats?.photos?'原图请另存。':''}</p>
   <div id="downloadReceipt" role="status" hidden></div></section>

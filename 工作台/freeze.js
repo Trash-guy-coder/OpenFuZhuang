@@ -86,6 +86,11 @@ function makeFreeze(db,cat,engine,registry,metrics,{fflate,sha}){
         sources:(meta.sources||[]).map(s=>({part:s.part,table:s.table,sha256:s.sha256})).sort((a,b)=>cmp(a.part,b.part))
       });
     }
+    // 只在重放后按查询日剔除，不能让更早的同键答复重新生效。
+    for(const [key,r] of frozen.rows)if(r.table==='C02'&&r.values.失效日&&r.values.失效日<=cutoffDay){
+      frozen.rows.delete(key);
+      exclusions.push({ref:r.id,table:r.table,batch:r.id.split('/')[0],reason:'答复已失效'});
+    }
     registry.rebuild(frozen,{asOfDay:cutoffDay});
     return frozen;
   }

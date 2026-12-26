@@ -37,10 +37,10 @@ export async function reviewRows(folder,parts,plans,job,report,choices){
   };
   try{
     for(const row of r.rows){
-      if(row.status!=='hold'&&!row.unbound)continue;
+      if(row.status!=='hold'&&!row.unbound&&!row.businessReview)continue;
       const line={at:row.id,table:row.table,zone:row.zone,
-        reason:row.status==='hold'?row.errors.join(' / '):row.unbound,
-        status:row.status==='hold'?'hold':row.blocked?'conflict':'unbound'};
+        reason:row.status==='hold'?row.errors.join(' / '):[row.unbound,row.businessReview].filter(Boolean).join(' / '),
+        status:row.status==='hold'?'hold':row.blocked?'conflict':row.unbound?'unbound':'business'};
       if(fp&&row.zone==='common'&&row.unbound&&!row.blocked&&!row.redacted&&!row.frozen&&suggested<50&&r.cards.length){
         recommend??=proposals(parts,plans,job);
         const list=await recommend(row);
@@ -51,6 +51,12 @@ export async function reviewRows(folder,parts,plans,job,report,choices){
         suggested++;
       }
       record(line);
+      if(buf.length>=128*1024)await flush();
+    }
+    for(const item of r.reconciliation?.items||[]){
+      record({at:item.refs[0],status:'reconciliation',zone:'common',table:item.table,refs:item.refs,owner:item.owner,
+        reason:'商品运营核对合计与分码'+(item.quantityDiff!=='0'?'，差 '+item.quantityDiff+' 件':'')+
+          (item.amountDiff!=null&&item.amountDiff!=='0'?'，金额不平':'')+(item.scopeConflict?'，归属不一致':'')});
       if(buf.length>=128*1024)await flush();
     }
     for(const item of r.photos?.issues||[]){

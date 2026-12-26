@@ -26,7 +26,7 @@ const reasons={
   G01:'先核对一个月的目标与实际结果。',M03:'只处理财务核准的单款汇总。',X01:'从一个岗位的交接步骤开始，验证换人能否接手。',
   I01:'用一次同步任务核对读取量和写入量。'
 };
-const variants={'S02.order':['S01','S03'],Q02:['Q01'],D01:['D03'],C01:['C02'],L01:['L02']};
+const variants={B02:['M02'],'S02.order':['S01','S03'],Q02:['Q01'],D01:['D03'],C01:['C02'],L01:['L02']};
 function material(id,start,boundary){
   const s=byReport.get(id),spec=studio.catalog[id];
   return {id,title:s.name,owner:s.owner,find:s.report,start:start||s.scope,boundary:boundary||s.check,
@@ -108,7 +108,8 @@ export function checkReceipt(r,t){
   if(t.report===designReport&&r.target)check(r.design?.total>=r.target,fail);
   if(r.design!==undefined){
     const d=r.design,names=['total','existing','done','pending','noCode'];
-    check(t.team===designDepartment&&only(d,names)&&names.every(k=>Number.isSafeInteger(d[k])&&d[k]>=0&&d[k]<=r.read)&&
+    check(t.team===designDepartment&&only(d,[...names,'conflicts'])&&
+      (d.conflicts===undefined||Number.isSafeInteger(d.conflicts)&&d.conflicts>0&&d.conflicts<=Math.min(r.read,r.issues))&&names.every(k=>Number.isSafeInteger(d[k])&&d[k]>=0&&d[k]<=r.read)&&
       d.total===d.done+d.pending&&d.existing<=d.done&&d.noCode+d.total<=r.read,fail);
   }
   check(r.read<=180000&&r.read===r.standard+r.basic&&r.standard===r.ok+r.held+r.dupe+r.skip&&r.target<=r.ok,fail);
@@ -117,7 +118,7 @@ export function checkReceipt(r,t){
 export function receipt(task,origin,day,c,target,issues=0,missing=0,design){
   return checkReceipt({...ticket(task),format:'ofz-receipt/1',batch:key(),day,origin,
     read:c.standardRows+c.basicRows,standard:c.standardRows,basic:c.basicRows,ok:c.ok,held:c.hold,
-    skip:c.skip,dupe:c.dupe,target,issues,missing,...(design?{design}:{})},task);
+    skip:c.skip,dupe:c.dupe,target,issues:issues+(design?.conflicts||0),missing,...(design?{design}:{})},task);
 }
 export function blockers(r){
   if(!r)return [];
@@ -128,7 +129,11 @@ export function blockers(r){
   if(r.basic)out.push(r.basic+' 行只做了基础清洗。请核对表头和任务要求，或选对资料类型后再交。');
   if(r.held)out.push(r.held+' 行未通过部门校验。请查看结果表中的待核原因。');
   if(r.skip)out.push(r.skip+' 行已排除，请确认范围后重新整理。');
-  if(r.issues)out.push('资料索引有 '+r.issues+' 个待核事项，请在本批结果中查看原行。');
+  const conflicts=r.design?.conflicts||0;
+  if(conflicts)out.push(conflicts+' 行 SKU 对应多个款号，请设计经理打开款式清洗表「编号冲突」，核对原行后重新提交。');
+  if(r.issues>conflicts&&r.report==='M02')out.push('请商品运营查看业务对账和资料索引，核实合计与分码差额后重新提交。');
+  else if(r.issues>conflicts&&r.report==='Q01')out.push('请生产负责人查看问题汇总，核实完工与分项入库数量。');
+  else if(r.issues>conflicts)out.push('资料索引有 '+(r.issues-conflicts)+' 个待核事项，请在本批结果中查看原行。');
   if(r.missing)out.push('有 '+r.missing+' 张子表未读取，请核对可读范围。');
   if(r.read&&!r.target)out.push('还没有符合本次任务的可用记录，请核对所选原表。');
   return out;

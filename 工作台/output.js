@@ -1,7 +1,7 @@
 'use strict';
 function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkbook,notify}){
   const {assert,own,catalog,zoneNames,unsafeValue}=cat;
-  const version='0.16.1';
+  const version='0.16.2';
   const utf=s=>new TextEncoder().encode(s);
   const json=x=>JSON.stringify(x,null,2)+'\n';
   const lines=rows=>rows.length?rows.map(x=>JSON.stringify(x)).join('\n')+'\n':'';
@@ -72,7 +72,7 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
     ];
   }
   function bindingText(b){
-    return '需配款 '+b.eligible+' 条，已配 '+b.bound+' 条，未配 '+b.unbound+' 条，其中冲突 '+b.blocked+' 条。'+(b.rate===null?'本批无适用记录。':'绑定率 '+b.rate+'%。');
+    return '需配款 '+b.eligible+' 条，已配 '+b.bound+' 条，未配 '+b.unbound+' 条，其中冲突 '+b.blocked+' 条。'+(b.rate===null?'本批无适用记录。':'首次自动 '+b.firstAuto+' 条（'+(b.firstAutoRate==null?'未知':b.firstAutoRate+'%')+'），首次沿用已核规则 '+b.firstRule+' 条，人工确认 '+b.manual+' 条，最终绑定率 '+b.rate+'%。');
   }
   function skuCheckText(s){
     return '色码通过 '+s.verified+' 条，冲突 '+s.conflict+' 条，证据不足 '+s.insufficient+' 条，无需校验 '+s.notApplicable+' 条（与配款率分开统计）。';
@@ -139,8 +139,19 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
         item.count++;item.frozen||=!!r.frozen;
       }
     });
+    for(const [i,r] of rows.entries())if(r.businessReview){
+      const key=JSON.stringify([r.part,r.table,r.businessReview]);
+      if(!groups.has(key))groups.set(key,{part:r.part,table:r.table,state:'业务待核',issue:r.businessReview,count:0,first:r.id,
+        target:'逐行核对',line:i+2,frozen:false,action:r.table==='L02'?'补齐同账号场次起止时间后复核。':
+          r.table==='Q01'?'请生产负责人核对完工与分项入库的单位和数量。':'请跟单核实原单，在入库变更中确认撤单。'});
+      groups.get(key).count++;
+    }
+    for(const [i,r] of rows.entries())if(r.salesReview){
+      groups.set(r.id,{part:r.part,table:r.table,state:'业务待核',issue:r.salesReview,count:1,first:r.id,
+        target:'逐行核对',line:i+2,frozen:false,action:'请商品运营按「业务对账」核对来源行。'});
+    }
     const list=[...groups.values()];
-    for(const item of list)item.action=nextAction(item.state,item.issue,item.frozen,item.table);
+    for(const item of list)item.action??=nextAction(item.state,item.issue,item.frozen,item.table);
     return list.sort((a,b)=>a.state===b.state?b.count-a.count:a.state==='待核'?-1:1);
   }
   function excel(result,zone,pack){
@@ -148,8 +159,11 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
     const {sheet,finish}=createReviewWorkbook(fflate,notify);
     const guide=receipt(result,zone,stats,tables);
     const groups=reviewGroups(rows);
+    const audit=zone==='common'&&result.reconciliation;
+    if(audit?.compared)guide.push(['业务对账','比较 '+audit.compared+' 组商品合计与分码，'+audit.total+' 组待核。差额按合计减明细计算，只比较已有可比项。']);
     const section=new Set(['逐行核对','字段质量']);
     if(groups.length)section.add('问题汇总');
+    if(audit?.compared)section.add('业务对账');
     if(zone==='common'){
       if(result.binding?.eligible)section.add('配款核对');
       if(result.cards.length)section.add('款式打标');
@@ -171,6 +185,9 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
         ...groups.map(g=>[g.state,g.part,catalog[g.table].title,g.issue,g.count,g.first,g.action])],
         [17,13,24,42,14,22,48],groups.map((g,i)=>({row:i+2,column:6,target:g.target,line:g.line})));
     }
+    if(audit?.compared)sheet('业务对账',[['状态','负责人','表','合计证据','分码证据','件数差','金额差','归属冲突'],
+      ...(audit.total?audit.items.flatMap(x=>x.refs.slice(1).map(ref=>['待核',x.owner,x.table,x.refs[0],ref,x.quantityDiff,x.amountDiff??'不可比',x.scopeConflict?'是':'否'])):
+        [['已比较项目一致','商品运营','','','','','','']])],[20,18,18,22,22,16,16,15]);
     sheet('逐行核对',[['证据','表','状态','核对事项','提示','处理','人工依据','人工修改字段','保留行','冲突组'],
       ...rows.map(r=>[r.id,r.table,label[r.status],r.errors.join(' / '),r.notes.join(' / '),r.steps.join(' / '),r.action||'',r.manual?.join('、')||'',r.duplicateOf||'',r.group||''])],[21,18,14,48,45,38]);
     sheet('字段质量',[['位置','资料','字段','要求','参与统计','未参与','提供','空白','不同值','可用中有值'],
@@ -187,9 +204,9 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
       ...flow.timeline.map(e=>[e.款号,e.开发号,e.日期,e.日期字段,e.环节,e.表,e.证据,e.配款?.依据,e.配款?.对照,
         Object.entries(e.原表).map(([k,v])=>k+' '+v).join(' / '),e.归类,e.线索?.join('、')])],[18,18,23,16,15,17,23,24,24,72,20,24]);
     if(flow?.delivery.length){
-      const headers=['款号','采购单号','行号','交付批','交付节点','SKU编码','供方代号','订量','单位','首诺日','当前预计日','判定','当前证据','本批首诺日内合格量','本批合格量','末次合格记录时间','验收说明','变更及原单证据','收退证据'];
+      const headers=['款号','采购单号','行号','交付批','交付节点','SKU编码','供方代号','订量','单位','首诺日','当前预计日','判定','当前证据','本批首诺日内合格量','本批合格量','末次合格记录时间','验收说明','变更及原单证据','收退证据','计入当前订量','已核部分合格量','待核证据'];
       const refs=v=>Array.isArray(v)?(v.join('、').length>30000?v.length+' 条，完整编号见交期核对.jsonl':v.join('、')):v;
-      sheet('交期核对',[headers,...flow.delivery.map(p=>headers.map(k=>refs(p[k])))],[17,16,10,12,16,17,15,10,8,15,15,36,21,23,15,23,44,32,32]);
+      sheet('交期核对',[headers,...flow.delivery.map(p=>headers.map(k=>refs(p[k])))],[17,16,10,12,16,17,15,10,8,15,15,36,21,23,15,23,44,32,32,18,18,32]);
     }
     if(zone==='common'&&tables.has('D01')){
       sheet('评审回顾',[['证据','波段','款号','开发号','版次','评审时间','结果','确认原话','归属','已配款号','评审阶段','评审岗位','原因类型','评审事件号','对应证据'],
@@ -212,7 +229,9 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
     const pack=shape(result,zone),{sources,stats,ok,rows,tables,pending}=pack;
     const files=Object.create(null),resources=[];
     const incomplete=zone==='common'&&result.binding?.unbound;
-    const state=(stats.hold?'部分交付，待核行未进入可用数据':stats.ok?'待业务抽查':zone==='common'&&result.photos?'本批只补图片，原款号来自已打开的款式库':'无可用记录')+(incomplete?'，另有 '+incomplete+' 条业务记录尚未绑定款号':'');
+    const audit=zone==='common'&&result.reconciliation;
+    if(audit)files['业务对账.json']=utf(json(audit));
+    const state=(audit?.total?'业务对账仍有 '+audit.total+' 组待核，详见业务对账。':'')+(stats.hold?'部分交付，待核行未进入可用数据':stats.ok?'待业务抽查':zone==='common'&&result.photos?'本批只补图片，原款号来自已打开的款式库':'无可用记录')+(incomplete?'，另有 '+incomplete+' 条业务记录尚未绑定款号':'');
     files['阅读说明.txt']=utf('\uFEFF'+receipt(result,zone,stats,tables).map(x=>x.join('  ')).join('\r\n')+'\r\n'+state+
       '\r\n先读 Excel 核对说明。标准表请用导入功能按文本打开，双击 CSV 可能丢失前导零。JSONL 中每一行是一条记录。文件哈希用于核对版本，不能证明数据真实。\r\n');
     if(zone==='common'&&(result.journey?.events||result.journey?.modes.length))pack.flow=engine.journey.report(rows);
@@ -231,7 +250,7 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
     if(resources.length)files['datapackage.json']=utf(json({name:'galaxy-'+zone,profile:'tabular-data-package',resources}));
     files['标准记录.jsonl']=utf(lines(ok.map(r=>({证据:r.id,表:r.table,记录:r.values,...(r.link?{配款:r.link}:r.unbound?{未配原因:r.unbound}:{}),
       ...(r.skuCheck&&r.skuCheck.state!=='not_applicable'?{色码校验:r.skuCheck}:{}),
-      ...(r.originalResult?{原始评审词:r.originalResult}:{}),...(Object.keys(r.tags).length?{人工归组:r.tags}:{}),提示:r.notes}))));
+      ...(r.originalResult?{原始评审词:r.originalResult}:{}),...(Object.keys(r.tags).length?{人工归组:r.tags}:{}),...(r.firstMatch?{首次配款:r.firstMatch}:{}),...(r.liveReview?{场次待核:r.liveReview}:{}),...(r.table==='Q01'?{计入合格率分母:!r.productionReview&&+r.values.完工数量>0}:{}),提示:r.notes}))));
     if(zone==='common'){
       const cards=result.cards;
       if(pack.flow)engine.journey.write(files,pack.flow);

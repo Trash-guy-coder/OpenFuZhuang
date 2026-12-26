@@ -178,7 +178,9 @@ function makeLinker(cat){
     assert(!book||book.scope===scope,'款式库与当前品牌代号不一致。');
     assert(cat.plain(choices),'本批配款决定格式错误。');
     let used=0;
-    const metrics={masters:0,eligible:0,bound:0,unbound:0,manual:0,blocked:0,other:0,byTable:{}};
+    // 人工确认可能同时建立整批可用的别名。先按确认前的资料和既有规则判定。
+    const firstIndex=!historical&&Object.keys(choices).length?buildIndex(book,rows,day):null;
+    const metrics={masters:0,eligible:0,bound:0,unbound:0,manual:0,blocked:0,other:0,firstAuto:0,firstRule:0,firstUnbound:0,firstUnknown:0,ruleBound:0,byTable:{}};
     for(const r of rows)if(needs(r)&&own(choices,r.id)){
       const x=choices[r.id];
       assert(cat.plain(x)&&typeof x.style==='string'&&!unsafeValue(x.style,true)&&x.style&&same(x.evidence,descriptor(r)),'源编号已变，请撤销旧配款后再处理。');
@@ -193,6 +195,7 @@ function makeLinker(cat){
     for(const r of rows)if(main(r.table)&&r.status==='ok'){
       index.local.add(r.values.款号);if(r.table==='B02')index.skuStyles.add(r.values.款号);
     }
+    if(firstIndex){firstIndex.skuStyles=index.skuStyles;firstIndex.local=index.local}
     for(const r of rows){
       if(r.zone!=='common'||r.status!=='ok')continue;
       if(main(r.table)){metrics.masters++;continue}
@@ -201,6 +204,17 @@ function makeLinker(cat){
       const old=book?.rows.get(rowKey(r));
       const prior=old&&same(descriptor(old),descriptor(r))?old:null;
       const hit=determine(index,r,prior);
+      const byRule=link=>/^(?:已确认的|库内已确认的同一记录)/.test(link?.依据||'');
+      if(historical||old){
+        // 旧库缺少首次判定时不从最终归属倒推。修订、补配及迟到主档沿用首次样本。
+        r.firstMatch=(historical?r:old).firstMatch||'unknown';
+      }else{
+        const initial=firstIndex?determine(firstIndex,{...r,chosen:undefined},null):hit;
+        r.firstMatch=!initial.link?'unbound':byRule(initial.link)?'rule':'auto';
+      }
+      const field=({auto:'firstAuto',rule:'firstRule',unbound:'firstUnbound',unknown:'firstUnknown'})[r.firstMatch];
+      assert(field&&own(metrics,field),'首次配款依据无效。');
+      metrics[field]++;
       delete r.link;delete r.unbound;delete r.blocked;delete r.developmentHold;
       if(r.notes)r.notes=r.notes.filter(x=>!weakNote.test(x));
       const bucket=metrics.byTable[r.table]??={eligible:0,bound:0,unbound:0};
@@ -208,6 +222,7 @@ function makeLinker(cat){
       if(hit.link){
         r.link=hit.link;metrics.bound++;bucket.bound++;
         if(r.chosen)metrics.manual++;
+        else if(byRule(hit.link))metrics.ruleBound++;
       }else{
         metrics.unbound++;bucket.unbound++;r.unbound=hit.reason;
         if(hit.blocked){metrics.blocked++;r.blocked=true;if(hit.developmentHold)r.developmentHold=true}
@@ -216,6 +231,7 @@ function makeLinker(cat){
       if(r.chosen&&!historical&&!options.allowBlocked)assert(!hit.blocked&&hit.link?.款号===r.chosen.style,'当前选择与已核实编号冲突，未应用。请检查同店有效期、款号和 SKU。');
     }
     metrics.rate=metrics.eligible?Math.round(1000*metrics.bound/metrics.eligible)/10:null;
+    metrics.firstAutoRate=metrics.eligible&&!metrics.firstUnknown?Math.round(1000*metrics.firstAuto/metrics.eligible)/10:null;
     result.binding=metrics;
     return index;
   }

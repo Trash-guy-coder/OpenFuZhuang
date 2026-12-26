@@ -77,6 +77,11 @@ async function checkFiles(folder,summary,tables,types,expectedStyle){
   assert.deepEqual(rows.map(r=>r.表).sort(),[...types].sort());
   assert.deepEqual(rows.filter(r=>r.配款).map(r=>r.配款.款号),summary.bound ? ['ST001'] : []);
   assert.equal(rows.filter(r=>r.未配原因).length,summary.unbound);
+  if(types.includes('L02')){
+    // 这组只有过款与可选色码主档。能归款，也必须等场次时间核实后才算有效上播。
+    assert.equal(rows.find(r=>r.表==='L02').场次待核,'场次待匹配');
+    assert.equal(files['款式历程.jsonl'],undefined);
+  }
   const masters=rows.filter(r=>r.表==='B02');
   assert.deepEqual(masters.map(r=>r.记录.款号),expectedStyle ? [expectedStyle] : []);
 }
@@ -104,7 +109,7 @@ async function verify(base,id,primary,anchor,mode,first){
   const eligible=Number(id!=='B02' && !independent.has(id));
   const bound=mode==='match'?eligible:0,unbound=eligible-bound;
   assert.deepEqual([s.demo,s.read,s.kept,s.held,s.skipped,s.folded],[true,tables.length,tables.length,0,0,0]);
-  assert.deepEqual([s.bound,s.unbound,s.status],[bound,unbound,unbound?'review':'ready']);
+  assert.deepEqual([s.bound,s.unbound,s.status],[bound,unbound,unbound||id==='L02'?'review':'ready']);
   assert.equal(s.roles+s.rolesImported,s.styles);
   const style=mode==='other'?'ST009':types.includes('B02')?'ST001':null;
   await checkFiles(folder,s,tables,types,style);

@@ -280,6 +280,12 @@ export async function runAgent(args,{onWorkbook}={}){
     // 只向通用助手摘要给出普通分区的原因和定位，不带文件名、款号、原值和受限明细。
     const common=r.rows.filter(row=>row.zone==='common');
     const groups=st.reviewGroups(common);
+    if(r.reconciliation){
+      const {status,compared,total,items}=r.reconciliation;
+      report.reconciliation={status,compared,total,items:items.slice(0,12).map(({table,quantityDiff,amountDiff,scopeConflict,refs,owner})=>({
+        table,quantityDiff,amountMismatch:amountDiff!=null&&amountDiff!=='0',scopeConflict,owner,refs:refs.slice(0,12),refCount:refs.length
+      }))};
+    }
     report.reviewGroups={
       total:groups.length,restrictedHold:r.stats.hold-(r.zones.common?.hold||0),
       items:groups.slice(0,12).map(({part,table,state,issue,count,first,action})=>({part,table,state,issue,count,first,action}))
@@ -289,7 +295,7 @@ export async function runAgent(args,{onWorkbook}={}){
       report.journey={events,decisions,transferred,modes:modes.map(x=>x.title)};
     }
     Object.assign(report,{stats:r.stats,binding:r.binding,photos:p||null,
-      status:r.stats.hold||r.binding.unbound||p&&(p.review||p.missing||p.unmatched)||report.warnings.length?'review':'ready'});
+      status:groups.length||r.stats.hold||r.binding.unbound||p&&(p.review||p.missing||p.unmatched)||report.warnings.length?'review':'ready'});
   }
   if(out){
     if(job){
@@ -372,6 +378,7 @@ export async function runAgent(args,{onWorkbook}={}){
     report.status==='review'?'先看例外与待核清单。可用记录与未配款、待核记录分开统计。':'可抽查已识别字段和配款结果。';
   if(report.questions?.page)report.next='打开列名确认.html，对照原表作答。用 --decisions 指定保存的列确认结果和新目录重新整理。未写出业务包。';
   if(report.files.includes('补图清单.xlsx'))report.next+=' 补图清单.xlsx 只列完全缺图的款，一款一行，图片列可留空。';
+  if(report.reconciliation?.total)report.next+=' 商品运营需查看「业务对账」中的合计与分码差额，核对后再使用。';
   if(report.reviewGroups?.total)report.next+=' 先按 reviewGroups 合并普通区的同类问题，一行可涉及多个原因。';
   if(report.reviewGroups?.restrictedHold)report.next+=' 受限问题请在对应分区的 Excel 内查看。';
   if(report.todo?.styles){

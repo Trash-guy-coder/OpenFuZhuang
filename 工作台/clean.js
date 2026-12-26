@@ -135,6 +135,10 @@ function makeCleaner(db,kit,cat) {
         break;
       case 'D03':if(!v.到期日||v.到期日<=ctx.day)note(r,'授权到期或期限未核，不复用素材');break;
       case 'S02.order':
+        if(journey.cancelled(v)){
+          r.cancelReview='采购撤单待跟单确认，暂停当前敞口与交期判断';note(r,r.cancelReview);
+        }
+        else if(!journey.activeOrder(v))add(r,'采购状态无法判定，请跟单核实原单');
         if(!v.首诺日)note(r,'缺少首诺日，不计算准时率');
         if(v.修订原因&&!v.修订时间&&!v.修订序号)note(r,'修订原因仅作并列说明，不能据此排序');
         break;
@@ -252,18 +256,28 @@ function makeCleaner(db,kit,cat) {
         canonColor:canonDim('颜色',v.颜色,r.tags),canonSize:canonDim('尺码',v.尺码,r.tags),past:false});
     }
     const orderKey=r=>tuple(r.values,['采购单号','行号','交付批']);
-    const orders=groupBy(list('S02.order'),orderKey);
+    const pastOrders=[],pastLive=[];
+    if(options.book&&(list('S02.order').length||list('S02.receipt').length||list('L02').length)){
+      for(const r of options.book.rows.values()){
+        if(r.table==='S02.order')pastOrders.push(r);
+        if(r.table==='L01'||r.table==='compass-L01')pastLive.push(r);
+      }
+    }
+    const incoming=new Set(list('S02.order'));
+    const orders=groupBy([...incoming,...pastOrders],orderKey);
     // 交期变更不创造新采购。原始身份或首诺矛盾时只保留核对记录。
     for(const group of orders.values()){
+      if(!group.some(r=>incoming.has(r)))continue;
       const disagree=(items,k)=>new Set(items.map(r=>r.values[k]).filter(Boolean)).size>1;
       if(['供方代号','SKU编码','单位'].some(k=>disagree(group,k))){
-        for(const r of group)add(r,'同一采购行和交付批的供方、SKU 或单位有冲突');
+        for(const r of group)if(incoming.has(r))add(r,'同一采购行和交付批的供方、SKU 或单位有冲突');
       }
       if(group.length<2)continue;
       for(const items of groupBy(group,r=>r.values.交付节点).values()){
         if(items.length<2)continue;
         const inconsistent=['订量','首诺日'].some(k=>disagree(items,k));
         for(const r of items){
+          if(!incoming.has(r))continue;
           if(inconsistent)add(r,'同一采购节点的首诺日或订量有冲突，请核对原回签');
           else note(r,'同一交付批的改期记录，订量只计一次');
         }
@@ -280,7 +294,7 @@ function makeCleaner(db,kit,cat) {
           for(const r of group)note(r,'同批存在不同明细范围，汇总与细行分开查看，不能叠加');
       }
     }
-    const sessions=groupBy([...list('L01'),...list('compass-L01')],r=>tuple(r.values,['账号代号','场次号']));
+    const sessions=journey.liveIndex([...list('L01'),...list('compass-L01'),...pastLive]);
     for(const r of unique){
       const v=r.values,s=catalog[r.table];
       if(s.id!=='B02'&&s.zone==='common'){
@@ -328,10 +342,11 @@ function makeCleaner(db,kit,cat) {
         if(!candidates)note(r,'本批采购单未找到对应交付批');
         else if(!candidates.some(o=>o.values.SKU编码===v.SKU编码&&o.values.单位===v.单位))add(r,'收退行与采购批的 SKU 或单位不一致');
       }
-      if(s.id==='L02'&&sessions.size){
-        const group=sessions.get(tuple(v,['账号代号','场次号']));
-        if(!group)note(r,'本批未找到对应场次');
-        else if(!group.some(g=>v.开始时间>=g.values.开播时间&&(!g.values.下播时间||v.结束时间<=g.values.下播时间)))add(r,'过款区间不在对应场次内');
+      if(s.id==='L02'){
+        const check=journey.liveReview(v,sessions);
+        if(check==='场次待匹配'||check.includes('缺少下播时间')){
+          r.liveReview=check;note(r,check);
+        }else if(check)add(r,check);
       }
     }
     const byId=new Map(rows.map(r=>[r.id,r]));
@@ -573,8 +588,25 @@ function makeCleaner(db,kit,cat) {
     assert(Object.keys(edits).length===usedEdits.size,'人工修正与当前行不匹配，请重置本批次后重试。');
     reconcile(rows,variants,options,dict);
     for(const r of rows){if(r.redacted)r.values={};if(r.status!=='ok')delete r.delta;}
+    for(const r of rows)if(r.table==='Q01'&&r.status==='ok')r.productionReview=business.completion(r.values);
     const batch={scope,day,rows};
     linker.bind(batch,options);
+    if(rows.some(r=>['M02','sycm-M02','compass-M02'].includes(r.table))){
+      const metrics=(typeof makeMetrics==='function'?makeMetrics:require('./metrics.js').makeMetrics)(db,cat);
+      batch.reconciliation=metrics.salesCheck(rows);
+      const byId=new Map(rows.map(r=>[r.id,r]));
+      for(const item of batch.reconciliation.items){
+        const issues=[item.quantityDiff!=='0'?'合计减分码差 '+item.quantityDiff+' 件':'',
+          item.amountDiff&&item.amountDiff!=='0'?'金额不平':'',item.scopeConflict?'归属不一致':''].filter(Boolean);
+        const r=byId.get(item.refs[0]);
+        r.salesReview='商品运营核对 · '+issues.join('、');
+        note(r,r.salesReview);
+      }
+    }
+    for(const r of rows)if(r.status==='ok'&&r.zone==='common'){
+      const issue=r.productionReview||r.liveReview||r.cancelReview;
+      if(issue)r.businessReview=issue;
+    }
     const skuCheck=skuCheckSummary(rows);
     const byPart=groupBy(rows,r=>r.part),byZone=groupBy(rows,r=>r.zone);
     for(const x of sources)x.stats=statsFor(byPart.get(x.part));
@@ -606,6 +638,6 @@ function makeCleaner(db,kit,cat) {
     if(Object.keys(commonBrands).length)batch[Symbol.for('ofz.brandIdentity')]=commonBrands;
     return {...batch,skuCheck,sources,profiles,journey:journey.profile(rows),review:reviewFor(rows),stats:statsFor(rows),zones,cards};
   }
-  return {clean,journey,lexicon,reasons,ruleMap,statsFor,groupBy,cardsFor,reviewFor,linker};
+  return {clean,journey,completion:business.completion,lexicon,reasons,ruleMap,statsFor,groupBy,cardsFor,reviewFor,linker};
 }
 if(typeof module!=='undefined')module.exports={makeCleaner};

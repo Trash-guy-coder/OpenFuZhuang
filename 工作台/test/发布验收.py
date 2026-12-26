@@ -105,6 +105,7 @@ def main():
         temp=Path(name)
         ENV.update(TMP=name,TEMP=name,TMPDIR=name)
         audit_samples(temp)
+        python("业务对账验收")
         if not args.core:browser_tests(temp,args.stress)
     print('PASS 本机'+('核心' if args.core else '完整含压力' if args.stress else '常规')+'验收。仅验证公开与模拟资料。')
 

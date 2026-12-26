@@ -7,7 +7,7 @@ import {check,IntakeError} from './transport.mjs';
 import {digest} from './office-values.mjs';
 import {key,isKey,checkReceipt} from './prep-model.mjs';
 import {designDepartment} from './design-fields.mjs';
-import {designCounts,manager,confirmedLabels,designerName} from './design-model.mjs';
+import {designCounts,syncDesignCounts,manager,confirmedLabels,designerName} from './design-model.mjs';
 import {recoverDirectSource} from './design-archive.mjs';
 import {saveLocalPictures,discardPictures} from './design-pictures.mjs';
 import {attachLocalPictures} from './local-workbook.mjs';
@@ -59,6 +59,12 @@ function validate(j){
     Array.isArray(j.data?.styles)&&Array.isArray(j.data?.rows)&&Array.isArray(j.data?.people)&&Array.isArray(j.tasks),damaged);
   checkReceipt(j.receipt,j.receipt);
   const d=j.data,c=designCounts(d);
+  // 旧任务只有原行上的 SKU 警告。读取时补齐冲突计数，原批次文件保持不变。
+  if(c.conflicts&&j.receipt.design&&j.receipt.design.conflicts===undefined){
+    j.receipt.design.conflicts=c.conflicts;
+    j.receipt.issues+=c.conflicts;
+    checkReceipt(j.receipt,j.receipt);
+  }
   check(d.rows.length<=j.receipt.read&&c.noCode===d.rows.filter(r=>r.reason).length&&
     Object.entries(c).every(([k,v])=>j.receipt.design?.[k]===v),damaged);
   const known=new Set(),owners=new Set([manager]),tasks=new Map(),refs=new Set();
@@ -146,7 +152,7 @@ async function publish(j,kind,signal,produce){
 }
 export async function saveSnapshot(j,signal){
   const original=await originalBook(j);
-  j.receipt.design=designCounts(j.data);
+  syncDesignCounts(j.receipt,j.data);
   j.latest=await publish(j,'清洗',signal,async write=>{
     j.book=await write('款式清洗.xlsx',snapshotBook(j.data,original));
     await write('款式清洗.json',JSON.stringify(mergedData(j.data))+'\n');

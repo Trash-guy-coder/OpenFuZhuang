@@ -128,6 +128,8 @@ export async function cleanDepartment(tmp,tables,scope,id,signal,designers=new M
   if(parts.length){
     const result=st.clean(parts,plans,{scope,day});
     check(result.stats.read===summary.standardRows,'部门清洗行数未对上，已停止交付。');
+    const pending=(result.reconciliation?.total||0)+result.rows.filter(r=>r.productionReview&&r.values.合格入库量&&r.values.不合格入库量).length;
+    if(pending)summary.businessReview=pending;
     for(const k of ['ok','hold','dupe','skip'])summary[k]=result.stats[k];
     for(const t of tables)if(t.cleaning.part)t.cleaning.stats=result.sources.find(s=>s.part===t.cleaning.part)?.stats;
     for(const zone of Object.keys(result.zones)){

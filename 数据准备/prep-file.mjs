@@ -117,7 +117,7 @@ export async function processFile(t,preview,o,destination,clock,signal){
   if(design&&!roster)design.rosterOnly=false;
   const n=result.stats,zone=roster?'common':st.catalog[t.report].zone;
   check(n.read===selected.reduce((sum,x)=>sum+x.part.data.length-1-x.plan.header,0)&&Object.hasOwn(st.zoneNames,zone),'原表行数未能核对。');
-  const r=receipt(t,'local',day,{standardRows:n.read,basicRows:0,...n},n.ok,0,0,design&&designCounts(design));
+  const r=receipt(t,'local',day,{standardRows:n.read,basicRows:0,...n},n.ok,(result.reconciliation?.total||0)+(result.rows?.filter(row=>row.productionReview&&row.values.合格入库量&&row.values.不合格入库量).length||0),0,design&&designCounts(design));
   const source={sheet:part.sheet,header:part.data[plan.header].n,sha:part.hash,...(selected.length>1?{sheets:selected.map(x=>x.part.sheet)}:{})};
   const book=st.zoneNames[zone]+'.xlsx';
   const buf=roster?snapshotBook(design,original):st.excel(result,zone);

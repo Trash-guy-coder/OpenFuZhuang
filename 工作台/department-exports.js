@@ -91,6 +91,10 @@ function makeDepartmentChecks(add,note){
     const [i,x='']=a.split('.'),[j,y='']=b.split('.'),n=Math.max(x.length,y.length);
     return BigInt(i+x.padEnd(n,'0'))>BigInt(j+y.padEnd(n,'0'));
   })();
+  function completion(v){
+    if(![v.完工数量,v.合格入库量,v.不合格入库量].every(isNumber))return '分项数量不全';
+    return equal([v.合格入库量,v.不合格入库量],[v.完工数量])?'':'分项入库数量与完工量有差异';
+  }
   function check(s,r,ctx){
     const v=r.values;
     const due=(a,b)=>a&&b&&a.slice(0,10)>b.slice(0,10);
@@ -185,7 +189,7 @@ function makeDepartmentChecks(add,note){
         if(due(v.计划开工日,v.计划完工日))message('计划完工早于计划开工');
         if(greater(v.完工数量,v.计划生产数量))message('累计完工超过计划量，核实加单或分录');
         if(greater(v.合格入库量,v.完工数量)||greater(v.不合格入库量,v.完工数量))message('入库量超过完工量');
-        if(v.合格入库量&&v.不合格入库量&&!equal([v.合格入库量,v.不合格入库量],[v.完工数量]))warn('分项入库数量与完工量有差异');
+        if(completion(v))warn(completion(v));
         if(due(v.实际完工日,v.计划完工日)||!v.实际完工日&&due(v.快照日||ctx.day,v.计划完工日)&&greater(v.计划生产数量,v.完工数量))warn('已过计划完工日，请核对进度');
         break;
       case 'Q02':
@@ -245,6 +249,6 @@ function makeDepartmentChecks(add,note){
       }
     }
   }
-  return {integer,past,check,compare};
+  return {integer,past,check,compare,completion};
 }
 if(typeof module!=='undefined')module.exports={makeExportLayout,makeDepartmentChecks};

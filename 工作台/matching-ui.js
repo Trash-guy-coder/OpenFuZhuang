@@ -4,8 +4,9 @@ function bindingPanel(delivery=false){
   const b=batch.result?.binding;
   if(!b||!batch.result.zones.common||!b.eligible)return '';
   const un=b.unbound;
-  return `<section class="panel bindLine ${delivery?'compactBind':''}"><div class="rateBlock"><span>款式绑定率</span><b>${b.rate}%</b><meter min="0" max="100" value="${b.rate}">${b.rate}%</meter></div>
+  return `<section class="panel bindLine ${delivery?'compactBind':''}"><div class="rateBlock"><span>最终配款率</span><b>${b.rate}%</b><meter min="0" max="100" value="${b.rate}">${b.rate}%</meter></div>
   <div class="grow"><h3>${fmt(b.bound)} / ${fmt(b.eligible)} 条已配款　${un?badge('未配 '+fmt(un),'warn'):badge('全部已配')}</h3>
+  <p>首次自动 ${b.firstAutoRate==null?'未知':b.firstAutoRate+'%'} · 首次沿用已核规则 ${fmt(b.firstRule)} 条 · 人工确认 ${fmt(b.manual)} 条</p>
   <p>${un?'未配记录可导出，暂不归到具体款式。':'仅统计需要配款的可用业务记录。'}${b.blocked?' 其中 '+fmt(b.blocked)+' 条归属冲突。':''}</p></div>
   <div class="btns">${btn('matchStats','看口径','link')}${un?btn('matchPending','处理未配款 '+icon('arrow',15),'primary small'):btn('matchBound','查看已配','small')}</div></section>`;
 }

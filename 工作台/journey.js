@@ -1,7 +1,7 @@
 'use strict';
 // 所有视图只从清洗后可用的普通业务行生成。主表定义款色码，不算一次业务决定。
 function makeJourney(){
-  const allowed=r=>r.zone==='common'&&r.status==='ok'&&!r.redacted&&!r.frozen&&!r.upstream&&!r.skip;
+  const allowed=r=>r.zone==='common'&&r.status==='ok'&&!r.redacted&&!r.frozen&&!r.upstream&&!r.skip&&!r.liveReview;
   const key=(v,fields)=>JSON.stringify(fields.map(k=>v[k]??null));
   const split=s=>s.split(' ');
   const pick=(v,fields)=>Object.fromEntries(fields.filter(k=>v[k]!=null&&v[k]!=='').map(k=>[k,v[k]]));
@@ -28,9 +28,9 @@ function makeJourney(){
     S05:['备料','','需求批次 料号 需求日 需求量 物料可用量 预计入量 净需求量 色号 单位'],
     M04:['商品决定','业务时间','决策号 颜色 渠道 结果 原因 批准量 上新日'],
     M07:['订货','订货日','订货单号 原订货单号 轮次 门店代号 颜色 尺码 订货件数 季节 波段'],
-    'S02.order':['交期','修订时间','采购单号 行号 交付批 交付节点 供方代号 SKU编码 订量 单位 首诺日 预计日 交期修订编号 修订序号 修订原因'],
+    'S02.order':['交期','修订时间','采购单号 行号 交付批 交付节点 供方代号 SKU编码 订量 单位 首诺日 预计日 交期修订编号 修订序号 修订原因 采购状态'],
     'S02.receipt':['收退','业务时间','收退单号 收退行号 采购单号 行号 交付批 SKU编码 动作 数量 单位 合格量 原收货行号'],
-    Q01:['生产','快照日 实际完工日','生产单号 SKU编码 供方代号 生产方式 计划完工日 实际完工日 合格入库量 不合格入库量 单位'],
+    Q01:['生产','快照日 实际完工日','生产单号 SKU编码 供方代号 生产方式 计划完工日 实际完工日 完工数量 合格入库量 不合格入库量 单位'],
     Q02:['质检','检验日','检验单号 检验批 检验环节 SKU编码 检验数量 合格数 不合格数 样本量 样本不合格数 单位'],
     Q03:['工序','报工日','生产单号 汇报单号 工序 汇报数量 合格数 不合格数 单位'],
     M01:['库存','快照时间','仓代号 货主代号 SKU编码 库存量 已锁量 可售量 待验量 单位'],
@@ -108,6 +108,26 @@ function makeJourney(){
   const compare=(a,b)=>a<b?-1:a>b?1:0;
   const groupKeys=['采购单号','行号','交付批','SKU编码','单位'];
   const nodeKeys=[...groupKeys,'交付节点'];
+  const purchaseKey=v=>key(v,groupKeys.slice(0,3));
+  const cancelled=v=>/^(已撤单|撤单|取消|已取消|作废|已作废|已撤销|已取消采购)$/.test(v.采购状态||'');
+  const activeOrder=v=>!v.采购状态||/^(已下单|已确认|已审核|采购中|生产中|待交付|待收货|部分收货|执行中|正常)$/.test(v.采购状态);
+  const liveKey=v=>key(v,['账号代号','场次号']);
+  function liveIndex(rows){
+    const sessions=new Map();
+    for(const r of rows)if(['L01','compass-L01'].includes(r.table)&&!r.errors?.length&&(!r.status||r.status==='ok')){
+      const id=liveKey(r.values),s=sessions.get(id),v=r.values;
+      if(!s)sessions.set(id,{start:v.开播时间,end:v.下播时间});
+      else if(s.start!==v.开播时间||s.end!==v.下播时间)s.conflict=true;
+    }
+    return sessions;
+  }
+  function liveReview(v,sessions){
+    const s=sessions.get(liveKey(v));
+    if(!s)return '场次待匹配';
+    if(s.conflict)return '同账号场次起止时间不一致';
+    if(v.开始时间<s.start||s.end&&v.结束时间>s.end)return '过款区间不在对应场次内';
+    return s.end?'':'场次缺少下播时间，待核';
+  }
   function schedule(records){
     const revisions=records.filter(r=>{
       const v=r.values;
@@ -158,7 +178,8 @@ function makeJourney(){
     const groups=new Map(),received=new Map(),nodes=new Map();
     const push=(m,k,r)=>{if(!m.has(k))m.set(k,[]);m.get(k).push(r)};
     for(const r of orders){
-      push(groups,key(r.values,nodeKeys),r);
+      // 先按原采购行、交付批和节点分组，不能因 SKU 改动变成两笔订单。
+      push(groups,key(r.values,['采购单号','行号','交付批','交付节点']),r);
       const k=key(r.values,groupKeys);
       if(!nodes.has(k))nodes.set(k,new Set());
       nodes.get(k).add(r.values.交付节点);
@@ -169,13 +190,16 @@ function makeJourney(){
       const first=records[0],v=first.values,k=key(v,groupKeys);
       const deadlines=unique(records.map(r=>r.values.首诺日)),q=unique(records.map(r=>r.values.订量));
       const suppliers=unique(records.map(r=>r.values.供方代号));
-      const uncertain=quarantine.has('*')||quarantine.has(key(v,groupKeys.slice(0,3)))||deadlines.length>1||q.length!==1||suppliers.length!==1;
-      const forecast=uncertain?{当前预计日:null,当前证据:null,判定:'采购行有冲突或待核，暂停判断'}:schedule(records);
+      const holds=[...new Set([...(quarantine.get('*')||[]),...(quarantine.get(purchaseKey(v))||[]),...(first.purchaseHolds||[])])];
+      const stopped=records.some(r=>cancelled(r.values));
+      const confirmed=records.some(r=>r.cancelConfirmed&&cancelled(r.values));
+      const uncertain=holds.length>0||deadlines.length>1||q.length!==1||suppliers.length!==1||
+        records.some(r=>key(r.values,groupKeys)!==k||!activeOrder(r.values)&&!cancelled(r.values));
+      const forecast=stopped?{当前预计日:null,当前证据:null,判定:confirmed?'已确认撤单，不计当前敞口':'撤单待核，暂停判断'}:uncertain?{当前预计日:null,当前证据:null,判定:'采购行有冲突或待核，暂停判断'}:schedule(records);
       const samples=received.get(k)||[];
       let note='本批未见对应收退记录',known=null,byPromise=null,last=null;
       const firstDate=deadlines.length===1?deadlines[0]:null;
-      if(uncertain)note='本批含待核记录，先核采购与收退明细';
-      else if(!/^(合格入仓|合格入库|验收入库|验收入仓)$/.test(v.交付节点))note='该节点不能用仓库收货代替';
+      if(!/^(合格入仓|合格入库|验收入库|验收入仓)$/.test(v.交付节点))note='该节点不能用仓库收货代替';
       else if(nodes.get(k).size>1&&[...nodes.get(k)].filter(n=>/^(合格入仓|合格入库|验收入库|验收入仓)$/.test(n)).length>1)note='多个验收节点，不能复用收货数量';
       else if(samples.length){
         const steps=new Set(samples.map(r=>r.values.动作).filter(x=>x!=='补交'));
@@ -187,14 +211,18 @@ function makeJourney(){
           note='合格量按本批收退业务时间统计，首诺含当天。不能据此判定整单完结';
         }else note='存在退冲、未知动作或合格量缺失，回查原收退行';
       }
+      const paused=uncertain||stopped;
       summary.push({款号:label(first),...pick(v,nodeKeys),供方代号:suppliers.length===1?suppliers[0]:null,
         订量:q.length===1?q[0]:null,首诺日:firstDate,...forecast,
-        本批首诺日内合格量:byPromise,本批合格量:known,末次合格记录时间:last,验收说明:note,变更及原单证据:records.map(r=>r.id),收退证据:samples.map(r=>r.id)});
+        计入当前订量:confirmed?'0':paused?null:q[0],待核证据:holds,
+        ...(paused?{已核部分合格量:known}:{}),
+        本批首诺日内合格量:paused?null:byPromise,本批合格量:paused?null:known,末次合格记录时间:paused?null:last,
+        验收说明:paused?(confirmed?'撤单保留历史收退。':'待核期间仅列已核部分，暂停完整判定。')+note:note,变更及原单证据:records.map(r=>r.id),收退证据:samples.map(r=>r.id)});
     }
     return summary;
   }
   function report(rows){
-    const events=[],orders=[],receipts=[],quarantine=new Set(),paths=new Set();
+    const events=[],orders=[],receipts=[],quarantine=new Map(),paths=new Set();
     const covered=new Set(),missing=new Set();
     for(const r of rows){
       const t=r.table,d=definitions[t],v=r.values;
@@ -202,7 +230,9 @@ function makeJourney(){
       if(!allowed(r)){
         if(r.status==='hold'&&(t==='S02.order'||t==='S02.receipt')){
           const keys=groupKeys.slice(0,3);
-          quarantine.add(keys.every(k=>v[k])?key(v,keys):'*');
+          const id=keys.every(k=>v[k])?key(v,keys):'*';
+          if(!quarantine.has(id))quarantine.set(id,[]);
+          quarantine.get(id).push(r.id);
         }
         continue;
       }
@@ -212,6 +242,7 @@ function makeJourney(){
       const event={证据:r.id,表:t,环节:stage,款号:label(r),开发号:v.开发号||null,
         ...(v.款号&&!label(r)?{未配原款号:v.款号}:{}),...(r.link?{配款:r.link}:{}),
         日期:time?v[time]:null,...(time?{日期字段:time}:{}),原表:pick(v,fields)};
+      if(t==='Q01'&&r.productionReview)event.合格率待核=r.productionReview;
       if(t==='M02')event.统计范围=v.SKU编码?'SKU 明细':'商品汇总或未分码';
       if(t==='G02')event.统计范围=v.SKU编码||v.尺码||v.颜色?'款色码明细':'整款或未分码';
       if(t==='C01')event.统计范围=v.原因分类?'原因标注次数，不作为退件总数':'原表动作件数';
@@ -247,6 +278,6 @@ function makeJourney(){
     if(data.delivery.length)files['交期核对.jsonl']=lines(data.delivery);
     if(data.decisions)files['品牌经验.jsonl']=lines(data.timeline.filter(e=>e.路径));
   }
-  return {profile,report,write};
+  return {profile,report,write,purchaseKey,cancelled,activeOrder,liveIndex,liveReview};
 }
 if(typeof module!=='undefined')module.exports={makeJourney};

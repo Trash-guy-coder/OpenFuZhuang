@@ -533,7 +533,8 @@ for(const source of ['feishu','dingtalk','wecom'])test(source+' 模拟同名不�
   assert.ok(d.designId,d.warning);
   const {work}=await act('prep',{command:{type:'designOpen',id:d.designId}});
   assert.equal(work.standalone,true);assert.equal(work.rows,9);
-  assert.deepEqual(work.counts,{total:3,done:1,pending:2,noCode:0,existing:1});
+  // 同一套模拟 SKU 被三款复用，跨子表的九行均须交经理复核。
+  assert.deepEqual(work.counts,{total:3,done:1,pending:2,noCode:0,existing:1,conflicts:9});
   assert.deepEqual(work.people,[]);
   const result=await act('prep',{command:{type:'designAssign',id:work.id,rev:work.rev,selected:[],routes:[]}});
   assert.deepEqual(result.work.tasks.map(t=>[t.owner,t.total]),[[manager,2]]);

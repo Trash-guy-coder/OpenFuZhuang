@@ -237,7 +237,14 @@ export function makeDesignData(parts,{resolved=false}={}){
 export function designCounts(d){
   const total=d.styles.length,existing=d.styles.filter(v=>v.source==='原表'||v.importedLabels?.length).length;
   const done=d.styles.filter(v=>v.labels.length).length;
-  return {total,existing,done,pending:total-done,noCode:d.noCode};
+  const conflicts=d.rows.filter(r=>r.warning).length;
+  return {total,existing,done,pending:total-done,noCode:d.noCode,...(conflicts?{conflicts}:{})};
+}
+// 只将冲突行数带入回执。证据、SKU 和原行号留在本机结果表。
+export function syncDesignCounts(receipt,data){
+  const next=designCounts(data);
+  receipt.issues+=(next.conflicts||0)-(receipt.design?.conflicts||0);
+  receipt.design=next;
 }
 export function designStats(d){
   const read=d.rows.length,ok=d.styles.length,hold=d.noCode,dupe=read-ok-hold;

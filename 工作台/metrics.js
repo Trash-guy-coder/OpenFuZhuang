@@ -184,6 +184,30 @@ function makeMetrics(db,cat){
     return {kind:'grossSales',alreadyDeducted:[]};
   }
   // 统一聚合层级：同店同品同日同口径合计与 SKU 明细只计一次；不平或残缺分码标差额，不擅选也不分摊。
+  // 交付核对逐观察日检查。不能让后到的修订掩盖本批另一观察日的差额。
+  function salesCheck(rows){
+    const groups=new Map(),items=[];
+    for(const r of rows){
+      if(r.zone!=='common'||r.status!=='ok'||!['M02','sycm-M02','compass-M02'].includes(r.table))continue;
+      const v=r.values,k=JSON.stringify([r.table,v.店铺,v.业务日,v.商品代号,v.统计口径,v.观察日||'']);
+      if(!groups.has(k))groups.set(k,[]);
+      groups.get(k).push(r);
+    }
+    let compared=0;
+    for(const group of groups.values()){
+      const totals=group.filter(r=>!r.values.SKU编码),detail=group.filter(r=>r.values.SKU编码);
+      if(totals.length!==1||!detail.length)continue;
+      compared++;
+      const total=totals[0],refs=[total.id,...detail.map(r=>r.id)];
+      const quantityDiff=subDec(total.values.件数,sumDec(detail.map(r=>r.values.件数)));
+      const amountDiff=group.every(r=>r.values.金额!=null&&r.values.金额!=='')?
+        subDec(total.values.金额,sumDec(detail.map(r=>r.values.金额))):null;
+      const scopeConflict=new Set(group.map(r=>r.link?.款号||r.values.款号).filter(Boolean)).size>1;
+      if(quantityDiff==='0'&&(!amountDiff||amountDiff==='0')&&!scopeConflict)continue;
+      items.push({table:total.table,refs,owner:'商品运营',quantityDiff,amountDiff,scopeConflict});
+    }
+    return {status:items.length?'review':compared?'matched':'not_applicable',compared,total:items.length,items};
+  }
   function aggregateSales(rows,options={}){
     const obs=resolveObservations(rows,options);
     const expectedMap=options.expectedSkusByStyle instanceof Map?options.expectedSkusByStyle:
@@ -573,6 +597,6 @@ function makeMetrics(db,cat){
     };
   }
   return {resolveTimeZone,instantToDay,instantToStamp,addDays,diffDays,sumDec,subDec,cmpDec,
-    resolveObservations,aggregateSales,normalizeErpSalesFact,resolveLaunchDay,computeOutcomes,compute120DayOutcome};
+    resolveObservations,salesCheck,aggregateSales,normalizeErpSalesFact,resolveLaunchDay,computeOutcomes,compute120DayOutcome};
 }
 if(typeof module!=='undefined')module.exports={makeMetrics};

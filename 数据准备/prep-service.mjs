@@ -91,7 +91,7 @@ export async function createPreparation({root,clock,launch,selectFolder,getMesse
     const target=active.task.report===designReport?
       Math.min(result.design?.styles.length||0,c.cleaning.ok):result.reportCounts?.[active.task.report]||0;
     const sourceKey=active.standalone&&result.proof?.library?.sha?digest(JSON.stringify([result.proof.library.sha,'archive'])):'';
-    await register(receipt(active.task,source,today(clock),c.cleaning,target,c.issues,c.file?.skipped||0,result.design&&designCounts(result.design)),
+    await register(receipt(active.task,source,today(clock),c.cleaning,target,c.issues+(c.cleaning.businessReview||0),c.file?.skipped||0,result.design&&designCounts(result.design)),
       {folder:result.folder,photoSource:result.folder,proof:result.proof,design:result.design,sourceKey});
     delete result.design;
   }

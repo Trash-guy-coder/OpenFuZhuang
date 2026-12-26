@@ -95,6 +95,7 @@ async function libBrowse(filter={}){
       ${c.labels?`<p>${esc([c.labels.role?.value,...(c.labels.features?.value||[]),c.labels.hold?'特征待核 · '+c.labels.hold.reason:c.labels.empty?'特征留空':''].filter(Boolean).join("　·　"))}</p>`:""}
       <div class="evidenceImages">${c.images.map(x=>`<div>${thumb(x.thumb,imageTitle(x.type,x.serial,x.angle))}<b>${esc(imageTitle(x.type,x.serial,x.angle))}</b><small>${esc(x.sha.slice(0,12))}</small></div>`).join('')}</div></div>`;
     body+=data.rows.map(r=>`<details class="journal"><summary>${esc(summaryName(r.table))}　${esc(r.id)}　·　${esc(r.values.业务日||r.values.评审时间||r.values.SKU编码||r.values.开发号||r.values.款号||r.day)}</summary>
+      ${r.answerReview||r.liveReview||r.productionReview||r.purchaseHolds?.length?notice(r.answerReview||r.liveReview||r.productionReview||'采购待核，暂停判断。证据 '+r.purchaseHolds.join('、'),true):''}
       <div class="chips">${Object.entries(r.values).filter(([,v])=>v!==null).map(([k,v])=>`<span><small>${esc(k)}</small> ${esc(v)}</span>`).join('')}</div>
       <p>${esc(r.link?.依据||r.unbound||'主表')} ${esc(r.link?.对照||'')} ${r.chosen?.confirmedFor?' · 补配自 '+esc(r.chosen.confirmedFor):''}</p><small class="mono">原表 SHA256　${esc(r.sha||'见批次索引')}</small>
       ${unbound&&!hasInput()&&library.styles&&!r.blocked?`<div class="btns end">${btn('matchPick','为这条记录找款','primary small','data-row="'+esc(r.id)+'"')}</div>`:''}</details>`).join('');
@@ -126,11 +127,12 @@ async function previewStore(reset=false){
   const indexing=libBuild&&pics>0;
   const changes=x.conflicts.map(y=>`<div class="journal"><div class="line"><strong>${esc(summaryName(y.table)==='请选择资料类型'?y.table:summaryName(y.table))}　${esc(y.ref)}</strong><small>库内 ${esc(y.prior)}</small></div>
     ${y.fields.map(([k,old,v])=>`<p><b>${esc(k)}</b>　${esc(old??'空')} → ${esc(v??'空')}</p>`).join('')}
-    <div class="line"><span class="hint">${y.stop?esc(y.reason||'归属冲突，需回原表修正。'):'采用本批会更新当前值，保留来源。'}</span>
+    <div class="line"><span class="hint">${esc(y.reason||(y.stop?'归属冲突，需回原表修正。':'采用本批会更新当前值，保留来源。'))}</span>
     <select aria-label="冲突 ${esc(y.ref)}" data-choice="${esc(y.ref)}">${opt('','请选择',y.action)}${opt('old','保留库内',y.action)}${y.stop?'':opt('new','采用本批',y.action)}</select></div></div>`).join('');
   roomy('存入 '+library.scope+' 前核对',`<div class="libNums"><div><b>${fmt(s.newRows)}</b><small>新增业务行</small></div>
     <div><b>${fmt(s.updates)}</b><small>更新业务行</small></div><div><b>${fmt(s.same)}</b><small>相同记录跳过</small></div><div><b>${fmt(x.pending)}</b><small>冲突待选</small></div></div>
     <p>${fmt(s.ruleChanges)} 份新列规则，${fmt(s.images)} 张新增或替换的款图索引。${s.tagChanges?fmt(s.tagChanges)+" 款标签变化。":""}${s.omitted} 条待核、排除或折叠记录及 ${s.restricted} 条受限记录不入库。</p>
+    ${s.purchaseHolds?notice('采购待核 '+s.purchaseHolds+' 行。只保留单据定位，暂停该交付批的完整判断。请核实后重交原行。',true):''}
     ${s.unbound?notice('其中 '+s.unbound+' 条未配款。将保留原始业务记录，补入主表或编号对照后重新配款。',true):''}
     ${pics?`<div class="journal"><label class="toggle"><input type="checkbox" id="libIndex" ${libBuild?'checked':''}>给本批 ${fmt(pics)} 张已配原图建立看图索引</label>
       <p class="hint">在本机计算并加密保存缩略图和特征。大批量时可先在「看图找款」分段建立。未选中时只保留已建的特征。原图请另外保存。</p></div>`:''}

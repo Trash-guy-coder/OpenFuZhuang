@@ -104,7 +104,7 @@ studio.extend('test/授权试读/'+name for name in (
     'main.mjs','session.mjs','trial.mjs','index.html','trial.js','trial.css',
     'fixtures.mjs','checks.test.mjs','页面验收.py','说明.md'))
 studio.extend(['inference.js','understand.js','linkage.js','registry.js','metrics.js','freeze.js','vision-eval.js','vault.js','vision.js','session.js','library-ui.js','matching-ui.js','studio.css',
-        'test/跨批验收.py','test/learning.test.mjs','test/vault.test.mjs','test/freeze-metrics.test.mjs','test/patch-0161.test.mjs','test/ci-regression.mjs','先读我.txt','款式库上手指南.pdf','生成款式库指南.py','示例/生成跨批练习.py',
+        'test/跨批验收.py','test/learning.test.mjs','test/vault.test.mjs','test/freeze-metrics.test.mjs','test/patch-0161.test.mjs','test/patch-0162.test.mjs','test/业务对账验收.py','test/ci-regression.mjs','先读我.txt','款式库上手指南.pdf','生成款式库指南.py','示例/生成跨批练习.py',
         '模型/README.md','模型/lock.json','模型/准备参照.py'])
 studio.extend('示例/跨批练习/'+name for name in pair)
 photo_examples=['01_聚水潭商品档案.xlsx','02_设计原表.xlsx','03_款号台账.xlsx','04_实拍款图.xlsx','照片来源.json','README.md']

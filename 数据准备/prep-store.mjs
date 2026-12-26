@@ -191,14 +191,15 @@ export function createLedger(root,signal){
         check(t?.local&&!t.external&&t.result?.batch===r.batch&&t.result.design,stale);
         if(matched){
           const prev=t.result,next=checkReceipt(r,t);
-          check(['day','origin','read','skip','missing'].every(k=>next[k]===prev[k])&&next.issues<=prev.issues&&
+          check(['day','origin','read','skip','missing'].every(k=>next[k]===prev[k])&&next.issues-(next.design.conflicts||0)<=prev.issues-(prev.design.conflicts||0)&&
             next.design.noCode<=prev.design.noCode&&next.design.done>=prev.design.done&&next.design.existing>=prev.design.existing,stale);
           t.result=next;t.trace=false;t.answer=false;
           return;
         }
-        const next=checkReceipt({...t.result,design:r.design},t);
+        const newlyFound=t.result.design.conflicts===undefined?r.design.conflicts||0:0;
+        const next=checkReceipt({...t.result,issues:t.result.issues+newlyFound,design:r.design},t);
         check(t.result.design.total===next.design.total&&t.result.design.existing===next.design.existing&&
-          t.result.design.noCode===next.design.noCode&&next.design.done>=t.result.design.done,stale);
+          (t.result.design.conflicts||newlyFound)===(next.design.conflicts||0)&&t.result.design.noCode===next.design.noCode&&next.design.done>=t.result.design.done,stale);
         t.result=next;t.trace=false;t.answer=false;
       });
     },

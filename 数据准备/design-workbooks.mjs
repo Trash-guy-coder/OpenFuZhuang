@@ -111,6 +111,8 @@ export function snapshotBook(d,original){
     return [r.ref,r.sheet,r.row,r.style,r.dev,...meta.map(k=>r.meta[k]||''),rawTagText(r),label(s),status(s),r.reason,...Object.values(detail(r,s))];
   });
   sheet('逐行标签',[['证据','工作表序号','原行','款号','开发号',...titles,'原款式标签','款式标签','标签来源','待核说明',...Object.keys(detail({}))],...lines]);
+  const conflicts=d.rows.filter(r=>r.warning);
+  if(conflicts.length)sheet('编号冲突',[['证据','工作表序号','原行','款号','编号提示'],...conflicts.map(r=>[r.ref,r.sheet,r.row,r.style,r.warning])]);
   if(d.noCode)sheet('待补编号',[['证据','工作表序号','原行','问题'],...d.rows.filter(r=>r.reason).map(r=>[r.ref,r.sheet,r.row,r.reason])]);
   if(d.mapping?.length){
     const columns=fields=>fields.map(f=>f.field+'（'+(f.cols.length?'第 '+f.cols.join('、')+' 列':'平台字段')+'）').join('，');
