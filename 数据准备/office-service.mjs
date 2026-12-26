@@ -1,6 +1,7 @@
 import {createServer} from 'node:http';
 import {randomBytes} from 'node:crypto';
-import {readFile} from 'node:fs/promises';
+import {readFile,lstat} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
 import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
 import {join} from 'node:path';
@@ -70,6 +71,9 @@ export async function createOffice({preset,driver,localEnv,root=home(),launch=op
     promptLogin:(source,url,signal)=>sendConsent?.(source,url,childEnvironment(),signal)
   }):null;
   const erp=prep?createErp({prep,clock,launch,onAuthorized,...(!useLocal?{env:{},vault:null}:{}),...erpOptions}):null;
+  // 仅桌面版可打开同包内的固定页面。页面不接收文件路径、会话凭据或原表。
+  const studioPage=fileURLToPath(new URL('../工作台.html',import.meta.url));
+  const hasStudio=async()=>!!prep&&await lstat(studioPage).then(f=>f.isFile(),()=>false);
   const session=code();
   let plan,output,connection,active,state='idle',hint='',authUrl='',progress,old=await previous(root);
   let selected='';
@@ -147,10 +151,16 @@ export async function createOffice({preset,driver,localEnv,root=home(),launch=op
     check(!closed&&typeof o?.action==='string','操作已失效。');
     const single=only(o,['action']);
     if(single&&o.action==='init')return {...info(),full,desktop:!!(full&&desktop),providers:driver.providers(),reports,limits,preset:preset||defaultTables,
-      ...selectionOptions(),...(prep?{erp:erp.providers,imports:erp.imports,workbook:{xlsx:uploadLimit('xlsx'),small:uploadLimit('csv'),hint:fileHint,
+      ...selectionOptions(),...(prep?{offlineStudio:await hasStudio(),erp:erp.providers,imports:erp.imports,workbook:{xlsx:uploadLimit('xlsx'),small:uploadLimit('csv'),hint:fileHint,
         designLimit:uploadLimit('xlsx',true),designHint,reportLimit,reportHint}}:{}),
       old:old?{scope:old.scope,tables:old.tables}:null};
     if(single&&o.action==='state')return info();
+    if(single&&o.action==='openStudio'&&prep){
+      check(state==='idle'&&!active&&!choosingFolder&&!checkingFolder,'请先完成当前操作。');
+      check(await hasStudio(),'未找到离线工作台，请重新完整解压 openfuzhuang.zip。');
+      try{await launch(studioPage)}catch{throw new IntakeError('请检查 Chrome 或 Edge 能否打开本机 HTML 文件。')}
+      return {opened:true};
+    }
     if(o.action==='visible'&&(single||only(o,['action','fullscreen'])&&typeof o.fullscreen==='boolean')){
       const notify=onVisible;onVisible=undefined;
       notify?.(o.fullscreen===true);

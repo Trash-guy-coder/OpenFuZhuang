@@ -6,13 +6,20 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.3/OpenFuZhuang-v0.16.3-Office-MCP.zip"><strong>下载 Windows 桌面版 v0.16.3 · ZIP</strong></a>　 ·　 <a href="./docs/desktop.md">看 12 张操作截图</a>　 ·　 <a href="https://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/v0.16.3">版本说明与校验值</a><br>
-  <sub>约 1.27 MiB　·　需 Node.js 22　·　完整解压后双击「打开办公取数.cmd」</sub>
+  <a href="https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.4/openfuzhuang.zip"><strong>下载 openfuzhuang.zip　·　Windows 免安装版</strong></a><br>
+  <sub>Windows x64　·　v0.16.4　·　已含运行环境和离线工作台</sub>
 </p>
+
+**第一次打开**　右键压缩包，选「全部解压」。进入解压后的文件夹，双击 **openfuzhuang**（显示扩展名时是 `openfuzhuang.cmd`）。保留旁边的 `app` 文件夹，不用打开它。
+
+- **手头有表**　把一个品牌的一份原表拖到首页。原件保持不变。
+- **想先试试**　点「打开离线工作台」→「用示例试一遍」，无需登录或准备资料。
+
+[看操作图解](./docs/desktop.md)　·　[其他系统或只用浏览器](./docs/quick-start.md)　·　[更新说明与校验值](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/v0.16.4)
 
 ![OpenFuZhuang 桌面版首页，直接导入报表，连接办公平台，选 ERP，或进入设计打标与企业看板](./docs/images/desktop-start.png)
 
-**v0.16.3**　同色不同尺码的标签冲突只核一次。计划与实耗分别保留，净售和发货各归原日，首次实际可售日按渠道核实。跟单可对照约定与实到地点，素材负责人可按图登记允许用途。[查看六项业务口径与填写示例](./工作台/使用说明.md#六项业务口径)
+**本次更新**　ERP 读取商品时，自动批次代号不再触发手机号误判。对原表、商品编号和手填批次的敏感信息检查保持不变。[查看六项业务口径与填写示例](./工作台/使用说明.md#六项业务口径)
 
 | 想做的事 | 从这里开始 |
 | --- | --- |
@@ -22,7 +29,7 @@
 | 为每个岗位分派第一份任务，查看交回和验收情况 | [企业看板](#企业-ai-前置准备) · [部门清单](#按部门分工) |
 | 先用虚构资料查一款的设计改稿、工厂交期和售后反馈 | [离线试用](#先试一款) · [交给 AI 助手](#交给-ai-助手) |
 
-**拿实拍款图试一次**　[下载 4 份 Excel 样表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.3/OpenFuZhuang-v0.16.3-Photo-Examples.zip) · [下载单文件离线工作台](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.3/OpenFuZhuang.html) · [看操作步骤和照片来源](./工作台/示例/实拍/README.md)
+**拿实拍款图试一次**　[下载 4 份 Excel 样表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.4/OpenFuZhuang-v0.16.4-Photo-Examples.zip) · [看操作步骤和照片来源](./工作台/示例/实拍/README.md)
 
 样表使用 5 款服装的 17 张馆藏实拍，来自 [Smithsonian Open Access](https://www.si.edu/openaccess/faq)。款号、尺码、人员和业务记录均为虚构。图片已嵌入文件，导入样表无需登录。
 
@@ -59,7 +66,7 @@
 
 ## 直接读取办公表
 
-双击 **打开办公取数.cmd**，连接飞书、钉钉或企业微信。已授权时直接选部门，再点一份表格，核对子表并确认读取。首次使用或需要补充权限时，由本人按平台提示确认。在线读取需要相应平台的官方工具和企业允许的权限。
+双击 **openfuzhuang.cmd**，连接飞书、钉钉或企业微信。已授权时直接选部门，再点一份表格，核对子表并确认读取。首次使用或需要补充权限时，由本人按平台提示确认。在线读取需要相应平台的官方工具和企业允许的权限。
 
 工作台优先使用 Chrome 或 Edge 最大化打开。点「选择文件夹」可以修改保存位置，每批单独保存。选表和核对都在原页完成。[从选部门到看结果的图解](./docs/desktop.md#直接选择办公表格)
 
@@ -78,7 +85,7 @@
 
 **其他读取方式**　仅在需要手动选列、多平台混合或单独读文档时进入这个入口。需要整份文件时，勾选「读取这个文件的所有子表」，用一个链接核对整份文件。也可按以下方式逐项添加。
 
-1. Windows 用户先完整解压，再双击 **打开办公取数.cmd**。飞书、钉钉需要授权时，工作台会尝试在对应客户端打开授权请求。首次连接企业微信，用手机企业微信扫描本机窗口里的二维码并确认。
+1. Windows 用户先完整解压，再双击 **openfuzhuang.cmd**。飞书、钉钉需要授权时，工作台会尝试在对应客户端打开授权请求。首次连接企业微信，用手机企业微信扫描本机窗口里的二维码并确认。
 2. 飞书已配置可用应用、钉钉组织允许使用 CLI 时，员工可直接用本人账号授权。飞书个人登录还会申请持续访问以自动续期。详见[接入说明](./数据准备/办公取数.md)。员工不用填写应用密钥。完成授权后填品牌代号，**每行粘贴一条链接**，可混合三个平台。企微补子表名，钉钉链接没写数据表 ID 时补一次。
 3. 点「核对资料范围」。核对选中的列、款号、颜色、SKU 和文档。需要保存款图原件时，勾选「同时下载所选列的图片和附件到本机」，再确认读取。钉钉文档需将类型切换成「文档正文」。
 4. **打开资料索引**，核对原记录、标签、附件、链接、关联和待核项。符合条件的普通网址可以点击，工作台不会自动访问外部网页。文档保存为正文文本，附件按内容去重。只取本人确认、平台允许读取的资料。
@@ -97,7 +104,7 @@
 
 ## 先试一款
 
-下载 [单文件离线工作台（实拍版）](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.3/OpenFuZhuang.html)（约 165 MiB，含本机模型），用 Chrome 或 Edge 打开。无需安装 Node.js。[离线图文教程](./docs/quick-start.md)
+打开 **openfuzhuang**，点「打开离线工作台」。没有企业资料也能跟着做。[其他系统可直接使用单文件版](./docs/quick-start.md)
 
 ![单文件离线工作台，可输入要求、拖入文件或直接粘贴表格](./docs/images/start.png)
 
@@ -153,7 +160,7 @@
 - **图片晚点到**　问「哪些款还没图」，点「下载补图表」。把收到的图片拖到结果页即可。
 - **一批做不完**　中途点「核对进度」保存。下次按原顺序选同批文件再读取进度。Excel 的「问题汇总」可以按原因回查首条记录。
 
-[看「货号」怎么选、图片怎么交、结果在哪找](./docs/quick-start.md)　·　[下载品牌交图模板](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.3/OpenFuZhuang-v0.16.3-Photo-Templates.zip)
+[看「货号」怎么选、图片怎么交、结果在哪找](./docs/quick-start.md)　·　[下载品牌交图模板](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.4/OpenFuZhuang-v0.16.4-Photo-Templates.zip)
 
 ## 看图打标
 
@@ -171,7 +178,7 @@
 
 ## 交给 AI 助手
 
-下载 [AI 助手包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.3/OpenFuZhuang-v0.16.3-AI-Assistant.zip) 并解压。让能在本机运行 **Node.js 22** 的助手打开项目，复制下面这段话，把文件夹改成你授权的本批资料位置。
+下载 [AI 助手包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.4/OpenFuZhuang-v0.16.4-AI-Assistant.zip) 并解压。让能在本机运行 **Node.js 22** 的助手打开项目，复制下面这段话，把文件夹改成你授权的本批资料位置。
 
 > 请先读 AGENTS.md，只在本机整理「本批资料」中的报表和款图。原件不动，结果放新目录。按款号和 SKU 配款，生成带图核对页。货号含义不明或有重名列时，优先给我本机列名确认页。其余问题按原因合并，想补图时给我补图清单。缺角色或有特征待确认时，给我打开款式打标页。不要外传资料。
 
@@ -181,7 +188,7 @@
 
 ## 按部门分工
 
-**[下载 13 个部门清单和演练表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.3/OpenFuZhuang-v0.16.3-Departments.zip)**　·　[按软件找导出字段、支持范围与核对办法](./docs/部门与软件适配.md)
+**[下载 13 个部门清单和演练表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.4/OpenFuZhuang-v0.16.4-Departments.zip)**　·　[按软件找导出字段、支持范围与核对办法](./docs/部门与软件适配.md)
 
 把一张清单发给实际经手的同事，先取一份原表即可。也可以在工作台点「部门清单」，或问「版房先导什么」「银豹门店先导什么」。客服、直播可以单独领岗位表。
 
@@ -210,7 +217,7 @@
 <details>
 <summary><strong>完整离线包、款式库和大批量交图</strong></summary>
 
-需要独立打标页、款式库手册、实拍示例或原有绘图练习时，下载 [v0.16.3 完整离线包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.3/OpenFuZhuang-v0.16.3-Offline.zip) 并全部解压。打开 `工作台.html` 整理资料，`款式打标.html` 可单独打标，`index.html` 可查部门清单和连接配置。
+需要独立打标页、款式库手册、实拍示例或原有绘图练习时，下载 [v0.16.4 完整离线包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.4/OpenFuZhuang-v0.16.4-Offline.zip) 并全部解压。双击最外层的 `openfuzhuang.html`。在顶部点「部门清单」查看清单和连接配置。独立打标页在 `app/款式打标.html`。
 
 - 第一次想存历史，先新建品牌款式库。以后打开同一个库，只交新增资料。清理浏览器或换电脑前请另存加密备份，口令和原图分开保管。
 - 每款最多 6 张图，正反平铺可合可分，模特上身角度不限，细节图默认 1 张、最多 2 张。支持带图 XLSX 或商品表加图片 ZIP。
@@ -236,7 +243,7 @@
 <details>
 <summary><strong>从源码运行与验证</strong></summary>
 
-在项目根目录运行，使用 Node.js 22，无需 `npm install`。GitHub 自动生成的源码压缩包不含构建后的网页。
+普通使用请下载页首的免安装版。开发或配置 MCP 时，在源码目录使用 Node.js 22，无需 `npm install`。GitHub 自动生成的源码压缩包不含构建后的网页。
 
 ```sh
 node 数据准备/build.mjs
@@ -244,13 +251,20 @@ node 工作台/build.mjs --standalone
 node 自动整理.mjs --demo
 ```
 
-构建会生成 `OpenFuZhuang.html`、`工作台.html` 和 `款式打标.html`。其中 `OpenFuZhuang.html` 内置实拍示例与识别模型，可直接发给同事离线使用。助手演练另用三表样例，故意保留一条待核，退出码 2 符合预期。
+Windows 源码目录也可以双击 `openfuzhuang.cmd` 使用已安装的 Node.js。构建会生成 `OpenFuZhuang.html`、`工作台.html` 和 `款式打标.html`。其中 `OpenFuZhuang.html` 内置实拍示例与识别模型，可直接发给同事离线使用。助手演练另用三表样例，故意保留一条待核，退出码 2 符合预期。
 
 维护者可用 `python 工作台/test/发布验收.py` 在本机跑回归。加 `--stress` 可覆盖 12 万行表格、4 万张小图、带图 Excel 和跨批恢复。[验收环境与步骤](./工作台/使用说明.md#维护者本机验收)
 
+复现 Windows 免安装包时，请从 [Node.js 官方目录](https://nodejs.org/dist/v22.23.2/) 取得 `node-v22.23.2-win-x64.zip`，按[官方摘要](https://nodejs.org/dist/v22.23.2/SHASUMS256.txt)核对后放在项目上级目录。输出目录使用新名称。入口测试使用 Windows、Python 3.12、Playwright 和本机 Chrome。
+
+```sh
+python 工作台/本机打包.py ../公开包 --github --windows-runtime ../node-v22.23.2-win-x64.zip
+python 工作台/test/入口验收.py ../公开包
+```
+
 桌面导表另有[带图大表验收](./工作台/test/桌面带图大表验收.py)。在 Python 3.11 及以上、Node.js 22 环境运行 `python 工作台/test/桌面带图大表验收.py --stress`，脚本会生成精确到 2 GiB 的虚构 XLSX，验证超限拦截、预览、保存与逐张图片摘要。请预留 8 GiB 临时空间。测试设计打标请运行 `python 工作台/test/桌面带图大表验收.py --design --stress`，会用两份各 2 GiB 的带图工作簿验证空款号补全、倒序匹配、打标、保存和重启后按款查图。请预留 12 GiB 临时空间。不加 `--stress` 时每份 32 MiB。
 
-[含离线网页的源码包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.3/OpenFuZhuang-v0.16.3-Source-Offline.zip) · [校验值](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.3/SHA256SUMS.txt) · [验收记录](./工作台/验收记录.md) · [技术选型](./工作台/研究/开源选型与源码研究.md) · [试点方案](./工作台/方案.md) · [真实试点验收清单](./docs/真实试点验收清单.md)
+[仅用于已有 Node.js 环境的轻量桌面与 MCP 包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.4/OpenFuZhuang-v0.16.4-Office-MCP.zip) · [含离线网页的源码包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.4/OpenFuZhuang-v0.16.4-Source-Offline.zip) · [校验值](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.16.4/SHA256SUMS.txt) · [验收记录](./工作台/验收记录.md) · [技术选型](./工作台/研究/开源选型与源码研究.md) · [试点方案](./工作台/方案.md) · [真实试点验收清单](./docs/真实试点验收清单.md)
 
 </details>
 

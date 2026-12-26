@@ -7033,7 +7033,7 @@
     }
   ],
   "exampleImageRights": {
-    "version": "0.16.3",
+    "version": "0.16.4",
     "uses": [
       "内部预览",
       "本机识别"

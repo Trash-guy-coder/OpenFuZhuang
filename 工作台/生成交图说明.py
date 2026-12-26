@@ -71,7 +71,7 @@ footer{position:absolute;left:42px;right:42px;bottom:24px;border-top:1px solid #
 <code>JK001_设计细节图02.png</code>
 </div></section>
 <div class="note"><b>交付前</b>　一张也能交。请先排除个人信息，按「逐图授权」清单登记文件摘要、授权依据、用途与期限。每张不超过 32 MiB、4800 万像素。</div>
-<footer><span>GALAXY　/　v0.16.3　·　{SCOPE}</span><b>01　/　01</b></footer>
+<footer><span>GALAXY　/　v0.16.4　·　{SCOPE}</span><b>01　/　01</b></footer>
 </main></html>'''.replace('{CARDS}', cards).replace('{STYLE}', '粉色短款外套' if local else '雾蓝条纹衬衫').replace(
     '{SCOPE}', '品牌案例仅供内部参考，转发前请确认素材授权' if local else '自绘示意图')
 with sync_playwright() as pw:

@@ -1,6 +1,6 @@
 """从白名单打包本地试用版、AI 助手包、源码和品牌交图材料。只在新的输出目录内生成文件。"""
 from pathlib import Path
-import re,json,hashlib,zipfile,subprocess,shutil,tempfile,argparse
+import sys,re,json,hashlib,zipfile,subprocess,shutil,tempfile,argparse
 import atexit
 from contextlib import ExitStack
 from urllib.parse import unquote
@@ -17,13 +17,23 @@ ap=argparse.ArgumentParser()
 ap.add_argument('output',type=Path,help='新的本机发布目录')
 ap.add_argument('--local-case',action='store_true',help='只在试用和品牌交图包放入本机案例。源码包只收录公开示例。')
 ap.add_argument('--github',action='store_true',help='使用 GitHub 附件名，另附可直接打开的单文件版。只接受公开示例。')
+ap.add_argument('--windows-runtime',type=Path,metavar='ZIP',help='附加 Windows x64 免安装包。只接受官方 node-v22.23.2-win-x64.zip，不能使用本机安装目录。')
 args=ap.parse_args()
+if args.windows_runtime and not args.github:
+    ap.error('免安装版只随 --github 公开版构建。')
 if args.github and args.local_case:
     ap.error('公开版不能放入本地品牌案例。')
 if not __debug__:
     raise SystemExit('打包检查需要启用 Python 断言。')
 version=re.search(r"const version='(\d+\.\d+\.\d+)'",(base/'工作台'/'output.js').read_text(encoding='utf8')).group(1)
 suffix={'办公取数':'Office-MCP','试用':'Offline','AI助手':'AI-Assistant','品牌交图':'Photo-Templates','实拍样表':'Photo-Examples','源码':'Source-Offline'}
+# 只解出经过核对的两项。上游 https://nodejs.org/dist/v22.23.2/SHASUMS256.txt
+node_home='node-v22.23.2-win-x64'
+node_zip='1177b4137ba5adaa56354ae40f1080c7450e8ae09cecb47da459d1c52ac99f97'
+runtime_files={'node.exe':'0d0f5e39f9f3d9587bc19f73eab3c2c9c4903fd02d6dbf9c853dd81b3d95fad4',
+               'LICENSE':'8cc9bb466b19fc7e7cc99d03e9df1132021fda8b01eea2624c58bb372dbef576'}
+if args.windows_runtime and hashlib.sha256(args.windows_runtime.read_bytes()).hexdigest()!=node_zip:
+    ap.error('Node.js 压缩包摘要不匹配，请核对官方 Windows x64 版本。')
 dest=args.output.resolve()
 local=base/'工作台'/'本地案例'
 if args.local_case:
@@ -127,7 +137,7 @@ assert set(models)=={'bge.LICENSE','clip.LICENSE','ort.LICENSE','ort.NOTICE','or
 for name,digest in models.items():
     assert Path(name).name==name and hashlib.sha256((base/'工作台'/'模型'/name).read_bytes()).hexdigest()==digest
     studio.append('模型/'+name)
-studio.append('test/桌面带图大表验收.py')
+studio.extend(['test/桌面带图大表验收.py','test/入口验收.py'])
 for group,items in [('数据准备',sel),('工作台',studio)]:
     for k in items:
         out=work/group/k
@@ -147,11 +157,11 @@ shutil.copyfile(base/'.gitattributes',work/'.gitattributes')
 shutil.copyfile(base/'GitHub发布设置.json',work/'GitHub发布设置.json')
 (work/'.github'/'workflows').mkdir(parents=True,exist_ok=True)
 shutil.copyfile(base/'.github'/'workflows'/'ci.yml',work/'.github'/'workflows'/'ci.yml')
-assistant_files=['聚水潭授权服务.mjs','AGENTS.md','自动整理.mjs','办公取数.mjs','start-office.mjs','打开办公取数.cmd','交给AI整理.txt','LICENSE']
-for name in [*assistant_files,'聚水潭同机联调.cmd','聚水潭同机联调.mjs']:
+assistant_files=['聚水潭授权服务.mjs','AGENTS.md','自动整理.mjs','办公取数.mjs','start-office.mjs','openfuzhuang.cmd','交给AI整理.txt','LICENSE']
+for name in [*assistant_files,'数据准备/聚水潭同机联调.cmd','聚水潭同机联调.mjs']:
     shutil.copyfile(base/name,work/name)
-launcher=(work/'打开办公取数.cmd').read_bytes()
-assert launcher.count(b'\r\n')==launcher.count(b'\n')>0,'Windows 中文启动器必须保留 CRLF'
+launcher=(work/'openfuzhuang.cmd').read_bytes()
+assert launcher.count(b'\r\n')==launcher.count(b'\n')>0,'Windows 启动器必须保留 CRLF'
 for task in ['数据准备/build.mjs','工作台/build.mjs']:
     flags=['--standalone','--department-kit'] if args.github and task=='工作台/build.mjs' else []
     subprocess.run(['node',task,*flags],cwd=work,check=True)
@@ -181,24 +191,31 @@ def checkpaths(paths):
                 f=(parent/unquote(u.split('#')[0])).resolve()
                 assert f.is_file(),(f,path.name)
 def package(folder,kind):
-    if (folder/'LICENSE').read_bytes()!=project_license:
+    simple=kind in ('免安装','试用')
+    if simple:
+        entry='openfuzhuang.cmd' if kind=='免安装' else 'openfuzhuang.html'
+        assert {p.name for p in folder.iterdir()}=={'app',entry}
+    license_path='app/LICENSE' if simple else 'LICENSE'
+    if (folder/license_path).read_bytes()!=project_license:
         raise ValueError(kind+'包与项目许可不一致')
     files=sorted(p for p in folder.rglob('*') if p.is_file())
     checkpaths([f for f in files if f.suffix in {'.md','.html'}])
-    zname=dest/(f'OpenFuZhuang-v{version}-{suffix[kind]}.zip' if args.github else f'Galaxy_清洗工作台_v{version}_{kind}.zip')
+    zname=dest/'openfuzhuang.zip' if kind=='免安装' else dest/(f'OpenFuZhuang-v{version}-{suffix[kind]}.zip' if args.github else f'Galaxy_清洗工作台_v{version}_{kind}.zip')
     with zipfile.ZipFile(zname,'x',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as z:
         for p in files:
             b=p.read_bytes()
             if p.suffix=='.zip':
                 with zipfile.ZipFile(p) as sub:
                     assert sub.testzip() is None and len(sub.namelist())==(5 if p.parent.name=='多视角' else 6) and all(s.endswith('.png') and '/' not in s for s in sub.namelist())
-            if p.suffix not in {'.xlsx','.pdf','.zip','.png','.ico'} and 'vendor' not in p.parts and '模型' not in p.parts and '第三方许可' not in p.parts:
+            if p.parent==folder/'app'/'runtime' and kind=='免安装':
+                assert hashlib.sha256(b).hexdigest()==runtime_files[p.name]
+            elif p.suffix not in {'.xlsx','.pdf','.zip','.png','.ico'} and 'vendor' not in p.parts and '模型' not in p.parts and '第三方许可' not in p.parts:
                 text=b.decode('utf-8-sig')
                 assert not any(f in text for f in ['\uFFFD', 'C:'+chr(92)+'Users'+chr(92), 'D:'+chr(92)+'Orca'+chr(92),'file:'+'///']),p
             info=zipfile.ZipInfo(p.relative_to(folder).as_posix(),(2026,12,26,0,0,0))
             z.writestr(info,b,compress_type=zipfile.ZIP_DEFLATED,compresslevel=9)
     with zipfile.ZipFile(zname) as z:
-        if z.read('LICENSE')!=project_license:
+        if z.read(license_path)!=project_license:
             raise ValueError(kind+'压缩包中项目许可不一致')
         assert z.testzip() is None and len(z.namelist())==len(files)
         root=folder.resolve()
@@ -238,7 +255,7 @@ for file in sorted(agent.rglob('*')):
     rel=file.relative_to(agent)
     if rel.parts[0]=='工作台':
         if rel.parts[1] in ('模型','示例') or file.name in {'助手操作说明.md','助手预览.py'}:continue
-    elif rel.parts[0]!='数据准备' and file.name not in {'办公取数.mjs','start-office.mjs','打开办公取数.cmd','聚水潭授权服务.mjs','LICENSE'}:continue
+    elif rel.parts[0]!='数据准备' and file.name not in {'办公取数.mjs','start-office.mjs','openfuzhuang.cmd','聚水潭授权服务.mjs','LICENSE'}:continue
     (office/rel).parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(file,office/rel)
 guide=(work/'AGENTS.md').read_text('utf8').split('## 先确定资料范围')[0].split('## 明确要求')[1]
@@ -246,7 +263,7 @@ guide=guide.replace('已有本机原表就直接按下文整理。','原表和�
 (office/'AGENTS.md').write_text('# 明确要求'+guide.strip()+'\n',encoding='utf8',newline='\n')
 (office/'先读我.txt').write_text(
     'OpenFuZhuang · 企业 AI 前置准备与办公取数\n'
-    '整包解压后双击「打开办公取数.cmd」。需要 Node.js 22。\n'
+    '整包解压后双击「openfuzhuang.cmd」。需要 Node.js 22。\n'
     'Windows 优先用 Chrome 或 Edge 最大化打开，保留标签栏、地址栏和系统任务栏。点「全屏显示」可隐藏浏览器工具栏，按 Esc 返回。\n'
     '首页可直接导入报表，选择对应的 ERP 可按款号和 SKU 核对图片。\n'
     '设计打标原表和款号台账各支持 2 GB 的带图 XLSX，分别计算。\n'
@@ -275,20 +292,20 @@ guide=guide.replace('已有本机原表就直接按下文整理。','原表和�
     '需要指定视图、标准报表、文档正文或手动选列时，点「其他读取方式」。\n'
     '完整资料模式支持表格、标签、文档正文及可选附件下载。飞书个人授权会同时申请持续访问以自动续期。\n'
     '已有账号可能有编辑权限。工作台只会读取你确认的资料，不会改动平台上的文件。\n'
-    '授权完成后回到原窗口继续。页面过期后重新双击「打开办公取数.cmd」。\n'
+    '授权完成后回到原窗口继续。页面过期后重新双击「openfuzhuang.cmd」。\n'
     '员工无需输入应用凭据。授权前请核对企业和账号，确认列之前不会读取表中记录。\n'
     '管理员接入条件见「数据准备/办公取数.md」。请遵守 LICENSE。',
     encoding='utf-8-sig',newline='\r\n')
-def check_office(folder):
+def check_office(folder,node='node'):
     for opt in ['--config','--check']:
-        probe=subprocess.run(['node','办公取数.mjs',opt],cwd=folder,stdout=subprocess.PIPE,check=True)
+        probe=subprocess.run([node,'办公取数.mjs',opt],cwd=folder,stdout=subprocess.PIPE,check=True)
         payload=json.loads(probe.stdout)
         if opt=='--check':
             assert payload['version']==version and payload['loginChecked'] is False
         else:
             assert payload['mcpServers']['openfuzhuang']['args']==[str(folder/'办公取数.mjs'),'--mcp']
     temp_batch=staging_dir('ofz-office-demo-')
-    probe=subprocess.run(['node','--input-type=module','-e',
+    probe=subprocess.run([node,'--input-type=module','-e',
         "import {demoBatch} from './数据准备/office-batch.mjs';console.log(JSON.stringify((await demoBatch({root:process.argv[1]})).summary));",
         str(temp_batch)],cwd=folder,capture_output=True,check=True)
     demo=json.loads(probe.stdout)
@@ -297,6 +314,24 @@ check_office(office)
 check_office(agent)
 package(office,'办公取数')
 package(agent,'AI助手')
+if args.windows_runtime:
+    portable=staging_dir('ofz-windows-')
+    app=portable/'app'
+    shutil.copytree(office,app,ignore=shutil.ignore_patterns('openfuzhuang.cmd','先读我.txt'))
+    shutil.copyfile(office/'openfuzhuang.cmd',portable/'openfuzhuang.cmd')
+    shutil.copyfile(dest/'OpenFuZhuang.html',app/'工作台.html')
+    runtime=app/'runtime'
+    runtime.mkdir()
+    with zipfile.ZipFile(args.windows_runtime) as upstream:
+        for filename,expected in runtime_files.items():
+            blob=upstream.read(node_home+'/'+filename)
+            assert hashlib.sha256(blob).hexdigest()==expected
+            (runtime/filename).write_bytes(blob)
+    assert (app/'start-office.mjs').is_file()
+    assert not any(app.rglob('*.cmd'))
+    if sys.platform=='win32':
+        check_office(app,str(runtime/'node.exe'))
+    package(portable,'免安装')
 slim=staging_dir('galaxy-offline-')
 shutil.copyfile(work/'LICENSE',slim/'LICENSE')
 (slim/'先读我.txt').write_text(hint+'\n',encoding='utf-8-sig',newline='\r\n')
@@ -345,7 +380,15 @@ for k in sel:
     out=slim/'数据准备'/k
     out.parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(work/'数据准备'/k,out)
-package(slim,'试用')
+offline=staging_dir('ofz-offline-entry-')
+shutil.copytree(slim,offline/'app')
+(offline/'openfuzhuang.html').write_text("""<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>OpenFuZhuang</title>
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="refresh" content="0;url=./app/工作台.html">
+</head><body><p>请完整解压后<a href="./app/工作台.html">打开离线工作台</a>。</p></body></html>
+""",encoding='utf-8',newline='\n')
+package(offline,'试用')
 # 品牌仅收交图资料和项目许可。交接时不带模型、脚本或其他部门的清单。
 handoff=staging_dir('galaxy-photos-')
 shutil.copyfile(work/'LICENSE',handoff/'LICENSE')
@@ -382,5 +425,5 @@ if args.github:
         encoding='utf-8-sig',newline='\r\n')
     package(photos_pack,'实拍样表')
 attachments=sorted(p for p in dest.iterdir() if p.suffix in ('.zip','.html'))
-assert len(attachments)==(8 if args.github else 5)
+assert len(attachments)==(8 if args.github else 5)+int(bool(args.windows_runtime))
 (dest/('SHA256SUMS.txt' if args.github else 'SHA256.txt')).write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in attachments),encoding='utf-8',newline='\n')

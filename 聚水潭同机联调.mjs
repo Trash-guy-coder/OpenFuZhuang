@@ -1,4 +1,4 @@
-// 聚水潭应用部署人员专用。普通员工使用“打开办公取数.cmd”。
+// 聚水潭应用部署人员专用。普通员工使用“openfuzhuang.cmd”。
 import {fork} from 'node:child_process';
 import {once} from 'node:events';
 import {fileURLToPath} from 'node:url';

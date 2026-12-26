@@ -9,8 +9,8 @@
 # 部门清单构建脚本固定输出 LF，Windows 克隆后保持一致
 /index.html text eol=lf
 # Windows 中文启动脚本需要保留 CRLF，便于直接解压运行。
-/打开办公取数.cmd -text whitespace=cr-at-eol
-/聚水潭同机联调.cmd -text whitespace=cr-at-eol
+/openfuzhuang.cmd -text whitespace=cr-at-eol
+/数据准备/聚水潭同机联调.cmd -text whitespace=cr-at-eol
 /数据准备/platform-icons/* -text
 *.ico binary
 *.png binary

@@ -396,7 +396,7 @@ async function changeFolder(action){
 function resetPageTimer(){
   if(!ticket||!settings)return;
   clearTimeout(idleTimer);
-  idleTimer=setTimeout(()=>finish('本次确认已过期，请重新双击「打开办公取数.cmd」。'),settings.limits.ttl);
+  idleTimer=setTimeout(()=>finish('本次确认已过期，请重新双击「openfuzhuang.cmd」。'),settings.limits.ttl);
 }
 let unmountPicker,pickerId='',archiveDone=false;
 function setFlowStep(index){
@@ -693,6 +693,11 @@ function paint(r,retyped){
     else $('connect-feishu').removeAttribute('aria-describedby');
     heading.textContent=erpHome?'选择数据来源':'连接办公平台';
     intro.textContent=erpHome?'有报表就直接拖入，也可以选择下方的软件。':settings.full?'选择资料所在的平台。已有授权会直接进入部门选择，首次连接请按提示授权。':'选择表格所在的平台。飞书、钉钉在客户端确认，企业微信用手机扫码。';
+    if(erpHome&&settings.offlineStudio){
+      const open=actionButton('打开离线工作台',()=>send('openStudio'),'text');
+      open.id='openStudio';
+      intro.append(' ',open,'，用示例试一遍。');
+    }
   }else if(teams){
     heading.textContent='选择部门';
     intro.textContent='点选部门后，在这里选择一份'+sourceName(r.selected)+'。核对后一次读取全部子表并清洗。';
@@ -794,6 +799,10 @@ async function send(action,data={}){
     if(r.error){notice(r.error,true);return}
     if(r.opened){
       resetPageTimer();
+      if(action==='openStudio'){
+        notice('已请浏览器打开离线工作台。可点「用示例试一遍」，无需上传企业资料。');
+        return;
+      }
       if(action==='folder'){
         notice('已请系统打开结果文件夹。若窗口在后面，可按 Alt + Tab 切换。');
         if(!$('done').hidden)$('more').open=true;
@@ -871,7 +880,7 @@ async function send(action,data={}){
       confirmVisible();
       if(r.erp?.some(p=>p.id==='jst'&&p.start&&p.oauth)&&!$('connect').hidden)$('connect-jst')?.click();
     });
-  }catch{finish('本机连接已结束，请重新双击「打开办公取数.cmd」。')}
+  }catch{finish('本机连接已结束，请重新双击「openfuzhuang.cmd」。')}
   finally{waiting=false}
 }
 $('selectFolder').onclick=()=>changeFolder('selectFolder');
@@ -955,5 +964,5 @@ $('read').onclick=()=>{
   }
   send('read',{approval:{id:preview.id,maps:mappings,confirm:$('accept').checked,remember:$('remember').checked}});
 };
-if(ticket)send('init');else finish('请双击「打开办公取数.cmd」启动，旧网页地址无法重新连接。');
+if(ticket)send('init');else finish('请双击「openfuzhuang.cmd」启动，旧网页地址无法重新连接。');
 })();

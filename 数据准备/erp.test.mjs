@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {tmpdir} from 'node:os';
+import {fileURLToPath} from 'node:url';
 import {basename,join,dirname} from 'node:path';
 import {lstat,mkdtemp,mkdir,readFile,readdir,realpath,rm,writeFile} from 'node:fs/promises';
 import {createOffice} from './office-service.mjs';
@@ -56,6 +57,25 @@ async function session(t,{desktop=true,...options}={}){
   const prep=(type,params={})=>action('prep',{command:{type,...params}});
   return {erp,prep,root,service,open,custom,post,action,requests};
 }
+test('离线工作台只接受桌面首页的固定目标，拒绝外部路径及普通取数会话',async t=>{
+  const page=fileURLToPath(new URL('../工作台.html',import.meta.url));
+  const a=await session(t),web=await session(t,{desktop:false});
+  const available=await lstat(page).then(f=>f.isFile(),()=>false);
+  assert.equal((await a.action('init')).offlineStudio,available);
+  assert.equal((await web.action('init')).offlineStudio,undefined);
+  assert.ok((await web.action('openStudio')).error);
+  for(const data of [{path:'./other.html'},{url:'https://example.org'},{command:{}}])
+    assert.ok((await a.action('openStudio',data)).error);
+  assert.deepEqual(web.open,[]);assert.deepEqual(a.open,[]);
+  const result=await a.action('openStudio');
+  if(available){
+    assert.deepEqual(result,{opened:true});
+    assert.deepEqual(a.open,[page]);
+  }else{
+    assert.ok(result.error);assert.deepEqual(a.open,[]);
+  }
+  assert.equal(a.requests.length,0);
+});
 test('六个平台从本站读取官网原图，按来源清单核对内容，无外部图标请求或任意文件读取',async t=>{
   const entries=['feishu.svg','dingtalk.png','wecom.png','jst.png','wdt.png','km.png'];
   const sources=await readFile(new URL('./platform-icons/来源.md',import.meta.url),'utf8');
