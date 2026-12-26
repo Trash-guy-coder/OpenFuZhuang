@@ -63,7 +63,15 @@ def desktop(browser,folder):
             service.wait(timeout=8)
 def shot(page,name):
     if args.shots:
-        page.screenshot(path=str(args.shots/(name+'.png')),full_page=True,animations='disabled')
+        # 公开看板截图不展示本机目录，截取后恢复原布局。
+        paths=page.locator('.pDispatch,.pSlot')
+        if name.startswith('company-board'):
+            paths.evaluate_all('nodes=>nodes.forEach(n=>n.hidden=true)')
+            assert all(not path.is_visible() for path in paths.all())
+        try:
+            page.screenshot(path=str(args.shots/(name+'.png')),full_page=True,animations='disabled')
+        finally:
+            if name.startswith('company-board'):paths.evaluate_all('nodes=>nodes.forEach(n=>n.hidden=false)')
 def check_widths(page,name):
     shot(page,name)
     for width in (320,375,420,720,768,1000,1366):
@@ -203,4 +211,27 @@ if __name__=='__main__':
             q('[aria-label="切换企业"]').select_option(label='样衣工作室')
             expect(q('.pLarge')).to_have_text('1 / 8')
             print('PASS 重启与验收留存、重复回执和跨企业误交拦截、零外部请求',flush=True)
+            # 一轮有一个待核，第二轮处理完同一岗位的两条记录。
+            repair=base/'待核示例.csv'
+            repair.write_text('款号,SKU编码,颜色,尺码\nA0001,A000101,黑色,M\nA0001,A000102,黑色,\n',encoding='utf-8-sig')
+            detail(page,'team7');choose(page,'#prepLocal',repair);click(page,'prepSubmit')
+            expect(q('.pCounts')).to_be_visible()
+            click(page,'prepBack')
+            click(page,'prepNextRound')
+            q('#prepDue').fill('2027-01-08')
+            click(page,'prepStartRound')
+            expect(q('.pLarge')).to_have_text('0 / 8')
+            choose(page,'#prepCollect',receipt)
+            expect(q('#prepAlert')).to_contain_text('本轮任务')
+            detail(page,'team7');choose(page,'#prepLocal',csv);click(page,'prepSubmit')
+            q('#prepTrace').check();q('#prepAnswer').check()
+            click(page,'prepReview')
+            page.reload();click(page,'prepGo')
+            expect(q('.pComparison')).to_contain_text('比上轮少 1 行')
+            check_widths(page,'company-board')
+            click(page,'prepHistory')
+            expect(q('.pPanel .done')).to_have_count(1)
+            expect(q('#prepReview')).to_have_count(0)
+            check_widths(page,'history')
+            print('PASS 跨轮误交拦截、待核比较、往期验收只读',flush=True)
         browser.close()

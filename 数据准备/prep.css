@@ -5,7 +5,7 @@ body.landing:has(#prepEntry:not([hidden])) #officeMain{padding-top:clamp(24px,7v
 .prepEntry div,#prepDone p{flex:1;min-width:min(220px,100%);overflow-wrap:anywhere}
 .prepEntry strong{font-size:16px}
 .prepEntry p,#prepDone p{font-size:13px;color:#526477;margin-top:2px}
-.prepEntry button,#prepDone button,#prepWorkspace button,#prepWorkspace select,#prepWorkspace input[type=text]{min-height:38px;border-radius:9px;border:1px solid #d5dfe8;padding:7px 14px;font-size:14px;background:#fff;color:#24384e}
+.prepEntry button,#prepDone button,#prepWorkspace button,#prepWorkspace select,#prepWorkspace input[type=text],#prepWorkspace input[type=date]{min-height:38px;border-radius:9px;border:1px solid #d5dfe8;padding:7px 14px;font-size:14px;background:#fff;color:#24384e}
 .prepEntry button:hover,#prepWorkspace button:enabled:hover,#prepWorkspace select:hover,#prepWorkspace input[type=text]:hover{border-color:#6a8dc7;color:#114797}
 #prepGo,#prepWorkspace .pMain{background:#1855b3;border-color:#1855b3;color:#fff;font-weight:600;min-height:41px;padding:9px 20px}
 #prepGo:enabled:hover,#prepWorkspace .pMain:enabled:hover{background:#11428f;color:#fff}
@@ -177,3 +177,7 @@ body.inPrep .nav{min-height:68px}
   .pSlot #saveLocation .destinationControls{grid-column:1/-1}
 }
 @media(max-width:365px){.pChoices{grid-template-columns:1fr}.pPin{position:static}}
+
+#prepWorkspace .pFields{gap:20px;font-size:14px}
+.pComparison{display:flex;align-items:center;flex-wrap:wrap;gap:6px 18px;margin-top:14px;border-radius:12px;padding:13px 18px;background:#f0f6fe;color:#16498e}
+.pComparison .pMuted{margin:0}

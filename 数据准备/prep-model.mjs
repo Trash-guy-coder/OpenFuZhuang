@@ -160,9 +160,19 @@ export function viewTask(t){
 }
 export function summarize(group){
   if(!group)return null;
-  const tasks=group.tasks.filter(t=>t.enabled).map(viewTask);
+  const history=group.history||[],number=history.length+1;
+  const tasks=group.tasks.filter(t=>t.enabled).map(t=>({...viewTask(t),schedule:group.schedule,number,submissions:t.submissions||[]}));
+  const previous=history.at(-1)?.tasks||[];
+  const compare={matched:0,now:0,before:0};
+  for(const t of tasks){
+    const last=previous.find(p=>p.enabled&&p.team===t.team&&p.report===t.report);
+    if(!last?.result||!t.result)continue;
+    t.previousHeld=last.result.held;
+    compare.matched++;compare.now+=t.result.held;compare.before+=t.previousHeld;
+  }
   const totals={total:tasks.length};
   for(const k of ['archived','qualified','trace','answer','passed'])totals[k]=tasks.filter(t=>t[k]).length;
   for(const k of ['new','working','confirm','review','done'])totals[k]=tasks.filter(t=>t.status===k).length;
-  return {id:group.id,name:group.name,channels:group.channels,origins:group.origins,tasks,totals};
+  return {id:group.id,name:group.name,channels:group.channels,origins:group.origins,tasks,totals,
+    number,schedule:group.schedule,compare,history:history.map(r=>r.schedule)};
 }

@@ -3,7 +3,7 @@ import {basename} from 'node:path';
 import {check,IntakeError} from './transport.mjs';
 import {only} from './office-records.mjs';
 import {verifiedTarget,rootDir} from './office-batch.mjs';
-import {createLedger,snapshot,configure,boardLock} from './prep-store.mjs';
+import {createLedger,snapshot,configure,nextRound,roundDetail,boardLock} from './prep-store.mjs';
 import {channels,origins,roles,recommend,definition,receipt,sameTask,key} from './prep-model.mjs';
 import {writeCards,card,routeCards} from './prep-card.mjs';
 import {checkDestination} from './office-destination.mjs';
@@ -22,7 +22,10 @@ export async function createPreparation({root,clock,launch,selectFolder,getMesse
   const control=new AbortController(),signal=control.signal;
   const ledger=createLedger(root,signal);
   let board,active,pending,pendingFile,dispatch,delivered,unavailable=false,busy=false;
-  const refresh=async()=>{board=snapshot(await ledger.read());unavailable=false};
+  const refresh=async()=>{
+    board=snapshot(await ledger.read());unavailable=false;
+    if(dispatch?.number!==board.company?.number||dispatch?.company!==board.company?.id)dispatch=null;
+  };
   try{await refresh()}catch{unavailable=true}
   const design=designService({root,clock,launch,selectFolder,signal,getMessenger,promptLogin,getDriver,openFeishu,onAuthorized,company:()=>board?.company?.id||'',
     async verifyDelivery(job){
@@ -191,6 +194,11 @@ export async function createPreparation({root,clock,launch,selectFolder,getMesse
     check(!unavailable&&board,readonly);
     if(is('card','id'))return card(getTask(o.id));
     check(typeof o.rev==='string'&&o.rev===board.rev,invalid);
+    if(is('history','rev','number')){
+      const state=await ledger.read();
+      check(state.rev===o.rev,invalid);
+      return {round:roundDetail(state,o.number)};
+    }
     if(is('chooseRoute','rev','team','report','owner')){
       check(typeof selectFolder==='function'&&typeof o.owner==='string'&&o.owner.length<=16,invalid);
       const {role}=definition(o.team,o.report);
@@ -216,11 +224,15 @@ export async function createPreparation({root,clock,launch,selectFolder,getMesse
       board=snapshot(update.state);forget();
       destinations.clear();
       const routing=await routeCards(update.result,delivery,signal);
-      dispatch={path:update.folder,company:board.company.id,routing};
+      dispatch={path:update.folder,company:board.company.id,number:board.company.number,routing};
+    }else if(is('nextRound','rev','cycle','due')){
+      const update=await ledger.change(o.rev,s=>nextRound(s,o),tasks=>writeCards(destination,tasks,signal));
+      board=snapshot(update.state);forget();destinations.clear();
+      dispatch={path:update.folder,company:board.company.id,number:board.company.number};
     }else if(is('export','rev')){
       await refresh();check(o.rev===board.rev&&board.company,invalid);
       const path=await writeCards(destination,board.company.tasks,signal);
-      dispatch={path,company:board.company.id};
+      dispatch={path,company:board.company.id,number:board.company.number};
     }else if(is('switch','rev','id')){
       const update=await ledger.change(o.rev,s=>{check(s.groups.some(g=>g.id===o.id),invalid);s.current=o.id});
       board=snapshot(update.state);forget();dispatch=null;

@@ -130,6 +130,22 @@ window.mountPrep=function({request,upload,returnOffice,resetPageTimer,hasLocatio
     return !binding.guest&&group()?.tasks.find(x=>x.id===binding.id)||
       {...binding,name:binding.role.name,title:binding.spec.title,owner:binding.spec.owner,guest:binding.guest};
   }
+  const cycles=[['week','周'],['month','月'],['wave','波段']];
+  function period(number,schedule){
+    const title='第 '+number+' 轮';
+    return schedule.due?title+' · 按'+cycles.find(([id])=>id===schedule.cycle)[1]+' · 截止 '+schedule.due:title;
+  }
+  function scheduleFields(current,optional){
+    const cycle=select('整理周期',cycles,current?.due?current.cycle:'week',()=>{});
+    const due=el('input');due.type='date';due.id='prepDue';due.value=current?.due||'';
+    due.min='2000-01-01';due.max='2099-12-31';due.required=!optional;
+    const when=el('label','截止日'+(optional?'（选填）':''),'pLine');when.append(due);
+    const every=el('label','按','pLine');every.append(cycle);
+    return {node:box('pFields',every,when),read(){
+      if(!due.reportValidity())fail('请填写有效的截止日。');
+      return due.value?{cycle:cycle.value,due:due.value}:undefined;
+    }};
+  }
   function setup(existing=null,draft=null){
     const edit=!!existing;
     const values=draft||{id:existing?.id||'',name:existing?.name||'',
@@ -139,8 +155,9 @@ window.mountPrep=function({request,upload,returnOffice,resetPageTimer,hasLocatio
     const name=field('企业或品牌简称',values.name,'我的企业',24);name.id='prepCompanyName';
     const label=el('label','企业或品牌简称','pField');label.append(el('span','选填，仅在本机显示'),name);
     const card=box('pSetup',label);
+    const plan=scheduleFields(values.schedule||existing?.schedule,!existing?.schedule.due);
     const next=button('下一步，确认部门 →',()=>run(async()=>{
-      values.name=name.value.trim();
+      values.name=name.value.trim();values.schedule=plan.read();
       const r=await call('recommend',{channels:values.channels,origins:values.origins});
       const unchanged=edit&&['channels','origins'].every(k=>values[k].length===existing[k].length&&values[k].every(v=>existing[k].includes(v)));
       const prior=existing?.tasks.map(t=>({team:t.team,report:t.report,owner:t.assignee}))||[];
@@ -162,6 +179,7 @@ window.mountPrep=function({request,upload,returnOffice,resetPageTimer,hasLocatio
       }
       card.append(box('pGroup',box('pLine',el('h2',title),el('span','可多选','pMuted')),list));
     }
+    card.append(box('pGroup',plan.node));
     card.append(note('每个品牌单独建一份看板。这里不需要登录、密钥或员工通讯录。','pFoot'));
     body.append(card,box('pBottom',note('下一步可以增减岗位、调整负责人。'),next));check();
   }
@@ -193,7 +211,7 @@ window.mountPrep=function({request,upload,returnOffice,resetPageTimer,hasLocatio
     }
     const confirm=button('',()=>run(async()=>{
       if(!hasLocation())return;
-      await call('configure',{rev:board.rev,routes:[...routes].map(([team,r])=>({team,id:r.id})),profile:{id:values.id,name:values.name,channels:values.channels,origins:values.origins,assignments:[...assignments.values()]}});
+      await call('configure',{rev:board.rev,routes:[...routes].map(([team,r])=>({team,id:r.id})),profile:{id:values.id,name:values.name,channels:values.channels,origins:values.origins,schedule:values.schedule,assignments:[...assignments.values()]}});
       owner='';filter='all';dashboard();
       const placed=routing?.placed.length||0,failed=routing?.failed||[];
       msg('已在本机分发 '+group().tasks.length+' 份任务。'+(placed?'另有 '+placed+' 份已写入指定岗位目录。':'')+
@@ -231,6 +249,48 @@ window.mountPrep=function({request,upload,returnOffice,resetPageTimer,hasLocatio
       note('任务单按岗位分别保存在下方目录。文件中不含企业简称、个人代称、原表或登录信息。调整分工会保留相同任务的进度，未选岗位暂停统计。','pFoot'),
       locationBox(),box('pBottom pPin',button('返回修改',back,'pLink'),confirm));render();
   }
+  function startRound(){
+    const g=group(),plan=scheduleFields({...g.schedule,due:''},false);
+    page('返回看板',dashboard);
+    heading('开启第 '+(g.number+1)+' 轮',g.name+' · 沿用当前 '+g.totals.total+' 个岗位和负责人。每个岗位会收到一张新任务单。');
+    body.append(box('pPanel',plan.node,note('本轮已验收 '+g.totals.passed+' / '+g.totals.total+'。开启后，本轮转为只读，未交回的旧任务不能再补交。请先核对进度。','pFoot')),
+      locationBox(),box('pBottom',button('暂不开启',dashboard,'pLink'),button('归档本轮并生成新任务单',()=>run(async()=>{
+        const next=plan.read();
+        if(!hasLocation())return;
+        await call('nextRound',{rev:board.rev,...next});
+        filter='all';owner='';dashboard();msg('新一轮已开启。请把新任务单分别交给对应岗位。');
+      }),'pMain','prepStartRound')));
+  }
+  function pastSubmissions(t){
+    if(!t.submissions?.length)return null;
+    const list=el('details','','pRoutes');
+    list.append(el('summary','此前交回 '+t.submissions.length+' 次'));
+    for(const item of [...t.submissions].reverse())list.append(receiptLine(item));
+    return list;
+  }
+  function receiptLine(item){
+    const r=item.result;
+    return box('pReceiptRow',note(r.day+' · '+sourceNames[r.origin]+' · 读入 '+r.read+' 行，待核 '+r.held+' 行'),
+      note(item.answer?'已验收':item.trace?'依据已核':'未验收'),
+      button('保存回执',()=>saveReceipt(r),'pLink'));
+  }
+  function history(number){
+    run(async()=>{
+      const g=group(),{round}=await call('history',{number,rev:board.rev});
+      const picker=select('查看往期',g.history.map((s,i)=>[String(i+1),period(i+1,s)]).reverse(),String(number),v=>history(Number(v)));
+      page('返回看板',dashboard);
+      heading('往期记录',g.name+' · 仅供查阅，已归档的任务不能再次交回或修改。',picker);
+      for(const t of round.tasks){
+        const panel=box('pPanel',box('pBetween',el('h2',t.name+' · '+t.title),el('span',statuses[t.status],'pBadge '+t.status)),
+          note(t.owner+(t.enabled?'':' · 已暂停')));
+        if(t.result){
+          panel.append(counts(t.result),receiptLine(t));
+          const older=pastSubmissions(t);if(older)panel.append(older);
+        }
+        body.append(panel);
+      }
+    });
+  }
   function dashboard(){
     const g=group();
     if(!g)return setup();
@@ -247,16 +307,24 @@ window.mountPrep=function({request,upload,returnOffice,resetPageTimer,hasLocatio
       }));
     const strip=box('pIdentity',identity,el('span','本机看板','pTag'));
     body.append(strip);
-    heading('AI 前置准备进度','每个岗位一项起步任务。负责人核对原始依据和交接问题后，才计入验收。');
+    heading('AI 前置准备进度',period(g.number,g.schedule),box('pButtons',
+      g.history.length&&button('往期记录',()=>history(g.number-1),'pLink','prepHistory'),
+      button('开启下一轮',startRound,'','prepNextRound')));
     const ratio=Math.round(100*numbers.passed/numbers.total);
     const meter=el('progress');meter.max=numbers.total;meter.value=numbers.passed;meter.setAttribute('aria-label','部门验收进度');
-    const overview=box('pOverall',box('pLine',el('strong',numbers.passed+' / '+numbers.total,'pLarge'),el('span','部门已验收')),meter,note('首轮验收进度 '+ratio+'%'));
+    const overview=box('pOverall',box('pLine',el('strong',numbers.passed+' / '+numbers.total,'pLarge'),el('span','部门已验收')),meter,note('本轮验收进度 '+ratio+'%'));
     const kpis=box('pMetrics',overview);
     for(const [key,title] of [['archived','已归档'],['qualified','符合标准'],['trace','依据已核'],['answer','经验可复用']]){
       const stat=box('pMetric',el('span',title),box('pLine',el('b',String(numbers[key])),el('small','/ '+numbers.total)));
       stat.dataset.metric=key;kpis.append(stat);
     }
     body.append(kpis);
+    if(g.history.length){
+      const {matched,now,before}=g.compare,diff=now-before;
+      const change=diff===0?'与上轮持平':(diff<0?'比上轮少 ':'比上轮多 ')+Math.abs(diff)+' 行';
+      body.append(box('pComparison',el('strong',matched?'待核 '+now+' 行，'+change:'暂无可比回执'),
+        note(matched?'上轮待核 '+before+' 行 · 仅比较两轮均交回同类资料的 '+matched+' 个岗位。':'两轮都交回同类资料的岗位才参与比较。')));
+    }
     if(dispatch)body.append(box('pDispatch',box('',el('strong','部门任务单已生成'),note(dispatch)),button('打开任务文件夹 ↗',()=>run(async()=>{
       await call('openCards');msg('已请求打开任务文件夹。每位同事只需收到自己的任务单。');
     }),'pLink','prepOpenCards')));
@@ -280,7 +348,7 @@ window.mountPrep=function({request,upload,returnOffice,resetPageTimer,hasLocatio
         b.dataset.state=id;b.setAttribute('aria-pressed',String(filter===id));return b;
       }));
       const list=filtered.filter(t=>filter==='all'||t.status===filter);
-      table.replaceChildren(box('pTask pHead',...['部门与首份资料','负责人','归档','标准','依据','经验','状态','下一步'].map(k=>el('span',k))));
+      table.replaceChildren(box('pTask pHead',...['部门与本轮资料','负责人','归档','标准','依据','经验','状态','下一步'].map(k=>el('span',k))));
       for(const t of list){
         const row=box('pTask',box('pTaskName',el('strong',t.name),note(t.title)),el('span',t.owner,'pOwner'));
         row.dataset.team=t.team;row.dataset.status=t.status;
@@ -289,6 +357,7 @@ window.mountPrep=function({request,upload,returnOffice,resetPageTimer,hasLocatio
           tick.setAttribute('aria-label',name+(t[key]?'完成':'未完成'));
           tick.dataset.label=name;row.append(tick);
         }
+        if(t.result)row.firstChild.append(note('待核 '+t.result.held+' 行'+(t.previousHeld===undefined?'':' · 上轮 '+t.previousHeld+' 行')));
         const d=t.result?.design;
         if(d)row.firstChild.append(note('已标 '+d.done+' / '+d.total+' 款','pTag'));
         const action=button((d?.pending?'继续打标':nextAction[t.status])+' →',()=>detail(t),'pLink');
@@ -310,13 +379,13 @@ window.mountPrep=function({request,upload,returnOffice,resetPageTimer,hasLocatio
         let r;
         try{r=JSON.parse(await f.text())}catch{fail('无法识别回执文件。请选同事导出的原始 JSON 回执。')}
         const t=group().tasks.find(t=>t.id===r?.id&&t.team===r.team&&t.report===r.report);
-        if(!t||r?.format!=='ofz-receipt/1')fail('这份回执不属于当前企业的在办任务。请核对企业、部门和任务单。');
+        if(!t||r?.format!=='ofz-receipt/1')fail('这份回执不属于当前企业本轮任务。请核对企业、轮次和任务单。');
         if(used.has(t.id))fail('同一项任务请只选最新的一份回执。');
         if(t.result?.batch===r.batch)fail('这份回执已经登记过，请勿重复导入。');
         used.add(t.id);incoming.push({t,r});
       }
       page('返回看板',dashboard);
-      heading('核对待导入的回执','确认来自对应经办人。导入会替换相应任务的上次计数，之前的验收需重新核对。');
+      heading('核对待导入的回执','确认来自对应经办人。导入后按最新回执重新验收，之前的回执和验收结果仍可查阅。');
       const panel=box('pList');
       for(const {t,r} of incoming){
         panel.append(box('pReceiptRow',el('strong',t.name+' · '+t.title),note(String(r.day).slice(0,10)+'　读入 '+Number(r.read)+' 行，本任务可用 '+Number(r.target)+' 行'),el('span',t.result?'更新已有结果':'首次交回')));
@@ -348,6 +417,7 @@ window.mountPrep=function({request,upload,returnOffice,resetPageTimer,hasLocatio
     }),'','prepCard');
     page(t.guest?'返回办公取数':'返回看板',back,t.guest?[]:[handout]);
     heading(t.name+' · '+spec.title,t.owner+'　·　'+spec.when,t.guest?el('span','收到的任务','pTag'):el('span',statuses[t.status],'pBadge '+t.status));
+    if(t.schedule)body.append(note(period(t.number,t.schedule),'pFoot'));
     if(t.team==='team8')body.append(design.tip());
     if(t.result){
       const r=t.result;
@@ -365,6 +435,7 @@ window.mountPrep=function({request,upload,returnOffice,resetPageTimer,hasLocatio
         await call('openResult',{id:t.id,batch:r.batch});msg('已请求打开本批结果文件夹。');
       }),'pLink','prepOpenResult'));
       result.append(actions);body.append(result);
+      const older=pastSubmissions(t);if(older)body.append(older);
       if(t.qualified)review(t,spec);
     }
     const fields=[...spec.fields,...(spec.oneOf.length?['至少一项（'+spec.oneOf.join('、')+'）']:[])];

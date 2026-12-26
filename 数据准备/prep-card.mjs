@@ -11,12 +11,14 @@ export function card(t){
   const {role,spec}=definition(t.team,t.report);
   const code=Buffer.from(JSON.stringify(ticket(t))).toString('base64url');
   const title=role.name+' · '+spec.title;
+  const cycle={week:'周',month:'月',wave:'波段'}[t.schedule?.cycle];
+  const period=cycle?'<p><b>第 '+t.number+' 轮 · 按'+cycle+' · 截止 '+escape(t.schedule.due)+'</b></p>':'';
   const fields=[...spec.fields,...(spec.oneOf.length?['至少一项（'+spec.oneOf.join('、')+'）']:[])].join('、');
   const html='<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="ofz-task" content="'+code+'">'+
     '<meta name="viewport" content="width=device-width,initial-scale=1">'+
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\';style-src \'unsafe-inline\';base-uri \'none\';form-action \'none\'">'+
     '<title>'+escape(title)+' · 部门任务</title><style>*{box-sizing:border-box}body{background:#fff;font:16px/1.75 system-ui,"Microsoft YaHei",sans-serif;color:#14263b;margin:0 auto;max-width:800px;padding:5vw 26px}header{display:flex;justify-content:space-between;padding-bottom:16px;border-bottom:1px solid #ddd}h1{line-height:1.4}h2{font-size:18px;margin-top:26px}b,small{color:#145bb2}p{margin:.5em 0}section{border:1px solid #d7dde5;border-radius:14px;padding:20px}footer{font-size:13px;color:#596878;border-top:1px solid #ddd;padding-top:16px}ol{padding-left:1.6em}@media print{body{padding:0;font-size:12pt}}</style></head><body>'+
-    '<header><strong>OpenFuZhuang</strong><b>AI 前置准备 · 部门任务单</b></header><h1>'+escape(title)+'</h1>'+
+    '<header><strong>OpenFuZhuang</strong><b>AI 前置准备 · 部门任务单</b></header><h1>'+escape(title)+'</h1>'+period+
     '<p>'+escape(spec.owner)+'　·　'+escape(spec.start)+'</p><section><b>先取这一份资料</b><p>'+escape(spec.find)+'</p>'+
     '<p>保留字段　'+escape(fields)+'</p><p>'+escape(spec.boundary)+'</p></section>'+
     '<h2>怎么交回</h2><ol><li>在电脑上打开 OpenFuZhuang 办公取数，点「收到任务」，选择本文件。</li>'+
