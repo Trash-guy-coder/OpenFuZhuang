@@ -47,10 +47,11 @@ export function credentials(id,values){
 }
 
 // 仅 Windows 提供“记住”。限定当前 Windows 用户，密文与导出目录分开。本机管道传输，不经命令行或环境变量。
+// Windows PowerShell 5.1 直接加载系统程序集，避免 Add-Type 自动发现模块时阻塞。
+// 每次只收一行 Base64，无需等待其他进程释放管道写端。
 const protect=String.raw`
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Security
-# 每次调用只收一行 Base64，其他进程暂时持有管道写端时也无需等待 EOF。
+[void][Reflection.Assembly]::Load('System.Security, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a')
 $b=[Convert]::FromBase64String([Console]::In.ReadLine())
 $scope=[Security.Cryptography.DataProtectionScope]::CurrentUser
 $entropy=[Text.Encoding]::UTF8.GetBytes('OpenFuZhuang/ERP/v1/'+$env:OFZ_ERP_KIND)
