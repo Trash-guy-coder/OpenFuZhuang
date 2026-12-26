@@ -6,7 +6,7 @@ import {rootDir} from './office-batch.mjs';
 import {digest} from './office-values.mjs';
 import {verifyDestination} from './office-destination.mjs';
 import {check,IntakeError} from './transport.mjs';
-import {key,receipt,definition} from './prep-model.mjs';
+import {batchSuffix,key,receipt,definition} from './prep-model.mjs';
 import {designDepartment,designReport,designerField} from './design-fields.mjs';
 import {findDesignHeader,designRows,makeDesignData,designStats,designCounts,columnNames,code} from './design-model.mjs';
 import {snapshotBook} from './design-workbooks.mjs';
@@ -109,10 +109,10 @@ export async function processFile(t,preview,o,destination,clock,signal){
       if(plans.length===1)recognized.push({part,plan:plans[0]});
     }
     if(recognized.length){
-      const clean=st.clean(recognized.map(t=>t.part),Object.fromEntries(recognized.map(t=>[t.part.id,t.plan])),{scope:'Local_'+key().slice(0,16),day});
+      const clean=st.clean(recognized.map(t=>t.part),Object.fromEntries(recognized.map(t=>[t.part.id,t.plan])),{scope:'Local_'+batchSuffix(),day});
       original=st.excel(clean,'common');
     }
-  }else try{result=st.clean([part],{[part.id]:plan},{scope:'Local_'+key().slice(0,16),day})}
+  }else try{result=st.clean([part],{[part.id]:plan},{scope:'Local_'+batchSuffix(),day})}
   catch{throw new IntakeError('原表未能按本任务的资料类型处理，请先检查表头、编号和单位。')}
   if(design&&!roster)design.rosterOnly=false;
   const n=result.stats,zone=roster?'common':st.catalog[t.report].zone;

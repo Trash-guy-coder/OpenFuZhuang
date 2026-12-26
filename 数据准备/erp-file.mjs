@@ -1,6 +1,6 @@
 // 文件分支不使用平台接口。商品色码和部门报表按所选来源分别核对。
 import {studio as st} from '../工作台/node.mjs';
-import {key} from './prep-model.mjs';
+import {batchSuffix,key} from './prep-model.mjs';
 import {reportPartLimit,reportHint,reportLimit} from './local-workbook.mjs';
 import {reportBlob,hashBlob,photoStore} from './erp-storage.mjs';
 import {resolveSpec,singleBrand} from './commerce.mjs';
@@ -166,7 +166,7 @@ async function splitFiles(source,ext,bytes,signal){
 export async function inspectErpFile(source,ext,bytes,clock=Date.now,signal){
   // 临时批次仅用字母，避免随机数字片段被当作手机号。
   fileSource(source);
-  const scope='LOCAL_'+key().slice(0,16).replace(/[0-9a-f]/g,x=>String.fromCharCode(65+parseInt(x,16)));
+  const scope='LOCAL_'+batchSuffix();
   const files=await splitFiles(source,ext,bytes,signal),multi=files.length>1;
   const tableFiles=files.flatMap((f,i)=>f.ext!=='zip'?[i+1]:[]);
   const archive=files.findIndex(f=>f.ext==='zip')+1;

@@ -1,4 +1,5 @@
 import {randomBytes} from 'node:crypto';
+import {batchSuffix} from './prep-model.mjs';
 import {check} from './transport.mjs';
 import {only} from './office-records.mjs';
 import {planArchive,showArchive} from './office-archive.mjs';
@@ -126,7 +127,7 @@ export function createPicker({driver,source='feishu',teamId,clock=Date.now,reset
         const key=item.kind==='wiki'?await driver.resolveWiki(item.key,signal):item.key;
         check(typeof key==='string'&&(source==='feishu'?/^[A-Za-z0-9]{3,160}$/:/^[A-Za-z0-9_][\w.-]{0,159}$/).test(key),invalid);
         const address=source==='feishu'?'https://www.feishu.cn/base/'+key:key;
-        const input={allSheets:true,scope:'Local_'+randomBytes(8).toString('hex'),tables:[
+        const input={allSheets:true,scope:'Local_'+batchSuffix(),tables:[
           {source,address,sheet:'',document:false}
         ]};
         const current=await planArchive(input,driver,new Set([source]),{clock,signal,department:team.id,onStep:p=>{progress=p;reset()}});

@@ -126,7 +126,7 @@ test('选中的文件只核对表头，确认后一次读全并用商品规则�
   const book=XLSX.read(await readFile(join(r.folder,'部门清洗','业务资料.xlsx')),{type:'buffer'});
   assert.ok(book.Sheets.逐行核对);
   const index=JSON.parse(await readFile(join(r.folder,'资料库.json'),'utf8'));
-  assert.match(index.scope,/^Local_[0-9a-f]{16}$/);
+  assert.match(index.scope,/^Local_[A-P]{16}$/);
   assert.equal(index.tables[0].cleaning.report,'B02');
   assert.doesNotMatch(JSON.stringify(service.status()),/demoFile|A001|商品档案|table_id|选表地址/);
 });

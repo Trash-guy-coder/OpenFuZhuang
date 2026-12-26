@@ -8,7 +8,9 @@ import {lstat,mkdtemp,mkdir,readFile,readdir,realpath,rm,writeFile} from 'node:f
 import {createOffice} from './office-service.mjs';
 import {createErp} from './erp-service.mjs';
 import {credentials,erpVendor,erpVault} from './erp-authorization.mjs';
-import {scopeOf,fileScopes} from './erp-scope.mjs';
+import {batchSuffix} from './prep-model.mjs';
+import {collectErpSelection,validate} from './collect.mjs';
+import {scopeOf,periodScope,fileScopes} from './erp-scope.mjs';
 import {workbook,XLSX} from '../工作台/node.mjs';
 import {childEnvironment} from './office-cli.mjs';
 const values=['FixtureAlpha','FixtureBeta','FixtureGamma'];
@@ -183,6 +185,31 @@ test('直接选本机设计批次，聚水潭取 SKU，按款查询用已核准�
     assert.doesNotMatch(JSON.stringify([r,batches]),/小绿/);
   }
   assert.equal(a.requests.length,0);
+});
+test('自动批次按半字节无损转成字母，覆盖恰好生成手机号形状的旧后缀',()=>{
+  const old=Buffer.from('abc'+'13'+'0'.repeat(9)+'de','hex');
+  assert.equal(batchSuffix(Buffer.from('0123456789abcdef','hex')),'ABCDEFGHIJKLMNOP');
+  assert.equal(batchSuffix(old),'KLMBD'+'A'.repeat(9)+'NO');
+  const config={scope:'ERP_'+batchSuffix(old),source:'jst',report:'B02',ids:['T1']};
+  assert.doesNotThrow(()=>validate(config));
+  assert.throws(()=>validate({...config,scope:'ERP_'+old.toString('hex')}),/企业品牌批次代号/);
+  assert.throws(()=>validate({...config,ids:['13800138000']}),/文本编号/);
+  assert.doesNotThrow(()=>validate({...config,scope:'ERP_0123456789abcdef'}));
+});
+test('三家 ERP 时段与编号清单共用纯字母批次，仍须拦截人为传入的手机号',async()=>{
+  const clock=()=>Date.parse('2026-12-23T17:23:45Z');
+  let calls=0;
+  for(const source of ['jst','wdt','km']){
+    const period=periodScope(source,7,clock),codes=scopeOf(source,['T1'],'清单');
+    for(const batch of [period,codes]){
+      assert.match(batch.scope,/^ERP_[A-P]{16}$/);
+      assert.match(batch.view.id,/^[a-f0-9]{24}$/);
+      await assert.rejects(collectErpSelection({...batch,scope:'ERP_abc13800138000de'},
+        {env,clock,signal:new AbortController().signal,fetcher:async()=>{calls++}}),/请选择单个 ERP|企业品牌批次代号/);
+    }
+    assert.throws(()=>scopeOf(source,['13800138000'],'清单'));
+  }
+  assert.equal(calls,0);
 });
 test('多品牌、敏感字段值、超长清单、含公式的编号和编号歧义拒绝自动提交',async()=>{
   for(const bad of [['=1+2'],['1.2E+12'],['13800138000'],['https://example.invalid'],['Bearer010101'],['x\ty'],[{bad:'公式'}],[]])

@@ -4,7 +4,7 @@ import {validate} from './collect.mjs';
 import {check,IntakeError} from './transport.mjs';
 import {acceptWorkbook,fileHint} from './local-workbook.mjs';
 import {erpVendor} from './erp-authorization.mjs';
-import {key} from './prep-model.mjs';
+import {batchSuffix,key} from './prep-model.mjs';
 
 const mixed='这张清单含多个品牌，请按品牌分别选择。';
 const malformed='编号中含公式、敏感信息、无效字符或精度不明的数字。请使用原始文本编号。';
@@ -14,7 +14,7 @@ export function periodScope(source,days,clock){
   const day=86400000,end=clock()+8*3600000,start=Math.floor(end/day)*day-(days-1)*day;
   const format=ms=>new Date(ms).toISOString().slice(0,19).replace('T',' ');
   const period={from:format(start),to:format(end)};
-  return {source,scope:'ERP_'+key().slice(0,16),period,view:{id:key(),period,label:days===1?'今天':'近 7 天'}};
+  return {source,scope:'ERP_'+batchSuffix(),period,view:{id:key(),period,label:days===1?'今天':'近 7 天'}};
 }
 export function scopeOf(source,values,label){
   const vendor=erpVendor(source),unique=new Set(),headings=new Set(vendor.headers.map(st.fold));
@@ -31,7 +31,7 @@ export function scopeOf(source,values,label){
     unique.add(id);
     check(unique.size<=500,'一批最多 500 个不同的'+vendor.input+'，请按品牌或波段拆分。');
   }
-  const ids=[...unique],scope='ERP_'+key().slice(0,16);
+  const ids=[...unique],scope='ERP_'+batchSuffix();
   check(ids.length,'没有找到可读取的'+vendor.input+'。请换一份有明确编号的资料。');
   try{
     for(let i=0;i<ids.length;i+=20)validate({scope,report:'B02',source,ids:ids.slice(i,i+20)});

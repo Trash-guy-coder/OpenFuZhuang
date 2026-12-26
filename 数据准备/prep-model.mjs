@@ -7,6 +7,14 @@ import {check} from './transport.mjs';
 import {only} from './office-records.mjs';
 
 export const key=()=>randomBytes(12).toString('hex');
+// 自动批次仅用 A–P 表示 16 种半字节，保留 64 位随机空间，避免触发手机号检查。
+// 会话、预览等内部标识继续使用原有的十六进制 key。
+export function batchSuffix(bytes=randomBytes(8)){
+  const alphabet='ABCDEFGHIJKLMNOP';
+  let suffix='';
+  for(const byte of bytes)suffix+=alphabet[byte>>4]+alphabet[byte&15];
+  return suffix;
+}
 export const isKey=s=>typeof s==='string'&&/^[0-9a-f]{24}$/.test(s);
 export const channels=[
   ['shop','电商平台'],['live','直播带货'],['store','线下门店'],['wholesale','批发档口'],['order','工厂接单'],['overseas','多品牌与海外']
