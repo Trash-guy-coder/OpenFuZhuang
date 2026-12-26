@@ -49,11 +49,11 @@ async function onDemand(){
 export async function assistantTagPage(result,previews=new Map(),progress=null,references=new Map(),thumbs=new Map(),info={},manualOnly=false){
   const tags=makeStyleTags();
   const cards=result.cards.map(c=>{
-    const {款号,款式角色,款式特征,补标原因,角色候选,标签依据,角色来源,特征来源,特征待核,图片状态}=c;
-    const show=!!补标原因||!manualOnly&&tags.eligible(c);
+    const {款号,款式角色,款式特征,补标原因,角色候选,标签依据,角色来源,特征来源,特征待核,特征待核原因,色款特征差异,图片状态}=c;
+    const show=!!补标原因||!!特征待核||!manualOnly&&tags.eligible(c);
     const pics=show?(c.图片||[]).map(p=>({name:p.角度,src:thumbs.get(previews.get(p.路径)),hash:p.SHA256,bytes:p.字节})):[];
-    if(补标原因&&!c.图片?.length)for(const src of references.get(c.款号)||[])pics.push({name:'参考图 · 类型待核',src:thumbs.get(src)});
-    return {款号,款式角色,款式特征,补标原因,角色候选,标签依据,角色来源,特征来源,特征待核,图片状态,
+    if((补标原因||特征待核)&&!c.图片?.length)for(const src of references.get(c.款号)||[])pics.push({name:'参考图 · 类型待核',src:thumbs.get(src)});
+    return {款号,款式角色,款式特征,补标原因,角色候选,标签依据,角色来源,特征来源,特征待核,...(特征待核原因?{特征待核原因}:{}),...(色款特征差异?{色款特征差异}:{}),图片状态,
       预选:info.proposals?.get(c.款号),
       图片:tags.inputs(c).map(({角度,图片类型,SHA256,宽,高})=>({角度,图片类型,SHA256,宽,高,路径:SHA256})),
       ...(pics.length?{previews:pics}:{}),...(c.图片?.length?{有图:true}:{}),
@@ -73,7 +73,7 @@ export async function assistantTagPage(result,previews=new Map(),progress=null,r
   }
   return page(loader,`const batch=${js(batch)},saved=${js(progress)},edits=saved?makeStyleTags().read(batch,saved):new Map();
 const tags=makeStyleTags(),manualOnly=${js(manualOnly)};
-const first=batch.cards.find(c=>manualOnly?c.补标原因&&!edits.get(c.款号)?.role:tags.reviewable(c)&&!tags.done(c,tags.current(c,edits)));
+const first=batch.cards.find(c=>manualOnly?(c.补标原因&&!edits.get(c.款号)?.role||c.特征待核&&tags.featurePending(c,tags.current(c,edits))):tags.reviewable(c)&&!tags.done(c,tags.current(c,edits)));
 mountStyleTagger(document.querySelector('#tagPage'),batch,{agent:true,manualOnly,edits,supply:tagWeightProvider(),cursor:first?.款号});`,assets);
 }
 export async function standaloneTagPage(worker,demo,notices,weights){

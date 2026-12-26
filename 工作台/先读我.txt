@@ -1,4 +1,4 @@
-﻿OpenFuZhuang · 灵策 Galaxy · 服装数据清洗工作台　v0.15.0
+﻿﻿OpenFuZhuang · 灵策 Galaxy · 服装数据清洗工作台　v0.16.0
 
 先解压整个文件夹。用电脑上的新版 Chrome 或 Edge 普通窗口打开「工作台.html」。
 没准备资料时，点「用示例试一遍」。有报表时，直接拖入或从 WPS 复制表头和明细，在首页按 Ctrl + V。

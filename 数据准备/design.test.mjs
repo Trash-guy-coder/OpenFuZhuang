@@ -597,3 +597,55 @@ test('分工目录不可用时保留原始清洗结果，无法交回的一批�
   assert.equal(await readFile(join(a.root,'设计分工'),'utf8'),'保留已有文件');
   assert.ok((await readFile(join(result.delivery.folder,'业务资料.xlsx'))).length>100);
 });
+test('B2: 桌面设计分工区分未映射工艺词、同款异色差异、同行多选和改稿前后差异，且不回显未知原文',async t=>{
+  const data=rowsData([
+    ['款号','款名','设计人','款式标签','颜色','稿版','款式角色'],
+    ['S1','混填','小青','图案款、绗缝','黑','V1','动销款'],
+    ['S2','仅未知','小青','绗缝','黑','V1','利润款'],
+    ['S3','黑标白空','小青','基础款','黑','V1','引流款'],
+    ['S3','黑标白空','小青','','白','V1','引流款'],
+    ['S4','异色冲突','小青','基础款','黑','V1','动销款'],
+    ['S4','异色冲突','小青','图案款','白','V1','动销款'],
+    ['S5','同行多选','小青','图案款、质感款','黑','V1','利润款'],
+    ['S6','改稿变化','小青','基础款','黑','V1','动销款'],
+    ['S6','改稿变化','小青','结构款','黑','V2','动销款'],
+    ['S7','普通待标','小青','','黑','V1','引流款']
+  ]);
+  assert.ok(!JSON.stringify(data).includes('绗缝'));
+  const by=code=>data.styles.find(s=>s.style===code);
+  assert.equal(by('S1').reason,'原表含未映射特征词，需核对');
+  assert.equal(by('S1').source,'');
+  assert.equal(by('S2').reason,'原表含未映射特征词，需核对');
+  assert.equal(by('S3').source,'原表');
+  assert.deepEqual(by('S3').labels,['基础款']);
+  assert.deepEqual(by('S3').untaggedColors,['白']);
+  assert.equal(by('S4').source,'');
+  assert.equal(by('S4').reason,'同款异色标签不一致，请经理确认整款标签');
+  assert.deepEqual(by('S4').colorDiffs,[{color:'黑',tags:['基础款'],refs:['F01S01-6']},{color:'白',tags:['图案款'],refs:['F01S01-7']}]);
+  assert.equal(by('S5').source,'原表');
+  assert.deepEqual(by('S5').labels,['图案款','质感款']);
+  assert.equal(by('S6').source,'');
+  assert.equal(by('S6').reason,'同款改稿前后标签不一致，请核对最新版本');
+  const sent=groupWork(data,[data.people[0].id]);
+  assert.deepEqual(sent.get(data.people[0].id).map(s=>s.style),['S7']);
+  assert.deepEqual(sent.get(manager).map(s=>s.style).sort(),['S1','S2','S4','S6']);
+  // 端到端通过设计分工输出验证：逐行标签保留合法词与待核提示，绝不回显未知原词
+  const m=await make(t);
+  const raw=Buffer.from([
+    '款号,款名,设计人,款式标签,颜色,款式角色',
+    'S1,混填,小青,图案款、绗缝,黑,动销款',
+    'S3,黑标白空,小青,基础款,黑,引流款',
+    'S3,黑标白空,小青,,白,引流款',
+    'S4,异色冲突,小青,基础款,黑,动销款',
+    'S4,异色冲突,小青,图案款,白,动销款'
+  ].join('\n'));
+  await m.start(raw,{standalone:true});
+  assert.deepEqual(m.work.counts,{total:3,existing:1,done:1,pending:2,noCode:0});
+  await m.assign([]);
+  const wb=await readFile(await m.open('book'));
+  const lineRows=getRows(wb,'逐行标签');
+  const origTagIdx=lineRows[0].indexOf('原款式标签'),tagIdx=lineRows[0].indexOf('款式标签');
+  assert.equal(lineRows[1][origTagIdx],'图案款（含未映射词待核）');
+  assert.equal(lineRows[1][tagIdx],'');
+  assert.ok(!JSON.stringify(lineRows).includes('绗缝'));
+});

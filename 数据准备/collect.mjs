@@ -112,7 +112,9 @@ function inspect(s,entry,index,issues){
       if(!t||(type==='日期时间'&&t.length===10)||(type==='日期'&&t.length!==10))why.push(k+'格式或精度不符');
       else r[k]=t;
     }
-    if(['数值','非负数','十进制金额'].includes(type)&&(!/^-?\d+(?:\.\d+)?$/.test(v)||type==='非负数'&&v.startsWith('-')))why.push(k+'请核数值与单位');
+    const m02Net=s.id==='M02'&&kit.isNetSalesBasis(r.统计口径);
+    const allowSigned=(type!=='非负数'&&!(s.id==='M02'&&k==='金额'&&!m02Net))||(m02Net&&k==='件数');
+    if(['数值','非负数','十进制金额'].includes(type)&&(!/^-?\d+(?:\.\d+)?$/.test(v)||!allowSigned&&v.startsWith('-')||(k==='件数'&&/\.\d*[1-9]/.test(v))))why.push(k+'请核数值与单位');
   }
   if(s.required.some(k=>!r[k])||s.oneOf&&!s.oneOf.some(k=>r[k]))why.push('缺 '+[...s.required.filter(k=>!r[k]),...(s.oneOf&&!s.oneOf.some(k=>r[k])?[s.oneOf.join('或')]:[])].join('、'));
   if(r.修订序号&&!/^\d{1,12}$/.test(r.修订序号))why.push('修订序号须用非负整数');

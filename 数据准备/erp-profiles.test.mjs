@@ -3,14 +3,18 @@ import assert from 'node:assert/strict';
 import {XLSX,workbook,studio as st} from '../工作台/node.mjs';
 import {fixtures} from './示例/三家ERP虚构导出.mjs';
 import {inspectErpFile,prepareErpFile} from './erp-file.mjs';
+import {dayOf} from './report-file.mjs';
+import {decodeSpec} from './erp-profiles.mjs';
+import {resolveSpec} from './commerce.mjs';
 import {reportWorkbook,blankWorkbook} from './report-workbook.mjs';
 import {erpNames} from './report-sources.mjs';
 import {erpWorkbook} from './erp-export.mjs';
 const clock=()=>Date.UTC(2026,11,24,4);
-async function inspect(id,data,selection){
+const brandZone='Asia/Shanghai';
+async function inspect(id,data,selection,options={timeZone:brandZone}){
   const csv=typeof data==='string';
   const file=await inspectErpFile(id,csv?'csv':'xlsx',Buffer.from(csv?data:workbook(data)),clock);
-  const v=prepareErpFile(file,selection,clock);
+  const v=prepareErpFile(file,selection,clock,options);
   if(v.preview){
     assert.equal(v.read,v.kept+v.held+(v.folded||0)+(v.excluded||0));
     assert.equal(v.read,v.sheets.reduce((sum,s)=>sum+(v.selected.includes(s.sheet)?s.count:0),0));
@@ -281,4 +285,59 @@ test('销售、净售金额不混用，负净额保留，明确不同的币种�
   assert.equal(r.list[1].values.币种,'USD');
   const changed=await inspect('jst',h.replace('销售额','销售额(万元)')+'\nS,2026-11-11,001,6,-2,120,-40.00,CNY');
   assert.match(changed.v.sheets[0].why,/金额/);
+});
+test('C3: 显式品牌时区决定截止日并消除跨时区漂移，缺省兼容本机且记录来源',async()=>{
+  assert.equal(dayOf(clock,'Asia/Shanghai'),'2026-12-24');
+  assert.equal(dayOf(clock,'America/Los_Angeles'),'2026-12-23');
+  const wdtRow='shop_no,warehouse_no,spec_no,consign_date,num,amount,gift_num,return_num,cur_return_num,unit_name\nS1,W1,00001,2026-12-24 00:00:00,28,1200.00,2,5,1,件';
+  const sh=await inspect('wdt',wdtRow,undefined,{timeZone:'Asia/Shanghai'});
+  assert.equal(sh.v.kept,1);assert.equal(sh.v.held,0);
+  assert.equal(sh.result.run.day,'2026-12-24');
+  assert.equal(sh.result.run.timezone,'Asia/Shanghai');
+  assert.equal(sh.result.run.timezoneSource,'provided');
+  const la=await inspect('wdt',wdtRow,undefined,{timeZone:'America/Los_Angeles'});
+  assert.equal(la.v.kept,0);assert.equal(la.v.held,1);
+  assert.match(la.result.list[0].reason,/截止日/);
+  assert.equal(la.result.run.day,'2026-12-23');
+  assert.equal(la.result.run.timezone,'America/Los_Angeles');
+  assert.equal(la.result.run.timezoneSource,'provided');
+  const local=await inspect('wdt',wdtRow,undefined,{});
+  assert.equal(local.result.run.timezoneSource,'local');
+  assert.ok(local.result.run.timezone);
+  const f=await inspectErpFile('wdt','csv',Buffer.from(wdtRow),clock);
+  assert.match(prepareErpFile(f,undefined,clock,{timeZone:'Mars/Olympus'}).problem,/不支持的品牌时区/);
+  assert.throws(()=>dayOf(clock,'Mars/Olympus'),/不支持的品牌时区/);
+});
+test('C3: decodeSpec 与 resolveSpec 共用同一安全规格解析，识别明确键值、拦截歧义重复和单列冲突',async()=>{
+  const make=(spec,color='',size='')=>({values:{SKU编码:'S1',颜色:color,尺码:size},spec});
+  for(const [spec,color,size] of [['颜色=墨绿｜尺码=M','墨绿','M'],['颜色：黑；尺码：L','黑','L']]){
+    const d=decodeSpec(make(spec));
+    const r=resolveSpec(make(spec));
+    assert.deepEqual([d.values.颜色,d.values.尺码],[color,size],spec);
+    assert.deepEqual([r.values.颜色,r.values.尺码],[color,size],spec);
+    assert.ok(!r.specConflict&&!r.review);
+  }
+  // 黑/M 无明确标签或映射不猜
+  const dAmbig=decodeSpec(make('黑/M')),rAmbig=resolveSpec(make('黑/M'));
+  assert.equal(dAmbig.values.颜色,'');assert.equal(dAmbig.values.尺码,'');assert.ok(!dAmbig.decoded);
+  assert.equal(rAmbig.values.颜色,'');assert.equal(rAmbig.values.尺码,'');
+  // 同一属性多次出现
+  const dDup=decodeSpec(make('颜色:红;颜色:蓝;尺码:M')),rDup=resolveSpec(make('颜色:红;颜色:蓝;尺码:M'));
+  assert.ok(dDup.review?.some(x=>x.includes('多个值')));assert.equal(dDup.values.颜色,'');
+  assert.equal(rDup.values.颜色,'');assert.ok(rDup.review?.some(x=>x.includes('多个值')));
+  // 单列色码与规格冲突时不覆盖单列
+  const dConf=decodeSpec(make('颜色:绿;尺码:M','白','M'));
+  const rConf=resolveSpec(make('颜色:绿;尺码:M','白','M'));
+  assert.equal(dConf.specConflict,true);assert.equal(dConf.values.颜色,'白');
+  assert.equal(rConf.specConflict,true);assert.equal(rConf.values.颜色,'白');
+  // 已确认映射可生效，原规格变化时停用
+  const mapped=resolveSpec(make('黑/M'),{S1:{原规格:'黑/M',颜色:'黑',尺码:'M'}});
+  assert.deepEqual([mapped.values.颜色,mapped.values.尺码],['黑','M']);
+  assert.throws(()=>resolveSpec(make('白/S'),{S1:{原规格:'黑/M',颜色:'黑',尺码:'M'}}),/停止沿用/);
+  // ERP 免接口导表入口同样遵循 A2 M02 按口径允许负净售、拦截支付负数
+  const m02File='店铺,业务日,商品代号,统计口径,件数,金额\nS1,2026-12-23,G1,净售,-2,-298.00\nS1,2026-12-23,G2,支付,-2,100.00';
+  const m02Res=await inspect('other',m02File);
+  assert.deepEqual([m02Res.v.kept,m02Res.v.held],[1,1]);
+  assert.equal(m02Res.result.list[0].values.件数,'-2');
+  assert.equal(m02Res.result.list[1].status,'hold');
 });

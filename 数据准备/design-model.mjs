@@ -182,7 +182,8 @@ export function makeDesignData(parts,{resolved=false}={}){
     if(row.reason)continue;
     const code=identity(row);
     if(!items.has(code))items.set(code,{id:key(),style:row.style,dev:row.style?'':row.dev,name:'',category:'',
-      names:new Set(),ambiguous:false,existing:new Set(),conflict:false,lines:0});
+      names:new Set(),ambiguous:false,existing:new Set(),conflict:false,lines:0,
+      byColor:new Map(),blankColors:new Set(),byVersion:new Map()});
     const s=items.get(code);
     s.lines++;
     s.name||=row.meta.name||'';s.category||=row.meta.category||'';
@@ -190,20 +191,45 @@ export function makeDesignData(parts,{resolved=false}={}){
     s.ambiguous||=owner.invalid||!!row.warning;
     if(row.tag)s.existing.add(row.tag);
     s.conflict||=row.invalidTag;
+    const color=row.meta.color||'',ver=row.meta.version||'';
+    if(color){
+      if(row.tag){
+        if(!s.byColor.has(color))s.byColor.set(color,{tags:new Set(),refs:[]});
+        s.byColor.get(color).tags.add(row.tag);
+        if(!s.byColor.get(color).refs.includes(row.ref))s.byColor.get(color).refs.push(row.ref);
+      }else if(!row.invalidTag)s.blankColors.add(color);
+    }
+    if(ver&&row.tag){
+      if(!s.byVersion.has(ver))s.byVersion.set(ver,new Set());
+      s.byVersion.get(ver).add(row.tag);
+    }
     row.item=s.id;
   }
   const styles=[];
-  for(const {names,ambiguous,existing,conflict,...s} of items.values()){
+  for(const {names,ambiguous,existing,conflict,byColor,blankColors,byVersion,...s} of items.values()){
+    const colorEntries=[...byColor.entries()].map(([color,v])=>({color,tags:[...v.tags],refs:v.refs}));
+    const colorSigs=new Set(colorEntries.map(x=>x.tags.join(' / ')));
+    const colorConflict=colorEntries.length>1&&colorSigs.size>1;
+    const versionSigs=new Set([...byVersion.values()].map(v=>[...v].join(' / ')));
+    const versionConflict=byVersion.size>1&&versionSigs.size>1;
+    const blankOnlyColors=[...blankColors].filter(c=>!byColor.has(c));
     const disagree=conflict||existing.size>1;
     const locked=!disagree&&existing.size===1;
-    const reason=disagree?'原表标签不一致或待核':names.size>1?'同款有多位设计人':ambiguous?'设计人需核对':names.size===0?'未填写设计人':'';
+    const tagReason=conflict&&existing.size>1?'原表标签不一致且含未映射词':
+      conflict?'原表含未映射特征词，需核对':
+      colorConflict?'同款异色标签不一致，请经理确认整款标签':
+      versionConflict?'同款改稿前后标签不一致，请核对最新版本':
+      '原表标签不一致或待核';
+    const reason=disagree?tagReason:names.size>1?'同款有多位设计人':ambiguous?'设计人需核对':names.size===0?'未填写设计人':'';
     let owner='';
     if(!locked&&!reason){
       const [name]=names;
       if(!people.has(name))people.set(name,{id:key(),name,count:0});
       const p=people.get(name);p.count++;owner=p.id;
     }
-    styles.push({...s,owner,reason:locked?'':reason,labels:locked?[...existing][0].split('、'):[],source:locked?'原表':'',task:''});
+    styles.push({...s,owner,reason:locked?'':reason,labels:locked?[...existing][0].split('、'):[],source:locked?'原表':'',task:'',
+      ...(colorConflict?{colorDiffs:colorEntries}:{}),
+      ...(locked&&blankOnlyColors.length?{untaggedColors:blankOnlyColors}:{})});
   }
   return {rows,styles,scope,mapping,people:[...people.values()],hasOwner:usable.some(t=>t.hasOwner),hasTags:usable.some(t=>t.hasTags),
     noCode:rows.filter(r=>r.reason).length};

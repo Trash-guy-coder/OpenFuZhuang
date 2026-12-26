@@ -1,7 +1,7 @@
 'use strict';
 function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkbook,notify}){
   const {assert,own,catalog,zoneNames,unsafeValue}=cat;
-  const version='0.15.0';
+  const version='0.16.0';
   const utf=s=>new TextEncoder().encode(s);
   const json=x=>JSON.stringify(x,null,2)+'\n';
   const lines=rows=>rows.length?rows.map(x=>JSON.stringify(x)).join('\n')+'\n':'';
@@ -51,6 +51,7 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
       ['可用含提示',stats.notes],['核对方式','读取 = 可用 + 待核 + 已折叠 + 人工排除'],
       ...(zone==='common'&&result.binding?[
         ['配款核对',bindingText(result.binding)],
+        ...(result.skuCheck&&result.skuCheck.verified+result.skuCheck.conflict+result.skuCheck.insufficient?[['色码校验',skuCheckText(result.skuCheck)]]:[]),
         ['配款范围','只计入需要确定款号的可用业务记录。主表、其他汇总、受限资料和不可用行除外。未配款行保留原粒度，不计入任何款式。'],
         ['对照说明','B 开头为本机款式库的历史批次证据，编号变更按生效区间处理。候选相似度不作为绑定。']
       ]:[]),
@@ -72,6 +73,9 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
   }
   function bindingText(b){
     return '需配款 '+b.eligible+' 条，已配 '+b.bound+' 条，未配 '+b.unbound+' 条，其中冲突 '+b.blocked+' 条。'+(b.rate===null?'本批无适用记录。':'绑定率 '+b.rate+'%。');
+  }
+  function skuCheckText(s){
+    return '色码通过 '+s.verified+' 条，冲突 '+s.conflict+' 条，证据不足 '+s.insufficient+' 条，无需校验 '+s.notApplicable+' 条（与配款率分开统计）。';
   }
   function boundRows(rows){
     return [['证据','资料表','配款状态','目标款号','依据或未配原因','对照证据','原款号','原始色码','商品代号','店铺','业务日','开发号'],
@@ -95,6 +99,7 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
     C01:'请售后核对动作和原因分类。多选原因的标注次数不能相加作为退件数。'
   };
   function nextAction(status,issue,frozen,table){
+    if(/SKU .*与色码表不一致|SKU 主档存在冲突|款号与色码表的 SKU 归属不一致/.test(issue))return '请对照商品色码表核实该 SKU 的款号、颜色与尺码，保留原值回源修正。';
     if(/开发号有多重归属/.test(issue))return '请商品核实正式转款、撤回及一稿多款。保留原开发号，不批量套用。';
     if(/同一业务键|同一业务编号|海外库存缺少店铺|同一采购|同稿当日/.test(issue)&&conflictTips[table])
       return conflictTips[table]+(frozen?'回到原表核实后重新读取。':'');
@@ -225,6 +230,7 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
     }
     if(resources.length)files['datapackage.json']=utf(json({name:'galaxy-'+zone,profile:'tabular-data-package',resources}));
     files['标准记录.jsonl']=utf(lines(ok.map(r=>({证据:r.id,表:r.table,记录:r.values,...(r.link?{配款:r.link}:r.unbound?{未配原因:r.unbound}:{}),
+      ...(r.skuCheck&&r.skuCheck.state!=='not_applicable'?{色码校验:r.skuCheck}:{}),
       ...(r.originalResult?{原始评审词:r.originalResult}:{}),...(Object.keys(r.tags).length?{人工归组:r.tags}:{}),提示:r.notes}))));
     if(zone==='common'){
       const cards=result.cards;
@@ -256,7 +262,7 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
     const hashes={};
     for(const [name,b] of Object.entries(files))hashes[name]=await sha(b);
     const manifest={version,standard:db.version,scope:result.scope,day:result.day,timezone:db.timezone,zone,state,stats,
-      ...(zone==='common'?{binding:result.binding,...(result.cards.length?{styleTags:cat.tags.counts(result.cards)}:{})}:{}),
+      ...(zone==='common'?{binding:result.binding,...(result.skuCheck?{skuCheck:result.skuCheck}:{}),...(result.cards.length?{styleTags:cat.tags.counts(result.cards)}:{})}:{}),
       ...(zone==='common'&&result.photos?{photos:{...result.photos.stats,volumes:result.photos.volumes}}:{}),
       sources,tables:index,sha256:hashes,usage:'仅限授权内部人员核对。未经批准不得对外提供或直接用于训练。'};
     files['批次.json']=utf(json(manifest));

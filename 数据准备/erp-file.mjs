@@ -211,7 +211,7 @@ export async function inspectErpFile(source,ext,bytes,clock=Date.now,signal){
     return {source,provider,choices,ignored,proofs,pictures,hash,until:clock()+10*60*1000,id:key(),scope,close:store.close};
   }catch(e){store.close();throw e}
 }
-export function prepareErpFile(file,selection,clock=Date.now){
+export function prepareErpFile(file,selection,clock=Date.now,options={}){
   const sheets=file.choices.map(c=>c.view);
   const selected=selection??sheets.filter(x=>!x.why).map(x=>x.sheet);
   check(Array.isArray(selected)&&new Set(selected).size===selected.length,'请重新选择工作表。');
@@ -234,7 +234,7 @@ export function prepareErpFile(file,selection,clock=Date.now){
     }
     const goods=all.length?reviewErpFile(file.provider,file.scope,all,clock):null;
     const reports=chosen.filter(c=>c.plan);
-    const result=chosen[0].styleRows?reviewStyleSheet(file,chosen[0],clock):reports.length?cleanReports(reports,file,goods,clock):goods;
+    const result=chosen[0].styleRows?reviewStyleSheet(file,chosen[0],clock):reports.length?cleanReports(reports,file,goods,clock,options):goods;
     if(result.run.report==='ERP-STYLES')view.styleCount=result.run.styleCount;
     check(result.run.read===count,'明细行数无法核对，请重新选择。');
     result.run.mode='local';

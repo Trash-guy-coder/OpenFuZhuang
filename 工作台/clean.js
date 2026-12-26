@@ -81,8 +81,10 @@ function makeCleaner(db,kit,cat) {
       if(money&&/^[¥￥]/.test(v)&&r.values.币种&&!/^(?:CNY|人民币)$/i.test(r.values.币种))add(r,k+' · 金额符号和币种需核实');
       if(money)v=v.replace(/^[¥￥]\s*/,'');
       if(/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(v))v=v.replace(/,/g,'');
+      const m02Net=s.id==='M02'&&kit.isNetSalesBasis(r.values.统计口径);
+      const allowSigned=type!=='非负数'||(m02Net&&k==='件数');
       if(!/^-?\d+(\.\d+)?$/.test(v)||v.replace(/\D/g,'').length>28||
-        (v.startsWith('-')&&(type==='非负数'||s.source||['消耗','归因金额'].includes(k)))||
+        (v.startsWith('-')&&(!allowSigned||s.source||['消耗','归因金额'].includes(k)||(s.id==='M02'&&k==='金额'&&!m02Net)))||
         (noFraction.has(k)&&/\.\d*[1-9]/.test(v))||
         (s.source&&money&&/\.\d{3,}$/.test(v))){
         add(r,k+' · 请核实数值和单位');return trim;
@@ -174,8 +176,13 @@ function makeCleaner(db,kit,cat) {
     }
     return groups;
   }
-  function reconcile(rows,variants){
+  function reconcile(rows,variants,options={},dict=new Map()){
     const active=rows.filter(r=>!r.skip&&!r.upstream);
+    const canonDim=(field,raw,tags)=>{
+      if(!raw)return '';
+      if(tags?.['归组'+field])return tags['归组'+field];
+      return dict.get(JSON.stringify(['B02',field,raw]))||raw;
+    };
     const byKey=groupBy(active,r=>{
       const s=catalog[r.table],keys=requiredId(s,r.values);
       if(keys.some(k=>s.req.includes(k)&&!r.values[k])||s.id==='D01'&&!(r.values.款号||r.values.开发号))return null;
@@ -213,8 +220,36 @@ function makeCleaner(db,kit,cat) {
         if(!last||(r.values.失效日||'9999-99-99')>(last.values.失效日||'9999-99-99'))last=r;
       }
     }
-    const skus=new Map(list('B02').map(r=>[r.values.SKU编码,r.values.款号]));
-    const styles=new Set(skus.values());
+    // 汇总同批与库内有效且唯一的 B02 主档；主档自身冲突时拒绝选首条或末条。
+    const badB02=new Map(),skuMasters=new Map(),localSkus=new Set(),localStyles=new Set();
+    if(options.book){
+      for(const b of options.book.rows.values()){
+        if(b.table!=='B02'||!b.values?.SKU编码)continue;
+        const sku=b.values.SKU编码;
+        skuMasters.set(sku,{id:b.id,款号:b.values.款号,颜色:b.values.颜色||'',尺码:b.values.尺码||'',
+          canonColor:canonDim('颜色',b.values.颜色,b.tags),canonSize:canonDim('尺码',b.values.尺码,b.tags),past:true});
+      }
+    }
+    for(const r of active){
+      if(r.table!=='B02'||!r.values.SKU编码)continue;
+      if(r.errors.length){
+        badB02.set(r.values.SKU编码,r.group||r.id);
+        skuMasters.delete(r.values.SKU编码);
+      }
+    }
+    for(const r of list('B02')){
+      const v=r.values,sku=v.SKU编码;
+      localSkus.add(sku);localStyles.add(v.款号);
+      if(badB02.has(sku))continue;
+      const prior=skuMasters.get(sku);
+      if(prior&&prior.款号&&v.款号&&prior.款号!==v.款号){
+        badB02.set(sku,prior.id);
+        skuMasters.delete(sku);
+        continue;
+      }
+      skuMasters.set(sku,{id:r.id,款号:v.款号,颜色:v.颜色||'',尺码:v.尺码||'',
+        canonColor:canonDim('颜色',v.颜色,r.tags),canonSize:canonDim('尺码',v.尺码,r.tags),past:false});
+    }
     const orderKey=r=>tuple(r.values,['采购单号','行号','交付批']);
     const orders=groupBy(list('S02.order'),orderKey);
     // 交期变更不创造新采购。原始身份或首诺矛盾时只保留核对记录。
@@ -249,11 +284,43 @@ function makeCleaner(db,kit,cat) {
       const v=r.values,s=catalog[r.table];
       if(s.id!=='B02'&&s.zone==='common'){
         const sku=s.id==='P01'?v.商家编码:v.SKU编码;
-        if(sku&&skus.size){
-          if(!skus.has(sku))note(r,'本批无对应 SKU，不猜配');
-          else if(v.款号&&skus.get(sku)!==v.款号)add(r,'款号与色码表的 SKU 归属不一致');
+        if(sku){
+          if(badB02.has(sku)){
+            const ref=badB02.get(sku);
+            add(r,'色码表该 SKU 主档存在冲突，请先核对主档（'+ref+'）');
+            r.group=r.group||ref;
+            r.skuCheck={state:'conflict',fields:['SKU主档'],master:ref};
+          }else if(skuMasters.has(sku)){
+            const m=skuMasters.get(sku);
+            const styleDiff=!!(v.款号&&m.款号&&v.款号!==m.款号);
+            const colorDiff=!!(v.颜色&&m.颜色&&canonDim('颜色',v.颜色,r.tags)!==m.canonColor);
+            const sizeDiff=!!(v.尺码&&m.尺码&&canonDim('尺码',v.尺码,r.tags)!==m.canonSize);
+            if(styleDiff){add(r,'款号与色码表的 SKU 归属不一致');r.group=r.group||m.id}
+            const dimDiffs=[...(colorDiff?['颜色']:[]),...(sizeDiff?['尺码']:[])];
+            if(dimDiffs.length){
+              add(r,'SKU '+dimDiffs.join('、')+'与色码表不一致（主档 '+m.id+'）');
+              r.group=r.group||m.id;
+            }
+            if(styleDiff||dimDiffs.length){
+              r.skuCheck={state:'conflict',fields:[...(styleDiff?['款号']:[]),...dimDiffs],master:m.id};
+            }else{
+              const hasColor=!!(v.颜色&&m.颜色),hasSize=!!(v.尺码&&m.尺码);
+              const checked=[...(v.款号&&m.款号?['款号']:[]),...(hasColor?['颜色']:[]),...(hasSize?['尺码']:[])];
+              if(hasColor&&hasSize){
+                r.skuCheck={state:'verified',master:m.id,checked};
+              }else{
+                const missing=[...(!hasColor?['颜色']:[]),...(!hasSize?['尺码']:[])];
+                r.skuCheck={state:'insufficient',master:m.id,checked,missing,reason:'缺少'+missing.join('、')+'，未验证色码'};
+              }
+            }
+          }else{
+            if(localSkus.size)note(r,'本批无对应 SKU，不猜配');
+            r.skuCheck={state:'insufficient',reason:skuMasters.size?'无对应有效 SKU 主档':'缺少有效 SKU 主档'};
+          }
+        }else{
+          r.skuCheck={state:'not_applicable'};
         }
-        if(v.款号&&styles.size&&!styles.has(v.款号))note(r,'本批色码表未找到该款');
+        if(v.款号&&localStyles.size&&!localStyles.has(v.款号))note(r,'本批色码表未找到该款');
       }
       if(s.id==='S02.receipt'&&orders.size){
         const candidates=orders.get(orderKey(r));
@@ -273,6 +340,19 @@ function makeCleaner(db,kit,cat) {
       }
       r.status=r.skip?'skip':r.errors.length?'hold':r.duplicateOf?'dupe':'ok';
     }
+  }
+  function skuCheckSummary(rows){
+    const summary={verified:0,conflict:0,insufficient:0,notApplicable:0,byTable:{}};
+    for(const r of rows){
+      if(r.zone!=='common'||r.skip||r.upstream||r.duplicateOf||r.table==='B02')continue;
+      const state=r.skuCheck?.state||(r.status==='ok'?'not_applicable':'');
+      if(!state)continue;
+      const key=state==='not_applicable'?'notApplicable':state;
+      summary[key]++;
+      const bucket=summary.byTable[r.table]??={verified:0,conflict:0,insufficient:0,notApplicable:0};
+      bucket[key]++;
+    }
+    return summary;
   }
   function statsFor(rows){
     const stats={read:rows.length,ok:0,hold:0,dupe:0,skip:0,notes:0,edited:0,normalized:0};
@@ -489,10 +569,11 @@ function makeCleaner(db,kit,cat) {
     const photoOnly=!parts.length&&parts.media?.loose.length&&options.book?.cards.size;
     assert(photoOnly||sources.length&&rows.length,'请至少选择一张有明细的工作表。');
     assert(Object.keys(edits).length===usedEdits.size,'人工修正与当前行不匹配，请重置本批次后重试。');
-    reconcile(rows,variants);
+    reconcile(rows,variants,options,dict);
     for(const r of rows){if(r.redacted)r.values={};if(r.status!=='ok')delete r.delta;}
     const batch={scope,day,rows};
     linker.bind(batch,options);
+    const skuCheck=skuCheckSummary(rows);
     const byPart=groupBy(rows,r=>r.part),byZone=groupBy(rows,r=>r.zone);
     for(const x of sources)x.stats=statsFor(byPart.get(x.part));
     const zones=Object.fromEntries([...byZone].map(([zone,list])=>[zone,statsFor(list)]));
@@ -501,7 +582,7 @@ function makeCleaner(db,kit,cat) {
     const cards=cardsFor(rows);
     cat.tags.collect(cards,rows,tagInputs,cat.pictureTable);
     for(const r of rows)if(r.tagName!==undefined)delete r.tagName;
-    return {...batch,sources,profiles,journey:journey.profile(rows),review:reviewFor(rows),stats:statsFor(rows),zones,cards};
+    return {...batch,skuCheck,sources,profiles,journey:journey.profile(rows),review:reviewFor(rows),stats:statsFor(rows),zones,cards};
   }
   return {clean,journey,lexicon,reasons,ruleMap,statsFor,groupBy,cardsFor,reviewFor,linker};
 }

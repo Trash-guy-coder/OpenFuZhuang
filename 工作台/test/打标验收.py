@@ -211,7 +211,22 @@ def exercise(browser, root):
     assert len(read_book(download(lambda:cmd('excel'))))==3
     import_tags(done);L('.tgEnd:visible').wait_for()
     assert '无需补标' in L('.tgEnd').inner_text()
-    print('PASS 独立页 19 档宽度、5 图放大、全部快捷键、小键盘、长按、边界、跨页恢复和文本款号')
+    b2_file=root/'未知与异色.csv'
+    b2_file.write_text('款号,SKU编码,颜色,尺码,款名,款式角色,款式特征\n'
+        'M2,M2-1,黑,M,仅未知,利润款,绗缝\n'
+        'M4,M4-1,黑,M,异色,动销款,基础款\n'
+        'M4,M4-2,白,M,异色,动销款,图案款\n',encoding='utf-8-sig')
+    import_tags(b2_file);code('M2')
+    assert '原表待核' in L('.tgAi').inner_text() and '绗缝' not in L('.tagger').inner_text()
+    assert '留空并下一款' in L('[data-tag="space"]').inner_text()
+    key('Space');code('M4')
+    assert '同款异色特征不一致' in L('.tgAi').inner_text() and '色款差异' in L('.tgIssue').inner_text() and '黑（基础款' in L('.tgIssue').inner_text() and '白（图案款' in L('.tgIssue').inner_text()
+    key('2');assert '确认并下一款' in L('[data-tag="space"]').inner_text()
+    key('Space');L('.tgEnd:visible').wait_for()
+    assert '全部标完' in L('.tgEnd').inner_text()
+    b2_out=read_book(download(lambda:cmd('excel')))
+    assert [row[:3] for row in b2_out[1:]]==[('M2',None,'利润款'),('M4','图案款','动销款')]
+    print('PASS 独立页 19 档宽度、5 图放大、全部快捷键、小键盘、长按、边界、跨页恢复、文本款号及 B2 待核队列')
 
     load_app(done)
     assert L('[data-do="styleTags"]').count()==0

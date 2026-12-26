@@ -129,10 +129,10 @@ export async function preselect(job,models,{all=false,enabled=true,previews=fals
     if(!task.failed)try{value=models.combine(task.pics)}catch{}
     if(!value){
       stats.failed++;
-      proposals.set(task.style,{model:'clip-style/1',features:[],used:0,why:'本机识别不可用，请手动选择'});
+      proposals.set(task.style,{model:'clip-style/1',features:[],used:0,why:'本机识别不可用，请手动选择',...(task.basis?{basis:task.basis}:{})});
       return;
     }
-    proposals.set(task.style,value);
+    proposals.set(task.style,{...value,...(task.basis?{basis:task.basis}:{})});
     stats.analyzed++;
     if(value.features.length)stats.suggested++;else stats.uncertain++;
   }
@@ -171,7 +171,7 @@ export async function preselect(job,models,{all=false,enabled=true,previews=fals
   }
   for(const c of cards){
     const v=st.tags.current(c,edits);
-    if(!st.tags.featurePending(c,v)||v.review)continue;
+    if(!st.tags.eligible(c)||!st.tags.featurePending(c,v)||v.review)continue;
     if(!models.available()||models.usage.vision==='unavailable'){
       finish({style:c.款号,failed:true});
       continue;
@@ -179,7 +179,7 @@ export async function preselect(job,models,{all=false,enabled=true,previews=fals
     const inputs=st.tags.inputs(c);
     if(!all&&(stats.deferred||budget+inputs.length>48)){stats.deferred++;continue}
     budget+=inputs.length;
-    const task={style:c.款号,remaining:inputs.length,pics:[],failed:false};
+    const task={style:c.款号,remaining:inputs.length,pics:[],failed:false,basis:st.tags.basis(c)};
     for(const p of inputs){
       if(group.length>=12||size+p.字节>16*1024*1024)await flush();
       group.push({p,task});size+=p.字节;

@@ -60,6 +60,7 @@ office_runtime.extend([
     'erp-file.mjs','erp-inbox.mjs','erp-profiles.mjs','erp-local-rows.mjs','三家ERP导表.md','七家ERP导表.md',
     'erp-pictures.mjs','erp-photo-request.mjs','erp-photo-download.mjs','erp-photo-files.mjs','erp-storage.mjs',
     'erp-style-sheet.mjs','jst-oauth-client.mjs','jst-oauth-gateway.mjs','jst-callback-check.mjs',
+    'batch-ledger.mjs',
     '聚水潭OAuth接入.md','聚水潭申请.html',
 ])
 icons=['feishu.svg','dingtalk.png','wecom.png','jst.png','wdt.png','km.png','burgeon.png','compass.png','douyin.ico',
@@ -83,6 +84,7 @@ office_files=office_runtime+[
 office_files.extend([
     'office-window.test.mjs','report-file.test.mjs','erp.test.mjs','erp-plus.test.mjs','erp-profiles.test.mjs',
     'erp-file.test.mjs','erp-download.test.mjs','jst-oauth.test.mjs','jst-local.mjs',
+    'batch-ledger.test.mjs','office-faults.test.mjs',
     '示例/免接口虚构报表.mjs','示例/三家ERP虚构导出.mjs','示例/七家ERP多图虚构导出.mjs',
 ])
 sel.extend(office_files)
@@ -101,8 +103,8 @@ studio.extend(['test/发布验收.py','test/办公配款复核.mjs','test/depart
 studio.extend('test/授权试读/'+name for name in (
     'main.mjs','session.mjs','trial.mjs','index.html','trial.js','trial.css',
     'fixtures.mjs','checks.test.mjs','页面验收.py','说明.md'))
-studio.extend(['inference.js','understand.js','linkage.js','registry.js','vault.js','vision.js','session.js','library-ui.js','matching-ui.js','studio.css',
-        'test/跨批验收.py','test/learning.test.mjs','test/vault.test.mjs','先读我.txt','款式库上手指南.pdf','生成款式库指南.py','示例/生成跨批练习.py',
+studio.extend(['inference.js','understand.js','linkage.js','registry.js','metrics.js','freeze.js','vision-eval.js','vault.js','vision.js','session.js','library-ui.js','matching-ui.js','studio.css',
+        'test/跨批验收.py','test/learning.test.mjs','test/vault.test.mjs','test/freeze-metrics.test.mjs','test/ci-regression.mjs','先读我.txt','款式库上手指南.pdf','生成款式库指南.py','示例/生成跨批练习.py',
         '模型/README.md','模型/lock.json','模型/准备参照.py'])
 studio.extend('示例/跨批练习/'+name for name in pair)
 photo_examples=['01_聚水潭商品档案.xlsx','02_设计原表.xlsx','03_款号台账.xlsx','04_实拍款图.xlsx','照片来源.json','README.md']
@@ -133,7 +135,7 @@ for group,items in [('数据准备',sel),('工作台',studio)]:
         shutil.copyfile(base/group/k,out)
 tmpl=work/'数据准备'/'入口模板.html'
 tmpl.write_text(tmpl.read_text(encoding='utf8').replace('<a href="./galaxy_rfc_v3_6.html">按岗位分工</a>',''),encoding='utf-8',newline='\n')
-for name in ['desktop.md','images/desktop-start.png','images/desktop-departments.png','images/office-pick.png','images/erp-import.png','images/company-board.png','images/design-match.png','images/design-assign.png','images/design-labels.png','images/design-start.png','images/design-before.png',
+for name in ['desktop.md','真实试点验收清单.md','images/desktop-start.png','images/desktop-departments.png','images/office-pick.png','images/erp-import.png','images/company-board.png','images/design-match.png','images/design-assign.png','images/design-labels.png','images/design-start.png','images/design-before.png',
              '款式历程与品牌经验.md','images/journey.png','images/purchase.png','部门与软件适配.md','images/departments.png','images/order-matrix.png','quick-start.md','images/office.png','images/office-result.png','images/start.png','images/result.png','images/assistant.png','images/tags.png','images/columns.png','images/folder.png','images/download.svg']:
     path=work/'docs'/name
     path.parent.mkdir(parents=True,exist_ok=True)
@@ -143,6 +145,8 @@ intro=(base/'README.md').read_text(encoding='utf-8').split('<!-- 本地附录 --
 shutil.copyfile(base/'.gitignore',work/'.gitignore')
 shutil.copyfile(base/'.gitattributes',work/'.gitattributes')
 shutil.copyfile(base/'GitHub发布设置.json',work/'GitHub发布设置.json')
+(work/'.github'/'workflows').mkdir(parents=True,exist_ok=True)
+shutil.copyfile(base/'.github'/'workflows'/'ci.yml',work/'.github'/'workflows'/'ci.yml')
 assistant_files=['聚水潭授权服务.mjs','AGENTS.md','自动整理.mjs','办公取数.mjs','start-office.mjs','打开办公取数.cmd','交给AI整理.txt','LICENSE']
 for name in [*assistant_files,'聚水潭同机联调.cmd','聚水潭同机联调.mjs']:
     shutil.copyfile(base/name,work/name)
@@ -191,7 +195,7 @@ def package(folder,kind):
             if p.suffix not in {'.xlsx','.pdf','.zip','.png','.ico'} and 'vendor' not in p.parts and '模型' not in p.parts and '第三方许可' not in p.parts:
                 text=b.decode('utf-8-sig')
                 assert not any(f in text for f in ['\uFFFD', 'C:'+chr(92)+'Users'+chr(92), 'D:'+chr(92)+'Orca'+chr(92),'file:'+'///']),p
-            info=zipfile.ZipInfo(p.relative_to(folder).as_posix(),(2026,12,25,0,0,0))
+            info=zipfile.ZipInfo(p.relative_to(folder).as_posix(),(2026,12,26,0,0,0))
             z.writestr(info,b,compress_type=zipfile.ZIP_DEFLATED,compresslevel=9)
     with zipfile.ZipFile(zname) as z:
         if z.read('LICENSE')!=project_license:
@@ -218,7 +222,7 @@ for name in office_runtime+['标准.json','core.js','reports.js','feishu.mjs','c
     shutil.copyfile(work/'数据准备'/name,agent/'数据准备'/name)
 allowed={'agent.mjs','agent-columns.mjs','agent-inference.mjs','agent-review.mjs','agent-pixels.mjs','助手预览.py','助手操作说明.md','批量.mjs',
          'node.mjs','local-file.mjs','xlsx-output.js','xlsx-images.js','album.js','catalog.js','department-exports.js','journey.js','journey-view.js','clean.js','comparison.js','image-check.js',
-         'inference.js','intake.js','linkage.js','assistant.js','output.js','registry.js','rules.js','streams.js','understand.js','vault.js',
+         'inference.js','intake.js','linkage.js','assistant.js','output.js','registry.js','metrics.js','freeze.js','vision-eval.js','rules.js','streams.js','understand.js','vault.js',
          '款式图片.schema.json','示例/三表练习.xlsx','batch-tools.js'}
 for name in studio:
     if name in allowed or name in tagging or name.startswith('vendor/') or name.startswith('模型/') and (name[3:] in models or name=='模型/lock.json'):

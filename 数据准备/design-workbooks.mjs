@@ -105,9 +105,10 @@ export function snapshotBook(d,original){
     ...d.corrections.map(c=>[c.item,styles.get(c.item)?.style||'',styles.get(c.item)?.dev||'',c.task,
       c.before.join('、'),c.after.join('、'),c.source,c.priorRole,c.priorAt,c.priorVersion,c.priorChannel,
       c.priorVerified?'是':'否',c.role,c.at,c.version])]);
+  const rawTagText=r=>r.invalidTag?(r.tag?r.tag+'（含未映射词待核）':'需核对原表'):r.tag;
   const lines=d.rows.map(r=>{
     const s=styles.get(r.item);
-    return [r.ref,r.sheet,r.row,r.style,r.dev,...meta.map(k=>r.meta[k]||''),r.invalidTag?'需核对原表':r.tag,label(s),status(s),r.reason,...Object.values(detail(r,s))];
+    return [r.ref,r.sheet,r.row,r.style,r.dev,...meta.map(k=>r.meta[k]||''),rawTagText(r),label(s),status(s),r.reason,...Object.values(detail(r,s))];
   });
   sheet('逐行标签',[['证据','工作表序号','原行','款号','开发号',...titles,'原款式标签','款式标签','标签来源','待核说明',...Object.keys(detail({}))],...lines]);
   if(d.noCode)sheet('待补编号',[['证据','工作表序号','原行','问题'],...d.rows.filter(r=>r.reason).map(r=>[r.ref,r.sheet,r.row,r.reason])]);
@@ -143,7 +144,7 @@ export function mergedData(d){
     rows:d.rows.map(r=>{
       const s=styles.get(r.item);
       return {证据:r.ref,工作表序号:r.sheet,原行:r.row,款号:r.style,开发号:r.dev,...Object.fromEntries(meta.map((k,i)=>[titles[i],r.meta[k]||''])),
-        原款式标签:r.invalidTag?'需核对原表':r.tag,款式标签:s?.labels||[],标签来源:status(s),待核说明:r.reason,...detail(r,s)};
+        原款式标签:r.invalidTag?(r.tag?r.tag+'（含未映射词待核）':'需核对原表'):r.tag,款式标签:s?.labels||[],标签来源:status(s),待核说明:r.reason,...detail(r,s)};
     })};
 }
 export const taskFile=t=>t.owner===manager?'设计经理'+(t.supplement?'_补充'+t.order:'')+'_待打标.xlsx':'设计人'+String(t.order).padStart(2,'0')+'_待打标.xlsx';

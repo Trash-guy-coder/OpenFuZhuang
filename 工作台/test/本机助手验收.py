@@ -204,6 +204,27 @@ def main(tab,tmp):
     answer=ask('查看款号')
     assert '受限资料' in answer and '495.29' not in answer and 'SecretOrg' not in answer
     print('PASS 同组核对、保护未保存修正、限制受限分区问答')
+    reset()
+    q('#files').set_input_files([
+        {'name':'商品.csv','mimeType':'text/csv','buffer':('款号,SKU编码,颜色,尺码,款式特征\n'
+            'K1,S1,黑,M,图案款\nK2,S2,黑,M,基础款\nK3,S3,黑,M,图案款\nH1,HS1,黑,M,图案款、绗缝\n').encode('utf-8-sig')},
+        {'name':'评审.csv','mimeType':'text/csv','buffer':('款号,版次,评审时间,结果,原因\n'
+            'K1,V1,2026-09-01 10:00,不通过,印花太密\nK2,V1,2026-09-01 10:05,不通过,袖长偏短\n'
+            'K3,V1,2026-09-01 10:10,通过,版型合适\nH1,V1,2026-09-01 10:15,不通过,未映射特征\n').encode('utf-8-sig')}
+    ])
+    ready()
+    c1=ask('列出本批没通过的图案款')
+    c2=ask('列出本批未通过的图案款')
+    for ans in (c1,c2):
+        assert 'K1' in ans and '印花太密' in ans and 'K2' not in ans and 'K3' not in ans and 'H1' not in ans,ans
+        assert '未通过' in ans and '图案款' in ans and '尚未确认款式特征' in ans,ans
+    amb=ask('列出本批没通过的图案款和利润款')
+    assert '拆开' in amb or '多个标签' in amb,amb
+    unsup=ask('列出本批缺图的图案款')
+    assert '暂不支持' in unsup and '拆开' in unsup and '只查缺图' in unsup and '只查标签' in unsup,unsup
+    prod=ask('查 K1 的生产进度')
+    assert not q('dialog[open]').count() and ('历程' in prod or '生产' in prod),prod
+    print('PASS 离线 Chrome 组合查询（没通过/未通过图案款、歧义与未支持组合提示）及生产进度不误开进度恢复')
     columns(tab,tmp)
 
 with TemporaryDirectory(prefix='ofz-local-ask-') as name,sync_playwright() as pw:

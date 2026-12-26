@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {studio as st,loadBatch,defaults,db,XLSX,sha,unzip,Papa} from '../node.mjs';
 import {collect} from '../../数据准备/collect.mjs';
@@ -169,4 +172,56 @@ test('输出财务、岗位、投放相互隔离，逐个验证 XLSX、文件摘
       assert.match(view,new RegExp({ads:'AdPrivate',finance:'9735.41',staff:'替补指引'}[zone]));
     }
   }
+});
+test('A2: M02 明确净售允许负整数与负金额，支付/缺口径/小数/异常单位拦截，R02 负净售保留且导出再读无损',async t=>{
+  const m02=[
+    '店铺,业务日,商品代号,统计口径,件数,金额,款号,SKU编码,观察日',
+    'S1,2026-09-08,G1,净售,-2,-298.00,K17,K17M,2026-09-09',
+    'S1,2026-09-08,G2,净售,0,0,K17,K17M,2026-09-09',
+    'S1,2026-09-08,G3,净售,5,745.00,K17,K17M,2026-09-09',
+    'S1,2026-09-08,G4,支付,-2,100.00,K17,K17M,2026-09-09',
+    'S1,2026-09-08,G5,支付,2,-100.00,K17,K17M,2026-09-09',
+    'S1,2026-09-08,G6,,-2,,K17,K17M,2026-09-09',
+    'S1,2026-09-08,G7,净售,-2.5,,K17,K17M,2026-09-09',
+    'S1,2026-09-08,G8,净售,-2件,,K17,K17M,2026-09-09',
+    'S1,2026-09-08,G9,净售,abc,,K17,K17M,2026-09-09'
+  ].join('\n');
+  const r02='门店代号,业务日,SKU编码,净销售件数,商品净销售金额\nS1,2026-09-08,K17M,-2,-298.00\nS1,2026-09-09,K17M,0,0\nS1,2026-09-10,K17M,5,745.00';
+  const r=await check(m02,r02);
+  const ms=r.rows.filter(x=>x.table==='M02'),rs=r.rows.filter(x=>x.table==='R02');
+  assert.deepEqual(ms.map(x=>x.status),['ok','ok','ok','hold','hold','hold','hold','hold','hold']);
+  assert.deepEqual(ms.slice(0,3).map(x=>x.values.件数),['-2','0','5']);
+  assert.equal(ms[0].values.金额,'-298.00');
+  assert.deepEqual(rs.map(x=>x.status),['ok','ok','ok']);
+  assert.deepEqual(rs.map(x=>x.values.净销售件数),['-2','0','5']);
+  // 导出再读：符号原样保留，绝不取绝对值、归零或丢弃
+  const files=unzip(await st.bundle(r,'common'));
+  const mCsv=Buffer.from(files['tables/m02.csv']).toString('utf8').replace(/^\uFEFF/,'');
+  const rCsv=Buffer.from(files['tables/r02.csv']).toString('utf8').replace(/^\uFEFF/,'');
+  const again=await check(mCsv,rCsv);
+  assert.equal(again.stats.ok,6);assert.equal(again.stats.hold,0);
+  assert.equal(again.rows.find(x=>x.table==='M02'&&x.values.商品代号==='G1').values.件数,'-2');
+  assert.equal(again.rows.find(x=>x.table==='M02'&&x.values.商品代号==='G1').values.金额,'-298.00');
+  assert.equal(again.rows.find(x=>x.table==='R02'&&x.values.业务日==='2026-09-08').values.净销售件数,'-2');
+  const wb=XLSX.read(files['核对与标准表.xlsx'],{type:'array'});
+  assert.equal(wb.Sheets.M02.F2.v,'-2');
+  assert.equal(wb.Sheets.R02.E2.v,'-2');
+  // 平台支付日报不允许负数
+  const sycm=await source('日期,商品ID,支付件数,支付金额(元)\n2026-09-08,123,-2,100.00'),plSycm=defaults(sycm);
+  plSycm.F01S01.fixed.店铺='Store7';
+  assert.equal(st.clean(sycm,plSycm,ctx).stats.hold,1);
+  // collect.mjs 本地取数同样遵循按口径允许净售负值、拦截支付负值
+  const dir=await mkdtemp(join(tmpdir(),'ofz-a2-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  await writeFile(join(dir,'m02.csv'),[
+    '店铺,业务日,商品代号,统计口径,件数,金额',
+    'S1,2026-09-08,G1,净售,-2,-298.00',
+    'S1,2026-09-08,G2,支付,-2,100.00',
+    'S1,2026-09-08,G3,支付,2,-100.00'
+  ].join('\n'));
+  const col=await collect({source:'file',scope:'DEMO-A',report:'M02',file:'m02.csv',
+    fields:{店铺:'店铺',业务日:'业务日',商品代号:'商品代号',统计口径:'统计口径',件数:'件数',金额:'金额'}},{folder:dir});
+  assert.equal(col.rows.length,1);
+  assert.equal(col.rows[0].件数,'-2');assert.equal(col.rows[0].金额,'-298.00');
+  assert.equal(col.held.length,2);
 });

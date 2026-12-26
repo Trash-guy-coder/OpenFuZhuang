@@ -22,8 +22,11 @@ const output=require('./output.js').makeOutput(db,cat,engine,deps);
 const mapping=require('./rules.js').makeRules(db,cat,engine,sha);
 const learned=require('./understand.js').makeUnderstanding(db,cat);
 const registry=require('./registry.js').makeRegistry(db,cat,engine,learned,deps);
+const metrics=require('./metrics.js').makeMetrics(db,cat);
+const freeze=require('./freeze.js').makeFreeze(db,cat,engine,registry,metrics,deps);
+const visionEval=require('./vision-eval.js').makeVisionEvaluator(cat);
 export const vaultFor=store=>require('./vault.js').makeVault(registry,cat,deps,store);
-export const studio={...cat,...intake,...engine,...output,...mapping,...album,...learned,registry,comparison};
+export const studio={...cat,...intake,...engine,...output,...mapping,...album,...learned,registry,metrics,freeze,visionEval,comparison};
 export const {loadBatch,defaults}=studio;
 export const unzip=b=>fflate.unzipSync(b);
 export function workbook(sheets,opts={}){

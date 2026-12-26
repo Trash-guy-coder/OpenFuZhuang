@@ -206,3 +206,74 @@ test('复杂未决表和受限资料不出现一键列确认或原文示例',asy
   assert.deepEqual(columnQuestions([],{links:[{}],photos:[]},{}),[]);
   assert.doesNotMatch(questionPage([],{sheets:[{part:'</script><img onerror=x>'}]}),/<img/);
 });
+test('A3: 没通过与未通过图案款意图等价且取正式标签交集，不误入未确认或无关款，生产进度不误开进度恢复',async()=>{
+  const q1=ask('列出本批没通过的图案款'),q2=ask('列出本批未通过的图案款');
+  assert.deepEqual(q1,q2);
+  assert.equal(q1.kind,'reviews');
+  assert.equal(q1.verdict,'negative');
+  assert.deepEqual(q1.labels,['图案款']);
+  assert.equal(q1.broad,true);
+  // 生产进度走单款历程，绝不误触发批次进度恢复；既有进度/缺图/历程查询保持不变
+  const prod=ask('查 K17 的生产进度');
+  assert.equal(prod.kind,'journey');
+  assert.equal(prod.code,'K17');
+  assert.equal(prod.topic,'production');
+  assert.equal(ask('继续上次进度').kind,'progress');
+  assert.equal(ask('列出本批没图的款').kind,'missing');
+  assert.equal(ask('列出本批没图的款').unsupportedCombo,undefined);
+  assert.deepEqual(ask('查 K17 的款式历程'),{kind:'journey',tab:'all',code:'K17'});
+  // 缺图叠加标签或评审条件明确提示暂不支持组合，不静默丢条件
+  const badCombo=ask('列出本批缺图的图案款');
+  assert.equal(badCombo.kind,'missing');
+  assert.equal(badCombo.unsupportedCombo,true);
+  assert.deepEqual(badCombo.labels,['图案款']);
+  // 实际过滤交集验证
+  const parts=await st.loadBatch([
+    {name:'商品.csv',bytes:Buffer.from([
+      '款号,SKU编码,颜色,尺码,款式特征',
+      'K1,S1,黑,M,图案款',
+      'K2,S2,黑,M,图案款',
+      'K3,S3,黑,M,图案款',
+      'K4,S4,黑,M,基础款',
+      'K5,S5,黑,M,'
+    ].join('\n'))},
+    {name:'评审.csv',bytes:Buffer.from([
+      '款号,开发号,版次,评审时间,结果,原因',
+      'K1,,V1,2026-09-01 10:00,不通过,印花太密',
+      'K2,,V1,2026-09-01 10:05,改后再看,图案偏大',
+      'K3,,V1,2026-09-01 10:10,通过,版型合适',
+      'K4,,V1,2026-09-01 10:15,不通过,袖长过短',
+      'K5,,V1,2026-09-01 10:20,不通过,面料偏薄',
+      ',DK9,V1,2026-09-01 10:25,不通过,未定稿'
+    ].join('\n'))}
+  ]);
+  const r=st.clean(parts,st.defaults(parts),{scope:'TEST',day:'2026-12-21'});
+  // 给 K5 挂上仅 AI 建议（未确认），绝不可当成正式图案款混入
+  const k5=r.cards.find(c=>c.款号==='K5');
+  k5.模型建议={features:['图案款']};
+  const edits=new Map();
+  const res=a.filterReviews(r,q1,edits,st.tags);
+  assert.equal(res.status,'ok');
+  assert.deepEqual(res.matched.map(x=>x.款号),['K1','K2']);
+  assert.ok(res.conditions.some(s=>s.includes('未通过')));
+  assert.ok(res.conditions.some(s=>s.includes('图案款')));
+  assert.ok(res.gaps.some(s=>s.includes('尚未确认款式特征')));
+  assert.ok(res.gaps.some(s=>s.includes('未绑定正式款号')));
+  // 多标签歧义拒绝静默丢弃
+  const multi=ask('列出本批没通过的图案款和利润款');
+  assert.equal(multi.kind,'reviews');
+  assert.deepEqual(multi.labels,['图案款','利润款']);
+  const multiRes=a.filterReviews(r,multi,edits,st.tags);
+  assert.equal(multiRes.status,'ambiguous');
+  assert.ok(multiRes.split.length>=2);
+  // B2 特征待核的款即使保留了合法“图案款”也不能冒充正式标签进入交集
+  const pHold=await st.loadBatch([
+    {name:'商品.csv',bytes:Buffer.from('款号,SKU编码,颜色,尺码,款式特征\nH1,HS1,黑,M,图案款、绗缝\n')},
+    {name:'评审.csv',bytes:Buffer.from('款号,版次,评审时间,结果,原因\nH1,V1,2026-09-01 10:00,不通过,太密\n')}
+  ]);
+  const rHold=st.clean(pHold,st.defaults(pHold),{scope:'TEST',day:'2026-12-21'});
+  const holdRes=a.filterReviews(rHold,q1,new Map(),st.tags);
+  assert.equal(holdRes.matched.length,0);
+  assert.equal(holdRes.status,'incomplete');
+  assert.ok(holdRes.gaps.some(s=>s.includes('尚未确认款式特征')));
+});

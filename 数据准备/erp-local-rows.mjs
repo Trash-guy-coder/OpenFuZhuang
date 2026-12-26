@@ -126,7 +126,7 @@ function evidence(n,c,r){
   for(const msg of sample.errors)hold(r,msg);
   return detail;
 }
-const compared=['M01','M02','C03','P01','W01',erpSales];
+const compared=['M01','M02','G02','R02','C03','P01','W01',erpSales];
 const keys=['款号','颜色','尺码'];
 // 只用当前勾选的、已通过检查且 SKU 唯一的商品表。按行留证，不回写原表。
 export function reconcileErp(selected,list){
@@ -181,7 +181,9 @@ export function reconcileErp(selected,list){
       hold(r,'与商品色码表的'+differences.join('、')+'不一致，未自动配款');
       continue;
     }
+    const hasColor=!!(detail.颜色&&item.values.颜色),hasSize=!!(detail.尺码&&item.values.尺码);
     data.state='SKU 一致';
+    data.colorSizeVerified=hasColor&&hasSize;
     data.resolved=Object.fromEntries(keys.map(k=>[k,item.values[k]]));
     if(r.status!=='dupe')stats.matched++;
   }

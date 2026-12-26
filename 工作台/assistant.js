@@ -83,15 +83,22 @@ function makeDeskAssistant(){
     const how=guide(s);
     if(how&&!/过稿|审稿|评审原因|细节图|复核标签|查询|查款|利润率|销量|预测|补货量|退货率|打标|要我确认|我需要核对/.test(s))return how;
     if(/利润率|毛利|销售额|净利|手价|销量|卖得|退货率|投产比|成本|工资|总金额|营收|预测|推荐补单|补货量|爆款|改价|调用接口|下单|利润多少|给.*定价|生成图片|生成款图|帮我设计/.test(s))return {kind:'outside'};
+    const businessProgress=/(?:生产|大货|打样|样衣|采购|交期|货期|出货|发货|委外|工厂|做货|质检)进度/.test(s);
+    if(businessProgress&&(code||follow||/查|看|跟踪|追踪|状态/.test(s)))
+      return more?{kind:'multiple'}:{...out('journey'),tab:'all',topic:'production'};
     if(/款式历程|款式复盘|单款复盘|品牌经验|过稿复盘|复盘评审|业务模式|(?:交期|货期)(?:核对|变更|修订|改了|改到|是|记录)|核对(?:交期|货期)|首诺|原承诺日|预计到货日|到货记录|验收记录|合格了多少|追溯转款/.test(s))
       return more?{kind:'multiple'}:{...out('journey'),tab:/首诺|交期|货期|原承诺日|到货|验收记录|合格了多少/.test(s)?'plan':/品牌经验|评审|过稿|单款复盘/.test(s)?'review':'all'};
     if(/模板|空白表|交图规范|怎么交图/.test(s)&&!/缺图|补图/.test(s))return out('templates');
     if(/部门|岗位|取数清单|导出清单|下载清单|准备哪些|给我什么表|导什么|导哪些|要什么表/.test(s))return out('departments');
-    if(/进度|下次|继续上次|恢复上次|接着做|接着上次|还没做完|没做完/.test(s))return out('progress');
+    if(!businessProgress&&!code&&/(?:核对|打标|工作|本批|上次|保存|恢复)?进度|下次|继续上次|恢复上次|接着做|接着上次|还没做完|没做完/.test(s))return out('progress');
     if(/表头|列名|对应哪列|来源列|列规则|哪一列|核对字段|货号是|哪列|缺什么字段|列怎么|列对应/.test(s))return out('columns');
     const category=/上身|模特/.test(s)?'模特上身多视角':/平铺/.test(s)?'平铺图':/细节|特写/.test(s)?'设计细节图':'';
     if(more)return {kind:'multiple'};
-    if(/(?:缺|无|没|少|补|漏|未(?:交|拍|配|有|上传|提供|匹配)|没收到).{0,10}(?:图|照片|拍照)|(?:图|照片).{0,7}(?:不齐|缺|没交|未交|没有|缺失|没配|未提供)|还没拍|交齐.{0,5}图/.test(s)){
+    const labels=[...new Set(s.match(/引流款|动销款|利润款|基础款|图案款|结构款|质感款/g)||[])];
+    const hasReview=follow&&/还要改哪里|还有什么要改/.test(s)||/评审|过稿|审稿|退稿|改稿|改版|否决|没过|未过|不过的|未通过|没通过|不通过|通过原因|通过理由|为什么通过|通过了|审核意见|改后再看|驳回|被毙|没选上|差在哪|过了没|原因呢|理由呢|哪版过|为什么过|过没过|(?:^|[^a-z0-9])v\d{1,2}(?:呢|的意见|版|[?。!])?$|第[一二两三四五六七八九十0-9]+版/.test(s);
+    const missingPhoto=/(?:缺|无|少|补|漏|未(?:交|拍|配|有|上传|提供|匹配)|没(?:收到|拍|交|传|配|有|带)?)(?!通过|过稿|选上|打标).{0,10}(?:款图|平铺图|上身图|细节图|产品图|商品图|主图|原图|实拍图|图(?!案)|照片|拍照)|(?:款图|平铺图|上身图|细节图|图(?!案)|照片).{0,7}(?:不齐|缺|没交|未交|没有|缺失|没配|未提供)|还没拍|交齐.{0,5}图(?!案)/.test(s);
+    if(missingPhoto){
+      if(hasReview||labels.length)return {...out('missing'),category,...(labels.length?{labels}:{}),...(hasReview?{withReviews:true}:{}),unsupportedCombo:true};
       if(!broad&&(follow||code||move||category&&/有没有|有吗/.test(s)))return {...out('cards'),category};
       return {...out('missing'),category};
     }
@@ -99,16 +106,15 @@ function makeDeskAssistant(){
       return {...out('evidence'),row:/这(?:一)?[行条]|当前(?:行|记录)/.test(s)};
     if(/未配款|没配款|配不[上到]|找不到款|没[关绑]联|没(?:有)?(?:对|配|匹配|绑|挂|关|归属).{0,8}款|匹配不上|未绑定|未匹配|没匹配|未关联|没有对应|没对上|没绑|没挂上/.test(s))return out('unbound');
     if(/重复|查重|去重了|录了两遍|折叠|重了几|合并了/.test(s))return out('duplicates');
-    if(follow&&/还要改哪里|还有什么要改/.test(s)||/评审|过稿|审稿|退稿|改稿|改版|否决|没过|未过|不过的|未通过|没通过|不通过|通过原因|通过理由|为什么通过|通过了|审核意见|改后再看|驳回|被毙|没选上|差在哪|过了没|原因呢|理由呢|哪版过|为什么过|过没过|(?:^|[^a-z0-9])v\d{1,2}(?:呢|的意见|版|[?。!])?$|第[一二两三四五六七八九十0-9]+版/.test(s)){
+    if(hasReview){
       const verdict=/改后再看|改稿|改版/.test(s)?'revise':/不通过/.test(s)?'rejected':/未通过|没通过|未过|没过|不过|否决|驳回|退稿|被毙|没选上/.test(s)?'negative':
         /已通过|通过了|通过的|为什么通过|通过原因|通过理由/.test(s)?'passed':'';
       const edition=s.match(/(?:^|[^a-z0-9])v(\d{1,2})(?![a-z0-9])/)?.[1]||s.match(/第([一二三四五六七八九十]|\d{1,2})版/)?.[1];
       const index=' 一二三四五六七八九十'.indexOf(edition);
-      return {...out('reviews'),verdict,...(code&&/开发号/.test(s)?{development:true}:{}),...(edition?{edition:'v'+(index>0?index:edition)}:{})};
+      return {...out('reviews'),verdict,...(labels.length?{labels}:{}),...(code&&/开发号/.test(s)?{development:true}:{}),...(edition?{edition:'v'+(index>0?index:edition)}:{})};
     }
     if(/标签|打标|补标|待标|标注|角色|款式特征|识别特征|辨认特征|引流款|动销款|利润款|基础款|图案款|结构款|质感款/.test(s)){
       if((code||follow||move)&&!/打标|补标|标注|开始核|我要选/.test(s))return {...out('cards'),tags:true};
-      const labels=[...new Set(s.match(/引流款|动销款|利润款|基础款|图案款|结构款|质感款/g)||[])];
       const missingRole=/(?:缺|没|未|待补|不确定).{0,6}角色|角色.{0,4}待补/.test(s);
       return {...out('tags'),labels,missingRole,open:!(labels.length||missingRole||/(?:还|哪些|几|多少|什么|怎么|如何|有没有|能否|可以吗|[?])/.test(s))};
     }
@@ -162,6 +168,43 @@ function makeDeskAssistant(){
     if(category)return categories.includes(category)&&!card.图片?.some(p=>p.图片类型===category);
     return card.图片状态==='缺图'||(!card.图片状态&&!card.图片?.length);
   }
-  return {capabilities,anchors,interpret,followChoice,suggest,verdictMatches,categories,hasNoImage,goodsColumn};
+  const verdictLabels={negative:'未通过（改后再看 / 不通过）',rejected:'不通过',revise:'改后再看',passed:'通过'};
+  const roleSet=new Set(['引流款','动销款','利润款']);
+  function filterReviews(result,task,tagEdits=new Map(),tagsApi=null,card=null){
+    const development=task.development&&task.code;
+    const events=card?card.评审.map(e=>({...e,款号:card.款号})):
+      result.rows.filter(r=>r.zone==='common'&&r.table==='D01'&&r.status==='ok'&&!r.frozen&&!r.redacted&&(!development||r.values.开发号===development))
+        .map(r=>({评审阶段:r.values.评审阶段,评审岗位:r.values.评审岗位,颜色:r.values.颜色,版次:r.values.版次,时间:r.values.评审时间,结果:r.values.结果,原因:r.values.原因,证据:r.id,款号:r.link?.款号,开发号:r.values.开发号}));
+    const byVerdict=events.filter(e=>verdictMatches(e.结果,task.verdict)&&(!task.edition||String(e.版次).toLowerCase()===task.edition));
+    const conditions=[];
+    if(task.verdict)conditions.push('评审：'+(verdictLabels[task.verdict]||task.verdict));
+    if(task.edition)conditions.push('版次：'+task.edition.toUpperCase());
+    if(!task.labels?.length)return {status:'ok',events,matched:byVerdict,conditions,gaps:[]};
+    if(task.labels.length>1){
+      return {status:'ambiguous',events,matched:[],conditions:[...conditions,'标签：'+task.labels.join('、')],gaps:[],
+        reason:'同时包含多个标签条件（'+task.labels.join('、')+'）与评审条件，未猜测“同时满足”还是“任一满足”。请拆开查询。',
+        split:['先查「未通过的评审」',...task.labels.map(l=>'或查「哪些是'+l+'」')]};
+    }
+    const target=task.labels[0],isRole=roleSet.has(target);
+    conditions.push('正式标签：'+target);
+    const cards=(card?[card]:(result.cards||[])).map(c=>tagsApi?tagsApi.project(c,tagEdits):c);
+    const matchedStyles=new Set();
+    let unconfirmed=0;
+    for(const c of cards){
+      const confirmedFeature=!c.特征待核&&['原表','人工补标'].includes(c.特征来源)&&Array.isArray(c.款式特征)&&c.款式特征.includes(target);
+      const hit=isRole?c.款式角色===target:confirmedFeature;
+      if(hit)matchedStyles.add(c.款号);
+      else if(isRole?!c.款式角色:(!!c.特征待核||(!c.特征来源&&!c.特征留空)))unconfirmed++;
+    }
+    const unbound=byVerdict.filter(e=>!e.款号).length;
+    const matched=byVerdict.filter(e=>e.款号&&matchedStyles.has(e.款号));
+    const gaps=[];
+    if(!cards.length)gaps.push('本批缺少可核对款卡（未导入商品色码表或款图主表）');
+    if(unbound)gaps.push('另有 '+unbound+' 条符合评审条件的记录未绑定正式款号，未纳入交集');
+    if(unconfirmed)gaps.push('另有 '+unconfirmed+' 款尚未确认'+(isRole?'款式角色':'款式特征')+'（模型建议或草稿不计入正式标签）');
+    const status=!matched.length&&(gaps.length>0)?'incomplete':'ok';
+    return {status,events,matched,conditions,gaps,matchedStyles:[...matchedStyles]};
+  }
+  return {capabilities,anchors,interpret,followChoice,suggest,verdictMatches,filterReviews,categories,hasNoImage,goodsColumn};
 }
 if(typeof module!=='undefined')module.exports={makeDeskAssistant};

@@ -200,11 +200,28 @@ export function inspectReport(part,source,scope){
     ...(temporary.length?{temporary}:{}),...(fixed.平台?{platform:fixed.平台}:{}),...(basis?{basis}:{}),
     ...(part.layout?.type==='sizes'?{expanded:true}:{})}};
 }
-function dayOf(clock){
+export function resolveTimeZone(timeZone=''){
+  if(!timeZone){
+    const local=Intl.DateTimeFormat().resolvedOptions().timeZone||'local';
+    return {timeZone:local,source:'local'};
+  }
+  check(typeof timeZone==='string'&&timeZone.trim().length>0,'请提供有效的品牌时区。');
+  const tz=timeZone.trim();
+  try{new Intl.DateTimeFormat('en-CA',{timeZone:tz}).format(0)}
+  catch{throw new IntakeError('不支持的品牌时区：'+tz)}
+  return {timeZone:tz,source:'provided'};
+}
+export function dayOf(clock=Date.now,timeZone=''){
   const date=new Date(clock());
+  if(timeZone){
+    const {timeZone:tz}=resolveTimeZone(timeZone);
+    const parts=new Intl.DateTimeFormat('en-CA',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(date);
+    const pick=type=>parts.find(p=>p.type===type)?.value;
+    return [pick('year'),pick('month'),pick('day')].join('-');
+  }
   return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
 }
-export function cleanReports(selected,file,goodsResult,clock){
+export function cleanReports(selected,file,goodsResult,clock,options={}){
   const standard=selected.filter(c=>c.plan.table!==erpSales);
   const parts=standard.map(c=>c.part),plans=Object.fromEntries(standard.map(c=>[c.part.id,c.plan]));
   for(const field of ['店铺','账号代号']){
@@ -212,7 +229,9 @@ export function cleanReports(selected,file,goodsResult,clock){
       throw new IntakeError('部分子表有'+field+'，部分缺少。请分开勾选，避免用临时代号混合统计。');
   }
   let batch;
-  const day=dayOf(clock);
+  const tzInput=options?.timeZone??file?.timeZone??'';
+  const tz=resolveTimeZone(tzInput);
+  const day=dayOf(clock,tzInput);
   try{batch=parts.length?st.clean(parts,plans,{scope:file.scope,day}):{rows:[],zones:{}}}
   catch{throw new IntakeError('所选子表未通过部门规则，请核实同一品牌、表头、格式与编号。')}
   const index=new Map(selected.map(c=>[c.part.id,c.view.sheet]));
@@ -246,7 +265,7 @@ export function cleanReports(selected,file,goodsResult,clock){
   }
   const restricted=!!batch.zones.ads;
   check(!restricted||Object.keys(batch.zones).length===1&&!goodsResult,'投放资料须单独保存。');
-  const run={source:file.provider||file.source,mode:'local',scope:file.scope,report:'reports',day,readAt:new Date(clock()).toISOString(),
+  const run={source:file.provider||file.source,mode:'local',scope:file.scope,report:'reports',day,timezone:tz.timeZone,timezoneSource:tz.source,readAt:new Date(clock()).toISOString(),
     ...(skuChecks?{skuChecks}:{}),
     read:list.length,kept:counts.ok,held:counts.hold,folded:counts.dupe,excluded:counts.skip,restricted,
     tables:[...new Set(list.map(r=>r.table))],temporary:[...new Set(selected.flatMap(c=>c.view.temporary||[]))],

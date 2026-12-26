@@ -1,0 +1,76 @@
+name: OpenFuZhuang CI Regression
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      run_stress:
+        description: 'Run heavy 2 GiB image workbook stress tests (manual only)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  dual-tz-regression:
+    name: Dual-TZ & Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build offline workbench and department pages
+        run: |
+          node 数据准备/build.mjs
+          node 工作台/build.mjs --standalone
+      - name: Run dual-timezone Node regression and 465-group binding check
+        run: node 工作台/test/ci-regression.mjs
+      - name: Install openpyxl for workbook audit
+        run: python -m pip install openpyxl
+      - name: Run core 63-bundle independent audit (Windows zero-skip)
+        if: runner.os == 'Windows'
+        run: python -B 工作台/test/发布验收.py --core
+      - name: Run 63-bundle independent audit (Linux platform split)
+        if: runner.os != 'Windows'
+        run: |
+          python -B -c "
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          from subprocess import check_call
+          with TemporaryDirectory(prefix='ofz-ci-') as d:
+            out = Path(d) / 'samples'
+            check_call(['node', '工作台/test/逐表抽查.mjs', str(out)])
+            zips = sorted(out.glob('*.zip'))
+            assert len(zips) == 63, len(zips)
+            check_call(['python', '-B', '工作台/独立复核.py', *map(str, zips)])
+          "
+
+  heavy-stress-manual:
+    name: Heavy 2 GiB Stress (Manual Opt-in)
+    if: github.event_name == 'workflow_dispatch' && inputs.run_stress == true
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Python test dependencies
+        run: python -m pip install openpyxl xlsxwriter pillow playwright
+      - name: Run heavy workbook stress tests
+        run: |
+          python -B 工作台/test/桌面带图大表验收.py --stress
+          python -B 工作台/test/桌面带图大表验收.py --design --stress

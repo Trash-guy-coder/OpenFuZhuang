@@ -179,3 +179,66 @@ test('连续切款取消迟到的预选，旧线程既不回填也不将图片�
     assert.deepEqual(messages[0].value.features,[]);
   }finally{delete globalThis.self}
 });
+
+test('D3: 更换原图后过期建议立即失效，严格区分弃权/草稿/确认/更正，双人盲标评估拦跨集泄漏且零分母输出无法估计',async()=>{
+  const {c}=await run('利润款');
+  const freshBasis=t.basis(c);
+  const freshProposal={model,features:['基础款','图案款'],used:5,basis:freshBasis};
+  // 1) 未换图时可进入草稿与确认；更换任意原图 SHA256 后过期建议立即失效，不得采用
+  const replaced={...c,图片:c.图片.map((p,i)=>i===0?{...p,SHA256:'f'.repeat(64)}:p)};
+  assert.equal(t.eligible(replaced),true);
+  assert.notEqual(t.basis(replaced),freshBasis);
+  assert.equal(t.decide(replaced,t.base(replaced),freshProposal,'confirm').review,undefined);
+  assert.equal(s.visionEval.classifyVisionState(replaced,null,freshProposal),'stale_invalidated');
+
+  // 2) 严格区分 4 种状态：弃权 / 草稿 / 人工确认 / 人工更正
+  assert.equal(s.visionEval.classifyVisionState(c,null,{model,features:[],used:5,basis:freshBasis}),'abstain');
+  const draftEdit=t.decide(c,t.base(c),freshProposal,'3');
+  assert.equal(s.visionEval.classifyVisionState(c,draftEdit,freshProposal),'draft');
+  const confirmEdit=t.decide(c,t.base(c),freshProposal,'confirm');
+  assert.equal(s.visionEval.classifyVisionState(c,confirmEdit,freshProposal),'human_confirmed');
+  const correctEdit=t.decide(c,draftEdit,null,'confirm');
+  assert.equal(s.visionEval.classifyVisionState(c,correctEdit,freshProposal),'human_corrected');
+
+  // 3) 同款各视图不得跨训练集与验证集
+  assert.throws(()=>s.visionEval.evaluateDoubleBlind({
+    styles:['S1'],predictions:{S1:['基础款']},designerA:{S1:['基础款']},designerB:{S1:['基础款']},
+    trainStyles:['S1','S2'],valStyles:['S1','S3']
+  }),/不得跨训练集与验证集/);
+
+  // 4) 两位设计师分歧未裁定直接拒绝
+  assert.throws(()=>s.visionEval.evaluateDoubleBlind({
+    styles:['S1'],predictions:{S1:['基础款']},designerA:{S1:['基础款']},designerB:{S1:['图案款']}
+  }),/尚未裁定/);
+
+  // 5) 双人盲标裁定后逐类计算，分母为零输出“无法估计”，小样本给出流程回归提示
+  const report=s.visionEval.evaluateDoubleBlind({
+    styles:['S1','S2','S3','S4','S5'],
+    predictions:{S1:['基础款'],S2:['图案款'],S3:[],S4:[],S5:[]},
+    designerA:{S1:['基础款'],S2:['图案款'],S3:['质感款'],S4:['基础款'],S5:['图案款']},
+    designerB:{S1:['基础款'],S2:['基础款'],S3:['质感款'],S4:['基础款'],S5:['图案款']},
+    adjudicated:{S2:['图案款']},
+    trainStyles:['T1','T2'],valStyles:['S1','S2','S3','S4','S5'],
+    reviewSeconds:{S1:12,S2:18,S3:20,S4:10,S5:15}
+  });
+  assert.equal(report.totalStyles,5);
+  assert.equal(report.disagreementCount,1);
+  assert.equal(report.abstainedStyles,3);
+  assert.equal(report.abstainRate,0.6);
+  assert.equal(report.avgReviewSecondsPerStyle,15);
+  assert.equal(report.classes.基础款.precision,1);
+  assert.equal(report.classes.基础款.recall,0.5);
+  assert.equal(report.classes.图案款.precision,1);
+  assert.equal(report.classes.图案款.recall,0.5);
+  assert.equal(report.classes.质感款.precision,'无法估计');
+  assert.equal(report.classes.质感款.recall,0);
+  // 结构款分母全零：精确率与召回率均为“无法估计”
+  assert.equal(report.classes.结构款.precision,'无法估计');
+  assert.equal(report.classes.结构款.recall,'无法估计');
+  assert.match(report.smallSampleNotice,/不代表正式准确率/);
+  // 无复核耗时记录时每款用时亦为“无法估计”
+  const noTime=s.visionEval.evaluateDoubleBlind({
+    styles:['S1'],predictions:{S1:[]},designerA:{S1:['基础款']},designerB:{S1:['基础款']}
+  });
+  assert.equal(noTime.avgReviewSecondsPerStyle,'无法估计');
+});

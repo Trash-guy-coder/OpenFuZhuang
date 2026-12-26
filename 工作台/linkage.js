@@ -95,7 +95,8 @@ function makeLinker(cat){
       if(main(r.table))styles.add(v.款号);
       if(r.table==='B02'){
         if(skus.has(v.SKU编码)&&skus.get(v.SKU编码).style!==v.款号)badSku.add(v.SKU编码);
-        skus.set(v.SKU编码,{style:v.款号,id:r.id,past});
+        skus.set(v.SKU编码,{style:v.款号,color:v.颜色||'',size:v.尺码||'',
+          canonColor:r.tags?.归组颜色||v.颜色||'',canonSize:r.tags?.归组尺码||v.尺码||'',id:r.id,past});
       }
       if(r.table==='B01'){
         const k=key(v.来源,v.店铺,v.来源编号);
@@ -149,9 +150,11 @@ function makeLinker(cat){
       remembered?.style&&dev.targets.size&&!dev.targets.has(remembered.style)))
       return {blocked:true,developmentHold:!remembered&&!manual,reason:'开发号有多重归属、撤回或转款依据待核，请核实原记录'};
     const targets=[direct,bySku?.style,remembered?.style,period?.style,manual?.style,transfer?.style].filter(Boolean);
+    const dimConflict=!!(bySku&&((v.颜色&&bySku.color&&(r.tags?.归组颜色||v.颜色)!==bySku.canonColor)||
+      (v.尺码&&bySku.size&&(r.tags?.归组尺码||v.尺码)!==bySku.canonSize)));
     const conflict=!!(sku&&badSku.has(sku)||remembered?.invalid||period?.invalid||new Set(targets).size>1||
-      v.款号&&bySku&&bySku.style!==v.款号);
-    if(conflict)return {blocked:true,reason:'同一编号归属冲突或有效期重叠，请先核实对照'};
+      v.款号&&bySku&&bySku.style!==v.款号||dimConflict);
+    if(conflict)return {blocked:true,reason:dimConflict?'SKU 色码与商品色码表不一致，人工关联不能绕开硬冲突':'同一编号归属冲突或有效期重叠，请先核实对照'};
     if(direct)return {link:{款号:direct,依据:index.local?.has(direct)?'同批原款号':'库内原款号'}};
     if(!v.款号&&bySku)return {link:{款号:bySku.style,依据:bySku.past?'库内 SKU':'同批 SKU',对照:bySku.id}};
     if(period?.style&&styles.has(period.style)&&period.kind==='平台'&&index.skuStyles.has(period.style)){

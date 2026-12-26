@@ -1,7 +1,7 @@
 // 三种 ERP 的本机导出字段。只转换列名，款号、SKU 和单元格正文不做模糊匹配。
 import {studio as st} from '../工作台/node.mjs';
 import {check,IntakeError} from './transport.mjs';
-import {singleBrand} from './commerce.mjs';
+import {singleBrand,parseNamedSpec,ambiguousSpec} from './commerce.mjs';
 
 import {erpSales,erpNames,isPriority} from './report-sources.mjs';
 export {erpSales,erpNames,isPriority};
@@ -166,7 +166,6 @@ const units=['货主代号','仓代号','快照时间','单位'];
 const stockFields=['库存量','可售量','账面可用量','已锁量','次品库存量'];
 const dimensions=['店铺','仓代号','款号','SKU编码','单位'];
 const policyReason='含组合装、套件或赠品标记 · 需核实单品关系';
-const ambiguousSpec='原规格中同一属性出现多个值';
 const invalidCode='编号为空值标记、汇总字样或含不可见字符';
 export const goodsReasons={policyReason,ambiguousSpec,invalidCode};
 const signatures={
@@ -232,20 +231,12 @@ export function checkIdentifier(v){
 // 两个有名称的属性才足以构成一组色码。未标注的“墨绿/L”不能按斜线推测。
 export function decodeSpec(item){
   if(!item.spec)return item;
-  const pairs=[];
-  const group=item.spec.replace(/[：＝]/g,c=>c==='：'?':':'=')
-    .replace(/(?:^|[;；|｜,，])\s*\d+:\d+:(?=(?:颜色(?:分类)?|尺码|尺寸)\s*:)/g,';')
-    .split(/[;；,，|｜\r\n]+|\s*\/\s*(?=(?:颜色(?:分类)?|尺码|尺寸|colou?r|size)\s*[:=])|\s+(?=(?:颜色(?:分类)?|尺码|尺寸|colou?r|size)\s*[:=])/i)
-    .map(x=>x.trim()).filter(Boolean);
-  for(const term of group){
-    const m=/^(颜色分类|颜色|尺码|尺寸|colou?r|size)\s*[:=]\s*([^:=;；,，|｜\r\n]+)$/i.exec(term);
-    if(m)pairs.push([/^(?:颜色|colou?r)/i.test(m[1])?'颜色':'尺码',m[2].trim()]);
-  }
+  const {pairs,duplicate,complete}=parseNamedSpec(item.spec);
   const values=item.values;
   if(pairs.some(([k,v])=>values[k]&&values[k]!==v))item.specConflict=true;
-  if(new Set(pairs.map(t=>t[0])).size!==pairs.length)item.review=(item.review||[]).concat(ambiguousSpec);
-  if(group.length!==2||pairs.length!==2||pairs[0][0]===pairs[1][0]||item.specConflict)return item;
-  if(pairs.some(([k,v])=>!v||st.unsafeValue(v)||checkIdentifier(v)))return item;
+  if(duplicate)item.review=(item.review||[]).concat(ambiguousSpec);
+  if(!complete||item.specConflict)return item;
+  if(pairs.some(([,v])=>!v||st.unsafeValue(v)||checkIdentifier(v)))return item;
   item.decoded=pairs.some(([k])=>!values[k]);
   for(const [k,v] of pairs)values[k]=v;
   return item;

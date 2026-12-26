@@ -15,9 +15,10 @@ function reconcileTags(){
     if(!c)continue;
     const updated={...v,role:c.补标原因?v.role:c.款式角色};
     // 换图、撤回配图或补进原表标签后，旧图上确认的建议不能套到新证据。
-    if((v.review||v.empty)&&(!styleTags.eligible(c)||v.basis!==styleTags.basis(c))){
+    if((v.review||v.empty&&!c.特征待核)&&(!styleTags.eligible(c)||v.basis!==styleTags.basis(c))){
       updated.features=c.款式特征;delete updated.empty;delete updated.review;delete updated.basis;
     }
+    if(v.resolved&&!c.特征待核)delete updated.resolved;
     styleTags.update(c,keep,updated);
   }
   batch.tagEdits=keep;

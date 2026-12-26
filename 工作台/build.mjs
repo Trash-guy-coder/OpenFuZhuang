@@ -58,7 +58,7 @@ lines.push(await get('模型/ort.wasm.min.js'),await get('inference.js'),await g
   'const GALAXY_FEATURES='+await get('模型/款式特征.json')+';',
   'const GALAXY_WEIGHTS='+JSON.stringify(models)+';');
 const tagWorker=[...lines,'const GALAXY_DB='+JSON.stringify(JSON.parse(db))+';',await get('tag-reader.js')].join('\n;\n');
-lines.push(await get('assistant.js'),await get('registry.js'),await get('vault.js'),await get('vision.js'),await get('session.js'));
+lines.push(await get('assistant.js'),await get('registry.js'),await get('metrics.js'),await get('freeze.js'),await get('vault.js'),await get('vision.js'),await get('session.js'));
 lines.push('const GALAXY_REFERENCES='+await get('模型/参照.json')+';');
 lines.push('const GALAXY_PHOTO_SCHEMA='+JSON.stringify(JSON.parse(await get('款式图片.schema.json')))+';');
 lines.push('const GALAXY_DB='+JSON.stringify(JSON.parse(db))+';\nconst GALAXY_DEMO='+JSON.stringify(demo)+';',await get('worker.js'));

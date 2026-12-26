@@ -34,7 +34,7 @@ function mountStyleTagger(root,batch,settings={}){
   const keyset=(keys,first,single)=>keys.map((t,i)=>labelKey(first+i,t,single)).join('');
   const num=n=>n.toLocaleString('zh-CN'),id=n=>String(n).padStart(2,'0');
   const queue=[];
-  batch.cards.forEach((c,i)=>{if(c.补标原因||!settings.manualOnly&&tags.eligible(c))queue.push(i)});
+  batch.cards.forEach((c,i)=>{if(c.补标原因||c.特征待核||!settings.manualOnly&&tags.eligible(c))queue.push(i)});
   const at=i=>batch.cards[queue[i]],n=queue.length;
   const cursor=()=>at(Math.min(pos,n-1))?.款号||'';
   let pos=Math.max(0,queue.findIndex(i=>batch.cards[i].款号===settings.cursor));
@@ -51,7 +51,7 @@ function mountStyleTagger(root,batch,settings={}){
   const on=(target,event,fn,extra={})=>target.addEventListener(event,fn,{...extra,signal:life.signal});
   if(license)on(license.querySelector('button'),'click',()=>license.close());
   const selected=i=>tags.current(at(i),edits);
-  const isDone=i=>enabled||selected(i).review?.draft?tags.done(at(i),selected(i)):!!selected(i).role;
+  const isDone=i=>enabled||selected(i).review?.draft||at(i).特征待核?tags.done(at(i),selected(i)):!!selected(i).role;
   const recount=()=>{completed=0;for(let i=0;i<n;i++)if(isDone(i))completed++};
   const common=settings.agent?'给助手的打标结果':'打标进度';
   const menu=`<div class="tgTools">${btn('options','更多 '+graphic('M6 9l6 6 6-6',16),'tgText','aria-expanded="false" aria-label="更多操作"')}
@@ -247,9 +247,14 @@ function mountStyleTagger(root,batch,settings={}){
     else if(r){
       title='已复核';why=r.suggested.length?'AI 原建议为'+r.suggested.join('、'):'本款已人工核对';kind='reviewed';
     }else if(v.empty){title='已留空';why='本款暂不标特征，可重新选择';kind='empty'}
+    else if(c.特征待核&&v.resolved){title='已人工确认';why='已核对原表待核特征，可重新选择';kind='reviewed'}
     else if(c.特征来源==='原表'&&v.features.length===c.款式特征.length&&v.features.every((k,j)=>k===c.款式特征[j])){
       title='原表';why='沿用原表特征，可手动调整';kind='original';
-    }else if(c.特征待核){title='原表待核';why='特征不在四个标准标签内，请手动核对'}
+    }else if(c.特征待核){
+      title='原表待核';
+      why=(c.特征待核原因||'特征不在四个标准标签内')+'，请手动核对后按空格确认';
+      kind='uncertain';
+    }
     else if(v.features.length||manual.has(c.款号)){title='手动';why='已保留你的选择';kind='manual'}
     else if(enabled&&tags.eligible(c)){
       if(s){title=s.features.length?'AI 预选':'手动选择';why=s.why;kind=s.features.length?'proposed':'uncertain'}
@@ -261,7 +266,7 @@ function mountStyleTagger(root,batch,settings={}){
     }
     status.hidden=!title;status.dataset.state=kind;
     status.querySelector('b').textContent=title;status.querySelector('span').textContent=why;
-    const confirm=!!v.role&&!!(r?.draft||s?.used);
+    const confirm=!!v.role&&(!!(r?.draft||s?.used)||!!(c.特征待核&&!v.resolved&&v.features.length));
     const blank=canLeaveEmpty()||confirm&&!displayed.length;
     $('[data-tag="space"] span').textContent=blank?'留空并下一款':confirm?'确认并下一款':'下一款';
     if(blank)$('.tgHint span').textContent='按空格保留空白，不再重复提示。';
@@ -277,8 +282,10 @@ function mountStyleTagger(root,batch,settings={}){
     $('.tgClear').hidden=!v.role||lock;
   }
   function canLeaveEmpty(){
-    if(pos>=n||!enabled)return false;
+    if(pos>=n)return false;
     const c=at(pos),v=selected(pos);
+    if(c.特征待核)return !!v.role&&!v.features.length&&!v.empty&&!v.resolved;
+    if(!enabled)return false;
     return !!v.role&&tags.featurePending(c,v)&&!v.review&&(guess(pos)?.used===0||manual.has(c.款号));
   }
   function draw(){
@@ -295,7 +302,9 @@ function mountStyleTagger(root,batch,settings={}){
     const info=[c.款名,colors.slice(0,3).join('、')+(colors.length>3?' 等 '+num(colors.length)+' 色':''),skuCount?num(skuCount)+' 个 SKU':''].filter(Boolean);
     const meta=$('.tgMeta');meta.textContent=info.join('　·　');meta.hidden=!info.length;
     const issue=$('.tgIssue');
-    issue.textContent=c.角色候选?'请核实原表中的 '+c.角色候选.join('、')+(c.标签依据?'（'+c.标签依据.slice(0,3).join('、')+'）':''):'';
+    const diffText=c.色款特征差异?.length?'色款差异：'+c.色款特征差异.map(d=>d.颜色+'（'+d.特征.join('、')+'，'+d.证据+'）').join('；'):'';
+    const roleText=c.角色候选?'请核实原表中的 '+c.角色候选.join('、')+(c.标签依据?'（'+c.标签依据.slice(0,3).join('、')+'）':''):'';
+    issue.textContent=[roleText,diffText].filter(Boolean).join('　');
     issue.hidden=!issue.textContent;
     pictures(c);predict();
   }

@@ -468,6 +468,8 @@ function createKit(db) {
     return JSON.stringify(recordKeys({id:'D01'},v).map(k=>[k,k==='评审时间'?v[k].slice(0,10):v[k]??null]));
   }
   const fail = msg => { throw new Error(msg) };
+  const netSalesBasis = /^(?:净售|净销|净销售|净售件数|净销件数|净销售件数|净售数量|净销数量|净销售数量)$/;
+  const isNetSalesBasis = v => typeof v === 'string' && netSalesBasis.test(v.normalize('NFKC').replace(/\s+/g, ''));
   const getSource = id => db.sources.find(x => x.id === id);
   const unsafe = (s,code=false) => {
     if (/(?:https?:\/\/|www\.|[@＠]|手机|电话|联系人|收件人|收货地址|身份证|银行卡|底价|成本价|工价|供应价|微信|密码|secret|token|(?:成本|核价|报价|单价|毛利|利润).{0,5}[\d￥¥]|(?:^|\D)1[3-9]\d(?:[\s-]?\d){8}(?!\d))/i.test(s)) return true;
@@ -624,7 +626,7 @@ function createKit(db) {
       matched,development:development.length,unmatched:unmatched.length,missingWhy};
     return {manifest,tables:{B02,D01},cards,development,unmatched,issues};
   }
-  return {decode,parse,headers,run,stamp,unsafe,recordKeys,reviewDay};
+  return {decode,parse,headers,run,stamp,unsafe,recordKeys,reviewDay,isNetSalesBasis};
 }
 if(typeof module!=='undefined') module.exports={createKit};
 'use strict';

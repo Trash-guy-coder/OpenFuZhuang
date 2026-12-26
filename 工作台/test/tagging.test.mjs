@@ -1,12 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {studio as s,unzip,XLSX,workbook} from '../node.mjs';
+import {runAgent} from '../agent.mjs';
 const t=s.tags,opts={scope:'演练',day:'2026-12-21',rules:[],edits:{}};
 const file=txt=>({name:'主表.csv',bytes:Buffer.from(txt)});
 const str=bytes=>Buffer.from(bytes).toString('utf8').replace(/^\uFEFF/,'');
 const cols='款号,SKU编码,颜色,尺码,款名,款式角色,款式特征\n';
-const sample=cols+'001,A1,黑,S,短外套,动销款,图案款、质感款\n001,A2,白,L,短外套,,基础款\n01,B1,红,M,夹克,,结构款\n1,C1,黑,S,卫衣,利润款,\n1,C2,白,L,卫衣,引流款,质感款\nK,D1,白,L,长裤,月度主推,';
+const sample=cols+'001,A1,黑,S,短外套,动销款,基础款、图案款、质感款\n001,A2,白,L,短外套,,\n01,B1,红,M,夹克,,结构款\n1,C1,黑,S,卫衣,利润款,\n1,C2,白,L,卫衣,引流款,质感款\nK,D1,白,L,长裤,月度主推,';
 const fin='主体代号,渠道,期间,款号,版次,统计口径,净收入,成本,渠道费,款式角色\nA,天猫,9月,01,01,结算,546,84.10,10,引流款';
 async function run(text,more=[],opt={}){
   const parts=await s.loadBatch([file(text),...more]),plans=s.defaults(parts);
@@ -126,4 +130,162 @@ test('独立页隔天可接着标，换原表或换为业务交付进度时拒�
   assert.throws(()=>t.read(other.r,f,new Map(),true));
   const business=await run(raw);
   assert.throws(()=>t.read(business.r,f));
+});
+test('B1: 四类特征全 15 种非空组合、逆序重复词、多尺码和 CSV/JSON/Excel 往返，与角色分离且多热向量守约',async()=>{
+  const all=t.features;
+  assert.deepEqual(all,['基础款','图案款','质感款','结构款']);
+  assert.deepEqual(t.roles,['引流款','动销款','利润款']);
+  const combos=[];
+  for(let mask=1;mask<16;mask++){
+    const picked=all.filter((_,i)=>mask&(1<<i));
+    combos.push({code:'C'+String(mask).padStart(2,'0'),picked,mask});
+  }
+  const lines=[cols.trim()];
+  for(const {code,picked,mask} of combos){
+    const rawText=[...picked].reverse().concat(picked[0]).join('、');
+    lines.push(`${code},${code}-S,黑,S,示例${code},${t.roles[mask%3]},${rawText}`);
+    lines.push(`${code},${code}-M,黑,M,示例${code},${t.roles[mask%3]},${picked.join('；')}`);
+  }
+  const {r}=await run(lines.join('\n'));
+  assert.equal(r.cards.length,15);
+  for(const [i,{code,picked,mask}] of combos.entries()){
+    const card=r.cards[i];
+    assert.equal(card.款号,code);
+    assert.equal(card.色码.length,2);
+    assert.deepEqual(card.款式特征,picked);
+    assert.equal(card.特征来源,'原表');
+    const fv=t.featureVector(card);
+    assert.deepEqual(fv.vector,[0,1,2,3].map(b=>(mask&(1<<b))?1:0));
+    assert.equal(fv.status,'confirmed');
+  }
+  const files=unzip(await s.bundle(r,'common'));
+  const jsonl=str(files['款式证据.jsonl']).trim().split('\n').map(JSON.parse);
+  assert.deepEqual(jsonl.map(c=>c.款式特征),combos.map(c=>c.picked));
+  const csvRound=await run(str(files['款式打标.csv']));
+  assert.deepEqual(csvRound.r.cards.map(c=>c.款式特征),combos.map(c=>c.picked));
+  const wb=XLSX.read(files['核对与标准表.xlsx'],{type:'array'});
+  const xlsxRows=XLSX.utils.sheet_to_json(wb.Sheets.款式打标,{header:1,defval:''});
+  const xlsxParts=await s.loadBatch([{name:'款式打标.xlsx',bytes:workbook({款式打标:xlsxRows})}]);
+  const xlsxRound=s.clean(xlsxParts,s.defaults(xlsxParts),opts);
+  assert.deepEqual(xlsxRound.cards.map(c=>c.款式特征),combos.map(c=>c.picked));
+  // 未确认、仅建议、草稿、主动留空或待核特征绝不写成 [0,0,0,0] 或自动补基础款
+  assert.equal(t.featureVector({款式特征:[],特征来源:''}).vector,null);
+  assert.equal(t.featureVector({款式特征:[],特征来源:'',模型建议:{features:['基础款']}}).vector,null);
+  assert.equal(t.featureVector({款式特征:[],特征来源:'',特征留空:true}).vector,null);
+  assert.equal(t.featureVector({款式特征:['图案款'],特征来源:'',特征待核:true,特征待核原因:'原表存在未映射特征词'}).vector,null);
+  assert.equal(t.featureVector({款式特征:['基础款'],特征来源:'模型建议'}).vector,null);
+});
+test('B2: 未知工艺词不回显原文、已有角色+特征待核不再假完成、同款异色差异与同行多选区分、存库进度及CLI一致',async tc=>{
+  const txt=cols+[
+    'M1,M1-1,黑,M,混合词,动销款,图案款、绗缝',
+    'M2,M2-1,黑,M,仅未知,利润款,绗缝',
+    'M3,M3-1,黑,M,黑标白空,引流款,基础款',
+    'M3,M3-2,白,M,黑标白空,引流款,',
+    'M4,M4-1,黑,M,异色冲突,动销款,基础款',
+    'M4,M4-2,白,M,异色冲突,动销款,图案款',
+    'M5,M5-1,黑,M,同行多选,利润款,图案款、质感款'
+  ].join('\n');
+  const {r,parts,plans}=await run(txt);
+  assert.ok(!JSON.stringify(r).includes('绗缝'));
+  const by=code=>r.cards.find(c=>c.款号===code);
+  const [m1,m2,m3,m4,m5]=['M1','M2','M3','M4','M5'].map(by);
+  // 1) 图案款、绗缝：保留合法项和来源行，标待核，不回显未知词，AI 不代猜
+  assert.deepEqual(m1.款式特征,['图案款']);
+  assert.equal(m1.特征来源,'');
+  assert.equal(m1.特征待核,true);
+  assert.equal(m1.特征待核原因,'原表存在未映射特征词');
+  assert.deepEqual(m1.标签依据,['F01S01-2']);
+  assert.equal(t.eligible(m1),false);
+  assert.equal(t.reviewable(m1),true);
+  assert.equal(t.featurePending(m1),true);
+  assert.equal(t.done(m1),false);
+  // 2) 只有绗缝 + 利润款：保留角色和来源行，不得假完成
+  assert.equal(m2.款式角色,'利润款');
+  assert.deepEqual(m2.款式特征,[]);
+  assert.equal(m2.特征待核,true);
+  assert.equal(t.reviewable(m2),true);
+  assert.equal(t.eligible(m2),false);
+  assert.equal(t.featurePending(m2),true);
+  assert.equal(t.done(m2),false);
+  // 3) 黑基础 + 白留空：1张款卡，保留两色，沿用整款结论并注明白色未独立标注
+  assert.equal(m3.色码.length,2);
+  assert.deepEqual(m3.款式特征,['基础款']);
+  assert.equal(m3.特征来源,'原表');
+  assert.ok(!m3.特征待核);
+  assert.deepEqual(m3.未独立标注颜色,['白']);
+  assert.equal(t.done(m3),true);
+  // 4) 黑基础 + 白图案：保留两条原始证据，标明色款差异，不自动求并集
+  assert.deepEqual(m4.款式特征,[]);
+  assert.equal(m4.特征来源,'');
+  assert.equal(m4.特征待核,true);
+  assert.equal(m4.特征待核原因,'同款异色特征不一致');
+  assert.deepEqual(m4.标签依据,['F01S01-6','F01S01-7']);
+  assert.deepEqual(m4.色款特征差异,[{颜色:'黑',特征:['基础款'],证据:'F01S01-6'},{颜色:'白',特征:['图案款'],证据:'F01S01-7'}]);
+  assert.equal(t.reviewable(m4),true);
+  assert.equal(t.eligible(m4),false);
+  assert.equal(t.done(m4),false);
+  // 5) 一行填"图案款、质感款"：合法多选，不误报跨色冲突
+  assert.deepEqual(m5.款式特征,['图案款','质感款']);
+  assert.equal(m5.特征来源,'原表');
+  assert.ok(!m5.特征待核);
+  assert.equal(t.done(m5),true);
+  // 状态分项汇报
+  assert.deepEqual(t.statusSummary(r.cards),{
+    total:5,roleDone:5,rolePending:0,originalValid:2,featureHold:3,manualConfirmed:0,leftEmpty:0,aiPending:0,confirmedForModeling:2
+  });
+  // 未解决的特征待核不得作为确认真值写入款式库
+  const emptyBook=s.registry.empty(opts.scope);
+  const unresolvedEvent=s.registry.buildEvent(emptyBook,r,parts,plans);
+  assert.equal(unresolvedEvent.marks.find(x=>x.style==='M1')?.features,undefined);
+  assert.equal(unresolvedEvent.marks.find(x=>x.style==='M4')?.features,undefined);
+  assert.deepEqual(unresolvedEvent.marks.find(x=>x.style==='M3')?.features,{value:['基础款'],source:'原表'});
+  // 人工核实 M1（保留图案款确认）、M2（主动留空）、M4（经理确认为图案款），验证进度/恢复/打包/入库
+  const edits=new Map();
+  t.update(m1,edits,t.decide(m1,t.current(m1,edits),null,'confirm'));
+  t.update(m2,edits,t.decide(m2,t.current(m2,edits),null,'empty'));
+  let v4=t.decide(m4,t.current(m4,edits),null,'2');
+  v4=t.decide(m4,v4,null,'confirm');
+  t.update(m4,edits,v4);
+  assert.equal(t.done(m1,edits.get('M1')),true);
+  assert.equal(t.done(m2,edits.get('M2')),true);
+  assert.equal(t.done(m4,edits.get('M4')),true);
+  const tagFile=t.file(r,edits,'M4');
+  assert.deepEqual(t.read(r,tagFile),edits);
+  const cp=await s.checkpoint(r,opts,'common',tagFile);
+  const restored=await s.restore(r,opts,cp);
+  assert.deepEqual(restored.tagEdits,edits);
+  const after=t.apply(r,tagFile);
+  assert.deepEqual(t.statusSummary(after.cards),{
+    total:5,roleDone:5,rolePending:0,originalValid:2,featureHold:0,manualConfirmed:2,leftEmpty:1,aiPending:0,confirmedForModeling:4
+  });
+  assert.deepEqual(t.featureVector(after.cards.find(c=>c.款号==='M1')).vector,[0,1,0,0]);
+  assert.equal(t.featureVector(after.cards.find(c=>c.款号==='M2')).vector,null);
+  assert.deepEqual(t.featureVector(after.cards.find(c=>c.款号==='M4')).vector,[0,1,0,0]);
+  const bundleFiles=unzip(await s.bundle(after,'common'));
+  const lines=str(bundleFiles['款式证据.jsonl']).trim().split('\n').map(JSON.parse);
+  assert.equal(lines.find(c=>c.款号==='M2').特征留空,true);
+  assert.equal(lines.find(c=>c.款号==='M4').特征来源,'人工补标');
+  assert.ok(!lines.some(c=>c.特征待核));
+  const resolvedEvent=s.registry.buildEvent(emptyBook,after,parts,plans);
+  assert.deepEqual(resolvedEvent.marks.find(x=>x.style==='M4')?.features,{value:['图案款'],source:'人工补标'});
+  // CLI (--no-model) 也能正确汇报 M2 待核，交回 --labels 后归零
+  const tmp=await mkdtemp(join(tmpdir(),'ofz-b2-'));
+  tc.after(()=>rm(tmp,{recursive:true,force:true}));
+  const csvPath=join(tmp,'b2.csv');
+  const m2Raw='\ufeff'+cols+'M2,M2-1,黑,M,仅未知,利润款,绗缝\n';
+  await writeFile(csvPath,m2Raw);
+  const first=await runAgent(['--scope','TEST','--day','2026-12-21','--no-model','--out',join(tmp,'out1'),csvPath]);
+  assert.equal(first.report.todo.styles,1);
+  assert.equal(first.report.todo.roles,0);
+  assert.equal(first.report.todo.featureReview,1);
+  assert.ok(first.report.styleTags.page);
+  const m2File=await run(m2Raw,[],{scope:'TEST',day:'2026-12-21'});
+  const m2Card=m2File.r.cards[0];
+  const m2Edits=new Map();
+  t.update(m2Card,m2Edits,t.decide(m2Card,t.current(m2Card,m2Edits),null,'empty'));
+  const labelsPath=join(tmp,'labels.json');
+  await writeFile(labelsPath,JSON.stringify(t.file(m2File.r,m2Edits)));
+  const second=await runAgent(['--scope','TEST','--day','2026-12-21','--no-model','--labels',labelsPath,'--out',join(tmp,'out2'),csvPath]);
+  assert.equal(second.report.todo.styles,0);
+  assert.equal(second.report.todo.featureReview,0);
 });

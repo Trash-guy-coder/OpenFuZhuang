@@ -276,24 +276,36 @@ function bindingTask(task,chosen){
 }
 function reviewTask(task,chosen){
   const result=batch.result;
-  const single=!!(task.code||task.follow||task.move||chosen!=null||!task.broad&&lastTopic?.code&&result.cards.some(c=>c.款号===lastTopic.code));
+  const single=!!(task.code||task.follow||task.move||chosen!=null||!task.broad&&!task.labels?.length&&lastTopic?.code&&result.cards.some(c=>c.款号===lastTopic.code));
   const development=task.development&&task.code;
   const i=single&&!development?(chosen??lookupTask(task)):-1;
   if(single&&!development&&i<0)return;
   const card=result.cards[i];
-  const events=card?card.评审:result.rows.filter(r=>r.zone==='common'&&r.table==='D01'&&r.status==='ok'&&!r.frozen&&!r.redacted&&(!development||r.values.开发号===development))
-    .map(r=>({评审阶段:r.values.评审阶段,评审岗位:r.values.评审岗位,颜色:r.values.颜色,版次:r.values.版次,时间:r.values.评审时间,结果:r.values.结果,原因:r.values.原因,证据:r.id,款号:r.link?.款号,开发号:r.values.开发号}));
-  const matched=events.filter(e=>assistant.verdictMatches(e.结果,task.verdict)&&(!task.edition||String(e.版次).toLowerCase()===task.edition));
+  const filtered=assistant.filterReviews(result,task,batch.tagEdits,styleTags,card||null);
   if(card)navigateStyle(i);
   lastTopic={kind:'reviews',code:card?.款号||''};
   const prefix=card?card.款号+' · ':development?'开发号 '+development+' · ':'本批业务资料 · ';
-  if(!matched.length)return say(prefix+(events.length?'没有符合条件的评审':'没有可用的评审记录'),
-    events.length?'原表保留了 '+fmt(events.length)+' 次评审，可继续问“看全部评审”。':'可导入带版次、时间、结果和原因的设计评审表。');
+  const condLine=filtered.conditions.length?'筛选条件：'+filtered.conditions.join(' ∩ '):'';
+  if(filtered.status==='ambiguous'){
+    return say(prefix+'组合条件有歧义，未自动合并',
+      [condLine,filtered.reason,filtered.split.join('；')].filter(Boolean).join('\n'),
+      [['只看评审',()=>reviewTask({...task,labels:[]})],['查看款式打标',()=>runTask({kind:'tags',labels:task.labels})]]);
+  }
+  const {events,matched,gaps}=filtered;
+  if(!matched.length){
+    const note=filtered.status==='incomplete'?
+      [condLine,...gaps,'可先拆开查询「未通过的评审」或在「款式打标」确认正式标签。'].filter(Boolean).join('\n'):
+      events.length?[condLine,'原表保留了 '+fmt(events.length)+' 次评审，无同时满足条件的记录。',...gaps].filter(Boolean).join('\n'):
+      '可导入带版次、时间、结果和原因的设计评审表。';
+    const actions=task.labels?.length?[['只看该评审条件',()=>reviewTask({...task,labels:[]})],['只看该正式标签',()=>runTask({kind:'tags',labels:task.labels})]]:[];
+    return say(prefix+(events.length?'没有符合条件的评审':'没有可用的评审记录'),note,actions);
+  }
   const group=matched.slice(0,3),counts=new Map();
   for(const e of matched)counts.set(e.结果,1+(counts.get(e.结果)||0));
   const breakdown=[...counts].map(([k,n])=>k+' '+fmt(n)+' 次').join('，');
-  const body=group.map(e=>[!card&&(e.款号||e.开发号||'未配款'),e.版次,e.评审阶段,e.评审岗位,e.颜色,e.结果,e.原因?('“'+e.原因+'”'):'原表未写原因'].filter(Boolean).join(' · ')).join('\n');
-  say(prefix+breakdown,body+(matched.length>group.length?'\n先列 3 次，完整记录可在 Excel 的「评审回顾」查看。':''),
+  const lines=[condLine,...group.map(e=>[!card&&(e.款号||e.开发号||'未配款'),e.版次,e.评审阶段,e.评审岗位,e.颜色,e.结果,e.原因?('“'+e.原因+'”'):'原表未写原因'].filter(Boolean).join(' · ')),
+    ...(matched.length>group.length?['先列 3 次，完整记录可在 Excel 的「评审回顾」查看。']:[]),...gaps].filter(Boolean);
+  say(prefix+breakdown,lines.join('\n'),
     group.map(e=>sourceAction(e.证据)),{picks:group.map(e=>sourceAction(e.证据)[1])});
 }
 function styleTask(task,chosen){
@@ -362,6 +374,13 @@ async function downloadPhotoSheet(category=''){
 }
 function missingTask(task){
   const r=batch.result,cards=r.cards;
+  if(task.unsupportedCombo){
+    const parts=['缺图'+(task.category?'（'+task.category+'）':''),...(task.withReviews?['评审状态']:[]),...(task.labels?.length?['标签（'+task.labels.join('、')+'）']:[])];
+    const actions=[['只查缺图',()=>missingTask({kind:'missing',category:task.category})],
+      ...(task.withReviews?[['只查评审',()=>reviewTask({kind:'reviews',broad:true})]]:[]),
+      ...(task.labels?.length?[['只查标签',()=>tagTask({kind:'tags',labels:task.labels})]]:[])];
+    return say('暂不支持直接合并「'+parts.join(' + ')+'」查询','为避免漏掉筛选条件，请拆开分别查看。',actions);
+  }
   if(!cards.length)return say('还没有可查的原款号','请先提供商品色码表或款号清单。');
   const review=r.photos?.stats?.review||0,category=task.category;
   const absent=cards.filter(c=>assistant.hasNoImage(c,category));
@@ -490,6 +509,21 @@ async function runTask(task,chosen){
   if(task.kind==='missing')return missingTask(task);
   if(task.kind==='tags')return tagTask(task,chosen);
   if(task.kind==='journey'){
+    if(task.topic==='production'){
+      const target=task.code||(!task.code&&task.follow&&lookupTask(task)>=0?batch.result.cards[lookupTask(task)].款号:'');
+      const prodTables=new Set(['Q01','Q02','Q03','S02.order','S02.receipt','T01','T02','S04','S05']);
+      const hits=batch.result.rows.filter(r=>r.zone==='common'&&r.status==='ok'&&prodTables.has(r.table)&&
+        (!target||r.link?.款号===target||r.values.款号===target||r.values.开发号===target));
+      if(!hits.length){
+        return say((target?target+' · ':'')+'本批未找到可核实的生产进度记录',
+          '生产进度查询不会打开批次进度恢复。可先导入生产进度/采购交期表，或打开单款历程核对已有环节。',
+          [['查看单款历程',()=>showJourney(target,'all')]]);
+      }
+      say((target?target+' · ':'')+'找到 '+fmt(hits.length)+' 条生产/交付相关记录',
+        '已引导至单款历程按原表时间核对各环节（不自动汇总进度百分比）。',
+        [['打开单款历程',()=>showJourney(target,'all')],sourceAction(hits[0].id)]);
+      return showJourney(target,'all');
+    }
     if(!task.code&&task.follow){
       const i=lookupTask(task);
       if(i<0)return;

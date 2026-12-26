@@ -331,8 +331,11 @@ export async function runAgent(args,{onWorkbook}={}){
   }
   if(job){
     const roles=report.styleTags.pending,features=report.featureTags;
-    const featureReview=features?.enabled?features.pending:0;
-    const featureOnly=features?.enabled?features.only:0;
+    const edits=labels?st.tags.read(unmarked,labels):new Map();
+    const manualHold=unmarked.cards.filter(c=>c.特征待核&&st.tags.featurePending(c,st.tags.current(c,edits)));
+    const manualOnly=manualHold.filter(c=>!!st.tags.current(c,edits).role).length;
+    const featureReview=features?.enabled?features.pending:manualHold.length;
+    const featureOnly=features?.enabled?features.only:manualOnly;
     const both=featureReview-featureOnly;
     const styles=roles+featureOnly;
     assert(both>=0&&both<=roles&&styles<=report.styleTags.total,'打标待办款数不平，请保留本批输入核对。');

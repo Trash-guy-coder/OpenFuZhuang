@@ -29,22 +29,38 @@ function sku(style,id,raw='',color='',size='') {
 function channel(company,shop,product,id,code,spec){
   return {values:{平台:company,店铺:shop,商品ID:scalar(product),平台SKU:scalar(id),商家编码:scalar(code),规格原文:scalar(spec)}};
 }
+export const ambiguousSpec='原规格中同一属性出现多个值';
+const specBlank=/[\u200b-\u200f\u2060\ufeff]|^(?:--?|无|空|空白|未填写|null|undefined|n\/a|合计|总计|汇总|小计|总合计|subtotal|total)$/i;
+// 纯规格解析：仅认明确写出属性名称的色码，未标注的“黑/M”不猜测。
+export function parseNamedSpec(spec){
+  if(typeof spec!=='string'||!spec.trim())return {group:[],pairs:[],duplicate:false,complete:false};
+  const group=spec.replace(/[：＝]/g,c=>c==='：'?':':'=')
+    .replace(/(?:^|[;；|｜,，])\s*\d+:\d+:(?=(?:颜色(?:分类)?|尺码|尺寸)\s*:)/g,';')
+    .split(/[;；,，|｜\r\n]+|\s*\/\s*(?=(?:颜色(?:分类)?|尺码|尺寸|colou?r|size)\s*[:=])|\s+(?=(?:颜色(?:分类)?|尺码|尺寸|colou?r|size)\s*[:=])/i)
+    .map(x=>x.trim()).filter(Boolean);
+  const pairs=[];
+  for(const term of group){
+    const m=/^(颜色分类|颜色|尺码|尺寸|colou?r|size)\s*[:=]\s*([^:=;；,，|｜\r\n]+)$/i.exec(term);
+    if(m)pairs.push([/^(?:颜色|colou?r)/i.test(m[1])?'颜色':'尺码',m[2].trim()]);
+  }
+  const duplicate=new Set(pairs.map(t=>t[0])).size!==pairs.length;
+  const complete=group.length===2&&pairs.length===2&&!duplicate&&pairs[0][0]!==pairs[1][0];
+  return {group,pairs,duplicate,complete};
+}
 export function resolveSpec(item,map){
   const v=item.values,match=map&&Object.hasOwn(map,v.SKU编码)?map[v.SKU编码]:null;
   if(match){
     check(match.原规格===item.spec&&(!v.颜色||v.颜色===match.颜色)&&(!v.尺码||v.尺码===match.尺码),'规格或色码发生变化，停止沿用旧对照。');
     v.颜色=match.颜色;v.尺码=match.尺码;
   } else {
-    // 只认明确写出属性名称的规格。没有标签的“黑/M”留给原表核对。
-    const parts=item.spec.split(/[;；,，]|\/(?=\s*(?:颜色(?:分类)?|尺码|尺寸)\s*[:：])/).map(x=>x.trim()).filter(Boolean);
-    const labels=parts.map(x=>/^(颜色|颜色分类|尺码|尺寸)\s*[:：]\s*([^:：;；,，]+)$/.exec(x));
-    if(labels.length===2&&labels.every(Boolean)){
-      const c=labels.find(x=>x[1].startsWith('颜色')),s=labels.find(x=>x[1].startsWith('尺'));
-      if(c&&s){
-        const color=c[2].trim(),size=s[2].trim();
-        if(v.颜色&&v.颜色!==color||v.尺码&&v.尺码!==size)item.specConflict=true;
-        else {v.颜色=color;v.尺码=size}
-      }
+    const {pairs,duplicate,complete}=parseNamedSpec(item.spec);
+    if(pairs.some(([k,val])=>v[k]&&v[k]!==val))item.specConflict=true;
+    if(duplicate){
+      item.specConflict=true;
+      item.review=(item.review||[]).concat(ambiguousSpec);
+    }
+    if(complete&&!item.specConflict&&pairs.every(([,val])=>val&&!specBlank.test(val))){
+      for(const [k,val] of pairs)v[k]=val;
     }
   }
   return item;

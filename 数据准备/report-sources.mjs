@@ -58,3 +58,13 @@ export function fileSource(id){
 }
 export const fileSources=()=>Array.from(registry.values());
 export const fileUploadPart='goods-(?:'+[...registry.keys()].join('|')+')';
+// 明确区分七家 ERP 本机文件预设与三家在线商品查询，避免误解为七家自动同步日销量。
+export function sourceCapabilities(){
+  return Object.freeze({
+    erpFilePresets:Object.freeze(Object.keys(erpNames)),
+    onlineProductQueries:Object.freeze([...connectedErps]),
+    onlineQueryScope:'goods_only',
+    dailySalesAutoSync:false,
+    note:'七家电商 ERP 均为本机文件预设入口；在线接口仅限聚水潭、旺店通企业版与快麦三家的商品档案查询，不自动同步日销量。'
+  });
+}

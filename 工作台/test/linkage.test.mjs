@@ -54,3 +54,80 @@ test('私密提示出现在通过与未过任一列都要隔离，不能在行�
   assert.ok(r.rows[0].frozen);
   assert.doesNotMatch(JSON.stringify(r),/13800000000/);
 });
+test('A1+A2: 06节四表复现——逐行核验 B02/M02/R02 可用，G02 色码冲突待核，配款率与色码校验分离',async()=>{
+  const b02='款号,SKU编码,颜色,尺码\nK17,K17M,黑,M';
+  const g02='计划期,款号,版次,需求件数,计划供给件数,渠道,颜色,尺码,SKU编码\n2026-09,K17,V1,60,60,天猫,红,L,K17M';
+  const m02='店铺,业务日,商品代号,统计口径,件数,款号,SKU编码,观察日\nS1,2026-09-08,G1,净售,-2,K17,K17M,2026-09-09';
+  const r02='门店代号,业务日,SKU编码,净销售件数\nS1,2026-09-08,K17M,-2';
+  const p=await data(b02,g02,m02,r02),pl=defaults(p);
+  const r=st.clean(p,pl,{scope:'ReviewLab',day:'2026-12-23'});
+  const [rb,rg,rm,rr]=r.rows;
+  assert.equal(rb.status,'ok');
+  assert.equal(rg.status,'hold');
+  assert.ok(rg.errors.some(e=>e.includes('颜色')&&e.includes('尺码')&&e.includes('F01S01-2')),rg.errors.join(';'));
+  assert.deepEqual(rg.skuCheck,{state:'conflict',fields:['颜色','尺码'],master:'F01S01-2'});
+  assert.equal(rm.status,'ok');assert.equal(rm.values.件数,'-2');assert.equal(rm.link?.款号,'K17');
+  assert.equal(rm.skuCheck.state,'insufficient');
+  assert.equal(rr.status,'ok');assert.equal(rr.values.净销售件数,'-2');assert.equal(rr.link?.款号,'K17');
+  assert.equal(rr.skuCheck.state,'insufficient');
+  assert.deepEqual({eligible:r.binding.eligible,bound:r.binding.bound,unbound:r.binding.unbound,blocked:r.binding.blocked,rate:r.binding.rate},
+    {eligible:2,bound:2,unbound:0,blocked:0,rate:100});
+  assert.deepEqual(r.binding.byTable,{M02:{eligible:1,bound:1,unbound:0},R02:{eligible:1,bound:1,unbound:0}});
+  assert.deepEqual({verified:r.skuCheck.verified,conflict:r.skuCheck.conflict,insufficient:r.skuCheck.insufficient,notApplicable:r.skuCheck.notApplicable},
+    {verified:0,conflict:1,insufficient:2,notApplicable:0});
+  const files=unzip(await st.bundle(r,'common'));
+  const std=Buffer.from(files['标准记录.jsonl']).toString().trim().split('\n').map(JSON.parse);
+  assert.equal(std.length,3);
+  assert.equal(std.find(x=>x.表==='M02').记录.件数,'-2');
+  assert.equal(std.find(x=>x.表==='R02').记录.净销售件数,'-2');
+  assert.ok(!std.some(x=>x.表==='G02'));
+  const meta=JSON.parse(Buffer.from(files['批次.json']).toString());
+  assert.equal(meta.skuCheck.conflict,1);assert.equal(meta.skuCheck.insufficient,2);
+});
+test('A1: G02 五种色码与款号矩阵、主档自冲突不波及无关款、品牌确认别名、跨批库校验及人工关联禁绕过',async()=>{
+  const b02='款号,SKU编码,颜色,尺码\nK17,K17M,黑,M\nK99,K99S,白,S';
+  const g02=[
+    '计划期,款号,版次,需求件数,计划供给件数,渠道,颜色,尺码,SKU编码',
+    '2026-09,K17,V1,60,60,天猫,黑,M,K17M',
+    '2026-09,K17,V2,60,60,天猫,红,M,K17M',
+    '2026-09,K17,V3,60,60,天猫,黑,L,K17M',
+    '2026-09,K17,V4,60,60,天猫,红,L,K17M',
+    '2026-09,K18,V5,60,60,天猫,黑,M,K17M',
+    '2026-09,K17,V6,60,60,天猫,黑,M,K999'
+  ].join('\n');
+  const p=await data(b02,g02),r=st.clean(p,defaults(p),context);
+  const gRows=r.rows.filter(x=>x.table==='G02');
+  assert.equal(gRows[0].status,'ok');assert.equal(gRows[0].skuCheck.state,'verified');
+  assert.equal(gRows[1].status,'hold');assert.deepEqual(gRows[1].skuCheck.fields,['颜色']);
+  assert.equal(gRows[2].status,'hold');assert.deepEqual(gRows[2].skuCheck.fields,['尺码']);
+  assert.equal(gRows[3].status,'hold');assert.deepEqual(gRows[3].skuCheck.fields,['颜色','尺码']);
+  assert.equal(gRows[4].status,'hold');assert.ok(gRows[4].errors.some(e=>e.includes('款号')));
+  assert.equal(gRows[5].status,'ok');assert.equal(gRows[5].skuCheck.state,'insufficient');
+  // 主档自身冲突时不选首条或末条，且无关款 K99 保持通过
+  const badB02='款号,SKU编码,颜色,尺码\nK17,K17M,黑,M\nK17,K17M,红,L\nK99,K99S,白,S';
+  const g2='计划期,款号,版次,需求件数,计划供给件数,渠道,颜色,尺码,SKU编码\n2026-09,K17,V1,60,60,天猫,黑,M,K17M\n2026-09,K99,V1,30,30,天猫,白,S,K99S';
+  const pBad=await data(badB02,g2),rBad=st.clean(pBad,defaults(pBad),context);
+  const [gb1,gb2]=rBad.rows.filter(x=>x.table==='G02');
+  assert.equal(gb1.status,'hold');assert.match(gb1.errors.join(''),/主档存在冲突/);
+  assert.equal(gb2.status,'ok');assert.equal(gb2.skuCheck.state,'verified');
+  // 品牌确认的颜色别名生效，未确认的近义色或去前导零绝不自动视为相同
+  const gAlias='计划期,款号,版次,需求件数,计划供给件数,渠道,颜色,尺码,SKU编码\n2026-09,K17,V1,60,60,天猫,炭黑,M,K17M\n2026-09,K17,V2,60,60,天猫,黑色,M,K17M';
+  const pAlias=await data(b02,gAlias);
+  const rAlias=st.clean(pAlias,defaults(pAlias),{...context,rules:[{table:'B02',field:'颜色',from:'炭黑',to:'黑'}]});
+  const [ga1,ga2]=rAlias.rows.filter(x=>x.table==='G02');
+  assert.equal(ga1.status,'ok');assert.equal(ga1.skuCheck.state,'verified');
+  assert.equal(ga2.status,'hold');assert.deepEqual(ga2.skuCheck.fields,['颜色']);
+  const pZero=await data('款号,SKU编码,颜色,尺码\n001,S1,黑,M','计划期,款号,版次,需求件数,计划供给件数,渠道,颜色,尺码,SKU编码\n2026-09,1,V1,10,10,天猫,黑,M,S1');
+  const rZero=st.clean(pZero,defaults(pZero),context);
+  assert.equal(rZero.rows[1].status,'hold');assert.ok(rZero.rows[1].skuCheck.fields.includes('款号'));
+  // 跨批主档（book）同样生效，且人工关联无法绕开色码硬冲突
+  const p1=await data(b02),pl1=defaults(p1),r1=st.clean(p1,pl1,context);
+  const book=st.registry.empty(context.scope);
+  const ev=st.registry.buildEvent(book,r1,p1,pl1);
+  st.registry.replay(book,ev);
+  const pCross=await data('计划期,款号,版次,需求件数,计划供给件数,渠道,颜色,尺码,SKU编码\n2026-09,K17,V1,60,60,天猫,红,L,K17M');
+  const rCross=st.clean(pCross,defaults(pCross),{...context,book,manualLinks:{'F01S01-2':{style:'K17',reason:'已核对原表'}}});
+  assert.equal(rCross.rows[0].status,'hold');
+  assert.equal(rCross.rows[0].link,undefined);
+  assert.deepEqual(rCross.rows[0].skuCheck.fields,['颜色','尺码']);
+});

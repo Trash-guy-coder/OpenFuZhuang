@@ -17,7 +17,7 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
   }
   const empty=scope=>{
     cat.context({scope,day:'2026-01-01'});
-    return {scope,rows:new Map(),photos:new Map(),rules:new Map(),aliases:new Map(),events:[],cards:new Map(),terms:new Map(),styleTags:new Map(),featureReviews:new Map()};
+    return {scope,rows:new Map(),photos:new Map(),rules:new Map(),aliases:new Map(),events:[],journal:[],firstSeen:new Map(),provenance:new Map(),cards:new Map(),terms:new Map(),styleTags:new Map(),featureReviews:new Map()};
   };
   const label=r=>main(r.table)?r.values.款号:r.link?.款号||'';
   // 旧库中不存在的新选填列与新版空值等价，不让整批老数据要求重新确认。
@@ -42,7 +42,7 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
       const evidence=approved?{...c.特征复核,final:c.款式特征,hashes}:null;
       const prior=evidence&&book.featureReviews.get(reviewKey(style,hashes));
       const review=evidence&&!eq(prior?.evidence,evidence);
-      const features=(!c.特征复核||approved)&&!!c.特征来源&&!eq(c.款式特征,old?.features?.value||[]);
+      const features=(!c.特征复核||approved)&&!c.特征待核&&!!c.特征来源&&!eq(c.款式特征,old?.features?.value||[]);
       if(!role&&!features&&!review)continue;
       const fields=[];
       if(role&&old?.role)fields.push(['款式角色',old.role.value,c.款式角色]);
@@ -96,9 +96,12 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     return data;
   };
   function summarize(book){
+    const latest=book.events.at(-1);
+    const maxBusinessDay=book.events.reduce((m,e)=>e.day>m?e.day:m,'');
     return {scope:book.scope,count:book.rows.size,styles:book.cards.size,photos:book.photos.size,vectors:book.vectors||0,
-      rules:book.rules.size,aliases:book.aliases.size,events:book.events.length,latest:book.events.at(-1)?.id||'',
-      day:book.events.at(-1)?.day||'',binding:book.binding||null};
+      rules:book.rules.size,aliases:book.aliases.size,events:book.events.length,latest:latest?.id||'',
+      day:latest?.day||'',latestBatchDay:latest?.day||'',maxBusinessDay,latestWriteAt:latest?.at||'',
+      binding:book.binding||null};
   }
   function auditRules(parts,plans,book){
     const seen=new Map();
@@ -111,9 +114,11 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     }
     return [...seen.values()].filter(x=>x&&!eq(book.rules.get(x.head),x));
   }
-  function buildEvent(book,result,parts,plans,memo=new Map(),choice={},id='B'+String(book.events.length+1).padStart(5,'0')){
+  function buildEvent(book,result,parts,plans,memo=new Map(),choice={},id='B'+String(book.events.length+1).padStart(5,'0'),options={}){
     assert(book&&result?.scope===book.scope,'当前批次与已解锁的品牌库不一致。');
     assert(plain(choice),'请重新核对要入库的变更。');
+    const at=typeof options?.at==='string'?options.at:new Date(typeof options?.clock==='function'?options.clock():Date.now()).toISOString();
+    assert(typeof at==='string'&&!Number.isNaN(Date.parse(at)),'批次写入时间无效。');
     const rows=[],photos=[],conflicts=[],rules=auditRules(parts,plans,book);
     const stats={newRows:0,same:0,updates:0,rejected:0,omitted:0,restricted:0,unbound:0,images:0,vectors:0,ruleChanges:rules.length};
     const choose=(item,stop=false)=>{
@@ -203,21 +208,26 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     const pending=conflicts.filter(x=>!['new','old'].includes(x.action)).length;
     const sources=result.sources.filter(s=>s.zone==='common').map(s=>({part:s.part,sha256:s.sha256,table:s.table,sheet:s.sheet,header:s.header,map:s.map,
       ...(s.recognition?{recognition:s.recognition}:{}),...(s.layout?{layout:s.layout}:{}),...(s.split?{split:s.split}:{})}));
-    const meta={id,day:result.day,scope:book.scope,at:new Date().toISOString(),version:db.version,photoPolicy:3,stats,sources};
+    const meta={id,day:result.day,scope:book.scope,at,version:db.version,photoPolicy:3,stats,sources,
+      ...(options?.timeZone?{timeZone:options.timeZone}:{}),...(options?.ruleVersion?{ruleVersion:options.ruleVersion}:{})};
     return {meta,rows,photos,rules,marks,conflicts,pending,changed:!!(rows.length||photos.length||rules.length||marks.length)};
   }
-  function replay(book,event){
+  function replay(book,event,options={}){
     const {meta,rows,rules,photos}=event;
     cat.context({scope:meta.scope,day:meta.day});
     assert(meta.scope===book.scope&&meta.version===db.version&&/^B\d{5,9}(?:-[0-9a-f]{8})?$/.test(meta.id)&&
-      +meta.id.slice(1).split('-')[0]===book.events.length+1,'款式库版本、品牌或批次顺序不匹配。');
+      (options.freezeReplay||+meta.id.slice(1).split('-')[0]===book.events.length+1),'款式库版本、品牌或批次顺序不匹配。');
     assert(Array.isArray(rows)&&Array.isArray(rules)&&Array.isArray(photos)&&!event.pending,'仍有冲突，请明确选择保留或采用。');
+    book.journal??=[];
+    book.firstSeen??=new Map();
+    const recordEvent=structuredClone({meta,rows,photos,rules,marks:event.marks||[]});
     for(const r of rows){
       validate(r);
       assert(r.id.startsWith(meta.id+'/')&&(r.table==='M07'?/^F\d+S\d+-\d+(?:-C[1-9]\d{0,2})?$/:/^F\d+S\d+-\d+$/).test(r.id.slice(meta.id.length+1)),'入库来源定位异常。');
       const k=rowKey(r);
       if(r.table==='B02'&&book.rows.has(k))assert(book.rows.get(k).values.款号===r.values.款号,'同一 SKU 的主款不能静默变更。');
       book.rows.set(k,r);
+      if(!book.firstSeen.has(k))book.firstSeen.set(k,{batch:meta.id,day:meta.day,at:meta.at});
     }
     const replace=photos.some(p=>p.drop)?new Map([...book.photos.values()].map(p=>[p.hash,p])):null;
     for(const raw of photos){
@@ -248,9 +258,11 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     assert((meta.stats.tagChanges||0)===(event.marks?.length||0),'款式标签变更统计不一致。');
     restoreLabels(book,event.marks||[],meta);
     book.events.push(meta);
+    book.journal.push(recordEvent);
   }
-  function rebuild(book){
+  function rebuild(book,options={}){
     book.aliases.clear();book.cards.clear();book.terms.clear();
+    book.provenance??=new Map();book.provenance.clear();
     const rows=[...book.rows.values()];
     const periods=new Map(),byOwner=new Map(),reviews=new Map();
     for(const r of rows){
@@ -299,12 +311,30 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
         if(!last||last[1]<item[1])last=item;
       }
     }
-    const snapshot={scope:book.scope,day:book.events.reduce((day,e)=>e.day>day?e.day:day,'0000-01-01'),rows};
+    const snapshotDay=options.asOfDay||book.events.reduce((day,e)=>e.day>day?e.day:day,'0000-01-01');
+    const snapshot={scope:book.scope,day:snapshotDay,rows};
     bind(snapshot,{},true);
+    const eventById=new Map(book.events.map(e=>[e.id,e]));
+    const styleMaster=new Map();
+    for(const r of rows)if(main(r.table)&&!styleMaster.has(r.values.款号))styleMaster.set(r.values.款号,r.id);
     for(const r of rows){
       assert(!r.blocked||r.developmentHold&&!r.link,'同款编号与历史已确认归属冲突，未更改款式库。');
       const c=book.cards.get(label(r));
       if(c){c.tables[r.table]=(c.tables[r.table]||0)+1;c.refs.push(r)}
+      const rowBatch=r.id.split('/')[0],rowEv=eventById.get(rowBatch);
+      const first=book.firstSeen?.get(rowKey(r));
+      const masterProof=r.link?.对照||(r.link?.款号?styleMaster.get(r.link.款号)||null:null);
+      const masterBatch=masterProof?masterProof.split('/')[0]:null;
+      const masterEv=masterBatch?eventById.get(masterBatch):null;
+      const businessDay=r.values.业务日||r.values.评审时间?.slice(0,10)||r.values.业务时间?.slice(0,10)||r.values.快照时间?.slice(0,10)||null;
+      const masterMs=masterEv?.at?Date.parse(masterEv.at):NaN,rowMs=rowEv?.at?Date.parse(rowEv.at):NaN;
+      const lateBackfill=!!(masterEv&&!main(r.table)&&((Number.isFinite(masterMs)&&Number.isFinite(rowMs)&&masterMs>rowMs)||(businessDay&&masterEv.day>businessDay)));
+      book.provenance.set(r.id,{
+        rowBatch,rowBatchDay:rowEv?.day||'',
+        firstAvailableAt:first?.at||rowEv?.at||null,firstAvailableBatch:first?.batch||rowBatch,
+        revisedAt:rowEv?.at||null,businessDay,observationDay:r.values.观察日||null,
+        masterProof,masterBatch,masterDay:masterEv?.day||null,masterAt:masterEv?.at||null,lateBackfill
+      });
     }
     book.vectors=0;
     for(const [k,p] of book.photos){
@@ -336,11 +366,28 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     assert(!e.pending&&e.changed,'有未处理的冲突或没有需要保存的变化。');
     const copy=empty(book.scope);
     for(const [k,v] of book.rows)copy.rows.set(k,{...v});
-    copy.events=book.events.slice();copy.rules=new Map(book.rules);copy.photos=new Map(book.photos);
+    copy.events=book.events.slice();
+    copy.journal=book.journal?book.journal.slice():[];
+    copy.firstSeen=new Map(book.firstSeen||[]);
+    copy.rules=new Map(book.rules);copy.photos=new Map(book.photos);
     copy.styleTags=new Map(book.styleTags);
     copy.featureReviews=new Map(book.featureReviews);
     replay(copy,e);
     return rebuild(copy);
+  }
+  function dailyReview(book){
+    const info=summarize(book);
+    const links=[];
+    for(const r of book.rows.values()){
+      if(main(r.table))continue;
+      const prov=book.provenance?.get(r.id)||null;
+      links.push({id:r.id,table:r.table,style:label(r)||null,basis:r.link?.依据||r.unbound||null,
+        masterProof:prov?.masterProof||null,masterBatch:prov?.masterBatch||null,masterDay:prov?.masterDay||null,
+        masterAt:prov?.masterAt||null,firstAvailableAt:prov?.firstAvailableAt||null,revisedAt:prov?.revisedAt||null,
+        businessDay:prov?.businessDay||null,lateBackfill:!!prov?.lateBackfill});
+    }
+    return {mode:'daily_review',scope:book.scope,latestBatchDay:info.latestBatchDay,maxBusinessDay:info.maxBusinessDay,
+      latestWriteAt:info.latestWriteAt,events:book.events.length,lateBackfillCount:links.filter(x=>x.lateBackfill).length,links};
   }
   // 未配行入库后可以直接确认，不要求再次持有原始文件。与导入共用配款、冲突与事务规则。
   function resolveEvent(book,row,decision,id){
@@ -417,6 +464,6 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     jsonl('未配款.jsonl',[...book.rows.values()].filter(r=>r.unbound),current);
     return fflate.zipSync(files,{level:5,mtime:new Date(2000,0,1)});
   }
-  return {empty,summarize,buildEvent,replay,rebuild,stage,resolveEvent,detail,exportBook};
+  return {empty,summarize,buildEvent,replay,rebuild,stage,resolveEvent,detail,exportBook,dailyReview};
 }
 if(typeof module!=='undefined')module.exports={makeRegistry};

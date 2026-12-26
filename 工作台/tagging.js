@@ -16,7 +16,7 @@ function makeStyleTags(){
   const unique=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
   const pick=(items,v)=>items.find(k=>v===k||v===k.slice(0,-1));
   function extract(cols,cells){
-    const out={roles:[],features:[],invalid:false,hasRole:false};
+    const out={roles:[],features:[],invalid:false,hasRole:false,hasFeature:false,unknownFeature:false};
     for(const {i,field} of cols){
       const isRole=field==='款式角色',raw=cells[i];
       if(isRole)out.hasRole=true;
@@ -25,10 +25,12 @@ function makeStyleTags(){
       if(!isRole)out.hasFeature=true;
       const values=value.split(/[\s,、;|/，；]+/u).filter(Boolean);
       if(isRole&&(!values.length||value.length>80)){out.invalid=true;continue}
+      if(!isRole&&(!values.length||value.length>80)){out.unknownFeature=true;continue}
       for(const v of values){
         const k=pick(isRole?roles:features,v);
         if(k)(isRole?out.roles:out.features).push(k);
         else if(isRole)out.invalid=true;
+        else out.unknownFeature=true;
       }
     }
     return out;
@@ -37,11 +39,38 @@ function makeStyleTags(){
     const candidates=roles.filter(k=>data?.roles.has(k));
     const reason=candidates.length>1?'同款角色冲突':data?.invalid?'原表角色无法识别':candidates.length?'':data?.hasRole?'原表角色为空':'原表没有角色列';
     card.款式角色=reason?null:candidates[0];
-    card.款式特征=features.filter(k=>data?.features.has(k));
     card.角色来源=reason?'待补':'原表';
-    card.特征来源=card.款式特征.length?'原表':'';
-    // 有内容但不在四项标准内，也不能让识图猜测替换原值。
-    if(!card.款式特征.length&&data?.hasFeature)card.特征待核=true;
+    const validFeaturesList=features.filter(k=>data?.features.has(k));
+    const colorEntries=data?[...data.byColor.entries()].map(([color,v])=>({颜色:color,特征:features.filter(k=>v.features.has(k)),证据:v.refs[0]})):[];
+    const colorSigs=new Set(colorEntries.map(x=>x.特征.join('、')));
+    const colorConflict=colorEntries.length>1&&colorSigs.size>1;
+    const blankOnlyColors=data?[...data.blankColors].filter(c=>!data.byColor.has(c)):[];
+    const unknownFeature=!!data?.unknownFeature;
+    if(colorConflict){
+      // 同款异色存在不同特征时，保留各方白名单证据，不自动求并集作为真值。
+      card.款式特征=[];
+      card.特征来源='';
+      card.特征待核=true;
+      card.特征待核原因=unknownFeature?'同款异色特征不一致且含未映射词':'同款异色特征不一致';
+      card.色款特征差异=colorEntries;
+    }else if(unknownFeature){
+      // 混填未映射词时保留合法项并置为特征待核，不回显未知原文，也不让识图猜测替换。
+      card.款式特征=validFeaturesList;
+      card.特征来源='';
+      card.特征待核=true;
+      card.特征待核原因='原表存在未映射特征词';
+    }else if(validFeaturesList.length){
+      card.款式特征=validFeaturesList;
+      card.特征来源='原表';
+      if(blankOnlyColors.length)card.未独立标注颜色=blankOnlyColors;
+    }else{
+      card.款式特征=[];
+      card.特征来源='';
+      if(data?.hasFeature){
+        card.特征待核=true;
+        card.特征待核原因='原表存在未映射特征词';
+      }
+    }
     if(reason)card.补标原因=reason;
     if(reason&&candidates.length)card.角色候选=candidates;
     if(data?.refs.length)card.标签依据=data.refs;
@@ -60,13 +89,27 @@ function makeStyleTags(){
       const input=inputs.get(row.id);
       if(!pictureTable(row.table)&&row.status==='ok')targets.set(row.id,code);
       if(!input)continue;
-      if(!groups.has(code))groups.set(code,{roles:new Set(),features:new Set(),refs:[]});
+      if(!groups.has(code))groups.set(code,{roles:new Set(),features:new Set(),refs:[],byColor:new Map(),blankColors:new Set()});
       const g=groups.get(code);
-      const before=g.roles.size+g.features.size+Number(!!g.invalid);
+      const before=g.roles.size+g.features.size+Number(!!g.invalid)+Number(!!g.unknownFeature);
       for(const k of input.roles)g.roles.add(k);
       for(const k of input.features)g.features.add(k);
-      g.hasRole||=input.hasRole;g.invalid||=input.invalid;g.hasFeature||=input.hasFeature;
-      if(g.roles.size+g.features.size+Number(!!g.invalid)>before)g.refs.push(row.id);
+      g.hasRole||=input.hasRole;g.invalid||=input.invalid;g.hasFeature||=input.hasFeature;g.unknownFeature||=input.unknownFeature;
+      const color=typeof row.values.颜色==='string'?row.values.颜色.trim():'';
+      let colorAdded=false;
+      if(color){
+        if(input.features.length){
+          if(!g.byColor.has(color)){g.byColor.set(color,{features:new Set(),refs:[]});colorAdded=true}
+          const slot=g.byColor.get(color);
+          const prevSize=slot.features.size;
+          for(const k of input.features)slot.features.add(k);
+          if(slot.features.size>prevSize||!slot.refs.length){slot.refs.push(row.id);colorAdded=true}
+        }else if(!input.unknownFeature){
+          g.blankColors.add(color);
+        }
+      }
+      if((g.roles.size+g.features.size+Number(!!g.invalid)+Number(!!g.unknownFeature)>before||colorAdded)&&!g.refs.includes(row.id))
+        g.refs.push(row.id);
     }
     for(const card of cards)fill(card,groups.get(card.款号));
   }
@@ -80,10 +123,12 @@ function makeStyleTags(){
     return pics.some(p=>p.图片类型!=='设计细节图')?pics:[];
   }
   const eligible=c=>inputs(c).length>0;
-  const reviewable=c=>!!c.补标原因||eligible(c);
+  const reviewable=c=>!!c.补标原因||eligible(c)||!!c.特征待核;
   const basis=c=>JSON.stringify(inputs(c).map(p=>[p.SHA256,p.角度]));
-  const featurePending=(c,v)=>eligible(c)&&!c.特征复核&&!c.特征留空&&!v.empty&&!v.features.length&&(!v.review||!!v.review.draft);
-  const done=(c,v)=>!!v.role&&!featurePending(c,v);
+  const featurePending=(c,v={})=>
+    (eligible(c)&&!c.特征复核&&!c.特征留空&&!v.empty&&!(v.features||[]).length&&(!v.review||!!v.review.draft))||
+    (!!c.特征待核&&!c.特征留空&&!v.empty&&!v.resolved);
+  const done=(c,v=base(c))=>!!v.role&&!featurePending(c,v);
   function featureCounts(cards,edits=new Map()){
     let pending=0,verified=0,corrected=0,only=0;
     for(const c of cards){
@@ -106,7 +151,7 @@ function makeStyleTags(){
     if(/^[1-4]$/.test(key)){
       const field=features[Number(key)-1];
       const toggle=xs=>features.filter(k=>k===field?!xs.includes(k):xs.includes(k));
-      if(item.empty)return {role,features:toggle(old)};
+      if(item.empty||item.resolved)return {role,features:toggle(old)};
       return item.review?.draft?{...item,review:{...item.review,draft:toggle(item.review.draft)}}:{...item,features:toggle(old)};
     }
     if(/^[789]$/.test(key))return {...item,role:roles[Number(key)-7]};
@@ -116,11 +161,16 @@ function makeStyleTags(){
   // 草稿和角色选择分开。只有明确确认的候选才进入 features。
   function decide(card,item,suggestion,key){
     if(!card.补标原因&&/^(7|8|9|clear)$/.test(key))return item;
-    if(key==='empty'&&item.role&&!item.features.length&&!item.review&&eligible(card))
-      return {...item,empty:true,basis:basis(card)};
+    if(key==='empty'&&item.role&&!item.features.length&&!item.review&&(eligible(card)||!!card.特征待核))
+      return {role:item.role,features:[],empty:true,...(eligible(card)?{basis:basis(card)}:{})};
+    if(key==='confirm'&&card.特征待核&&!item.review){
+      if(!item.role||!item.features.length)return item;
+      return {role:item.role,features:item.features,resolved:true};
+    }
     let v=item;
     if((key==='confirm'||/^[1-4]$/.test(key))&&suggestion&&eligible(card)&&!v.features.length&&!v.review&&
-        suggestion.model==='clip-style/1'&&validFeatures(suggestion.features)&&suggestion.used>0){
+        suggestion.model==='clip-style/1'&&validFeatures(suggestion.features)&&suggestion.used>0&&
+        (!suggestion.basis||suggestion.basis===basis(card))){
       v={...item,review:{model:suggestion.model,suggested:suggestion.features,draft:suggestion.features},basis:basis(card)};
     }
     if(key==='confirm'){
@@ -132,17 +182,53 @@ function makeStyleTags(){
   }
   function update(card,edits,v){
     if(!reviewable(card)||!card.补标原因&&v.role!==card.款式角色)throw Error('已有明确角色的款式无需补标。');
-    if(!v.review&&!v.empty&&v.role===(card.款式角色||'')&&unique(v.features,card.款式特征))edits.delete(card.款号);
+    if(!v.review&&!v.empty&&!v.resolved&&v.role===(card.款式角色||'')&&unique(v.features,card.款式特征))edits.delete(card.款号);
     else edits.set(card.款号,v);
   }
   function project(c,edits){
     const v=edits.get(c.款号);
     if(!v||!reviewable(c))return c;
+    if(c.特征待核){
+      if(v.resolved&&v.features.length){
+        const next={...c,...(c.补标原因?{款式角色:v.role||null,角色来源:v.role?'人工补标':'待补'}:{}),款式特征:v.features,特征来源:'人工补标'};
+        delete next.特征待核;delete next.特征待核原因;
+        return next;
+      }
+      if(v.empty&&!v.features.length){
+        const next={...c,...(c.补标原因?{款式角色:v.role||null,角色来源:v.role?'人工补标':'待补'}:{}),款式特征:[],特征来源:'',特征留空:true};
+        delete next.特征待核;delete next.特征待核原因;
+        return next;
+      }
+      return {...c,...(c.补标原因?{款式角色:v.role||null,角色来源:v.role?'人工补标':'待补'}:{})};
+    }
     const verified=v.review&&!v.review.draft&&eligible(c)&&v.basis===basis(c);
     const f=!v.review||verified?v.features:c.款式特征;
     return {...c,...(c.补标原因?{款式角色:v.role||null,角色来源:v.role?'人工补标':'待补'}:{}),款式特征:f,
       特征来源:unique(c.款式特征,f)?c.特征来源:'人工补标',...(verified?{特征复核:v.review}:{}),
       ...(v.empty&&v.basis===basis(c)?{特征留空:true}:{})};
+  }
+  function statusSummary(cards,edits=new Map()){
+    let roleDone=0,rolePending=0,originalValid=0,featureHold=0,manualConfirmed=0,leftEmpty=0,aiPending=0;
+    for(const raw of cards){
+      const c=project(raw,edits),v=current(raw,edits);
+      if(c.款式角色)roleDone++;else rolePending++;
+      if(c.特征待核)featureHold++;
+      else if(c.特征来源==='原表'&&c.款式特征.length)originalValid++;
+      else if(c.特征来源==='人工补标'&&c.款式特征.length)manualConfirmed++;
+      else if(c.特征留空)leftEmpty++;
+      else if(eligible(raw)&&featurePending(raw,v))aiPending++;
+    }
+    return {total:cards.length,roleDone,rolePending,originalValid,featureHold,manualConfirmed,leftEmpty,aiPending,
+      confirmedForModeling:originalValid+manualConfirmed};
+  }
+  // 独立、可选的测款多热编码契约：未确认/待核/留空严禁写成 [0,0,0,0] 或自动补基础款。
+  function featureVector(card){
+    if(card?.特征待核)return {vector:null,status:'hold',reason:card.特征待核原因||'原表特征待核'};
+    if(card?.特征留空)return {vector:null,status:'empty',reason:'人工主动留空'};
+    if((card?.特征来源==='原表'||card?.特征来源==='人工补标')&&Array.isArray(card.款式特征)&&card.款式特征.length){
+      return {vector:features.map(k=>card.款式特征.includes(k)?1:0),status:'confirmed',source:card.特征来源};
+    }
+    return {vector:null,status:'unconfirmed',reason:'无已确认的款式特征'};
   }
   function counts(cards,edits){
     let imported=0,marked=0,pending=0,conflicts=0,unknown=0;
@@ -167,12 +253,12 @@ function makeStyleTags(){
   async function identify(result,sha,forTagsOnly=false){
     if(!result.cards.length)return;
     const spec=result.sources.filter(s=>s.zone==='common').map(s=>[s.part,s.sha256,s.table,s.sheet,s.header,s.map,s.fixed,s.photos]);
-    const list=result.cards.map(c=>[c.款号,c.款式角色,c.款式特征,c.补标原因,c.图片?.length?c.图片.map(p=>[p.角度,p.SHA256]):[]]);
+    const list=result.cards.map(c=>[c.款号,c.款式角色,c.款式特征,c.补标原因,c.图片?.length?c.图片.map(p=>[p.角度,p.SHA256]):[],...(c.特征待核?[c.特征待核原因||true]:[])]);
     result.tagProof=await sha(new TextEncoder().encode(JSON.stringify([format,result.scope,forTagsOnly?'standalone':result.day,spec,list])));
   }
   function file(batch,edits,cursor=''){
     return {format,scope:batch.scope,day:batch.day,proof:batch.tagProof,cursor,
-      changes:[...edits].map(([style,v])=>({style,role:v.role,features:v.features,...(v.review?{review:v.review}:v.empty?{empty:true}:{})}))};
+      changes:[...edits].map(([style,v])=>({style,role:v.role,features:v.features,...(v.review?{review:v.review}:v.empty?{empty:true}:v.resolved?{resolved:true}:{})}))};
   }
   const exact=(v,keys)=>!!v&&Object.getPrototypeOf(v)===Object.prototype&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
   function read(batch,data,existing=new Map(),forTagsOnly=false){
@@ -182,17 +268,19 @@ function makeStyleTags(){
     const valid=new Map(batch.cards.filter(reviewable).map(c=>[c.款号,c])),seen=new Set(),merged=new Map(existing);
     if(data.cursor!==''&&!valid.has(data.cursor))throw Error('打标进度中的停留款号无效。');
     for(const item of data.changes){
-      if(!exact(item,item?.review?['style','role','features','review']:item?.empty===true?['style','role','features','empty']:['style','role','features'])||!valid.has(item.style)||seen.has(item.style)||
+      const expectedKeys=item?.review?['style','role','features','review']:item?.empty===true?['style','role','features','empty']:item?.resolved===true?['style','role','features','resolved']:['style','role','features'];
+      if(!exact(item,expectedKeys)||!valid.has(item.style)||seen.has(item.style)||
         !(item.role===''||roles.includes(item.role))||!validFeatures(item.features))throw Error('打标文件含重复款号、未经确认的标签或已有角色的款式。');
       const c=valid.get(item.style);
       if(!c.补标原因&&item.role!==c.款式角色)throw Error('打标文件不能更改原表角色。');
-      if(item.empty&&(!eligible(c)||item.features.length))throw Error('留空记录与原表不符。');
+      if(item.empty&&(!(eligible(c)||c.特征待核)||item.features.length))throw Error('留空记录与原表不符。');
+      if(item.resolved&&(!c.特征待核||!item.features.length))throw Error('特征复核确认与原表待核状态不符。');
       if(item.review&&(!eligible(c)||!validReview(item.review,!!item.review.draft)||item.review.draft&&item.features.length))
         throw Error('打标进度中的图片建议或复核状态无效。');
       const prior=merged.get(item.style);
-      if(prior&&(prior.role!==item.role||!unique(prior.features,item.features)||prior.empty!==item.empty||JSON.stringify(prior.review)!==JSON.stringify(item.review)))
+      if(prior&&(prior.role!==item.role||!unique(prior.features,item.features)||prior.empty!==item.empty||prior.resolved!==item.resolved||JSON.stringify(prior.review)!==JSON.stringify(item.review)))
         throw Error('已有打标与文件不一致，未覆盖本次选择。');
-      seen.add(item.style);update(c,merged,{role:item.role,features:item.features,...(item.review?{review:item.review,basis:basis(c)}:item.empty?{empty:true,basis:basis(c)}:{})});
+      seen.add(item.style);update(c,merged,{role:item.role,features:item.features,...(item.review?{review:item.review,basis:basis(c)}:item.empty?{empty:true,...(eligible(c)?{basis:basis(c)}:{})}:item.resolved?{resolved:true}:{})});
     }
     return merged;
   }
@@ -201,7 +289,7 @@ function makeStyleTags(){
     const edits=read(result,data);
     return {...result,cards:result.cards.map(c=>project(c,edits))};
   }
-  return {features,roles,label,columns,extract,collect,fill,base,current,advance,update,project,counts,matrix,identify,file,read,apply,
+  return {features,roles,label,columns,extract,collect,fill,base,current,advance,update,project,counts,statusSummary,featureVector,matrix,identify,file,read,apply,
     inputs,basis,eligible,reviewable,done,decide,featurePending,featureCounts,widths,validReview,verdict};
 }
 if(typeof module!=='undefined')module.exports={makeStyleTags};
