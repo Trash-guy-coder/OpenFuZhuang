@@ -9,6 +9,8 @@ export const one=(id)=>{
   Object.assign(special,{用量口径:'实耗',结批状态:'已结批',分母口径:'合格成衣件数',文件摘要:'a'.repeat(64),
     日期口径:'销售日期',销售口径确认:'已核实',特征填写方式:'完整标注',实际加工厂代号:'F1',合格成衣件数:'1',领料量:'2',销售数量:'3',净销售数量:'2'});
   const value=k=>special[k]||({'日期':'2026-09-01','日期时间':'2026-09-01 11:00:00','日期或日期时间':'2026-09-01','非负数':'1','数值':'1','十进制金额':'21.00'}[db.fields[k].type]||'ABC1');
+  if(id==='C05')Object.assign(special,{审核状态:'待审',问题:'可以机洗吗？',草拟答复:'请先核对洗标'});
+  if(id==='L05')Object.assign(special,{来源时间点:'01:23',复核状态:'已复核'});
   if(id!=='T02')special.单位='件';
   const keys=s.basis?s.fields.filter(k=>k!=='统计口径'):s.fields;
   return Papa.unparse([keys,keys.map(value)]);

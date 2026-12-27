@@ -768,6 +768,20 @@ test('丢弃个人列后仍检查混合品牌、重复表头、凭据和歧义�
   }
 });
 
+test('客户款号只供人工核对，客户身份、订单及拼接列仍在预览前丢弃',async()=>{
+  const raw='客户款号,客户名称,客户姓名,客户电话,客户地址,客户编号,客户订单号,客户款号备注,SKU编码,颜色,尺码,订单\nK01,private1,private2,private3,private4,private5,private6,private7,SKU1,蓝,M,private8';
+  const f=await inspectErpFile('other','csv',Buffer.from(raw));
+  const sheet=prepareErpFile(f).sheets[0];
+  assert.equal(sheet.discarded,8);
+  assert.equal(f.choices[0].records,undefined);
+  assert.deepEqual(sheet.options.map(x=>[x.col,x.label,x.sku]),[['A','客户款号',false],['I','SKU编码',true]]);
+  assert.doesNotMatch(JSON.stringify(f.choices),/private|客户(?:名称|姓名|电话|地址|编号|订单号|款号备注)/);
+  assert.equal(confirmGoodsColumns(f,{confirm:true,sheet:1,style:0,sku:8,selected:[]}).kept,1);
+  const own=await inspectErpFile('local','csv',Buffer.from('款号,客户款号,SKU编码,颜色,尺码\nSELF,OTHER,S1,蓝,M'));
+  assert.equal(own.choices[0].records[0].values.款号,'SELF');
+  assert.equal(own.choices[0].view.discarded,undefined);
+});
+
 test('隐私列在自动识别和手工选列前丢弃，不能影响 ERP 判断或变成候选、图片和判重依据',async()=>{
   const input='款式编码,订单编号,商品编码,客户姓名,颜色规格\nT1,货品编号,X,商家编码,颜色:蓝;尺码:L';
   const auto=await inspectErpFile('local','csv',Buffer.from(input));

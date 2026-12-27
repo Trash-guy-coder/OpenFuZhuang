@@ -133,6 +133,8 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     assert(s?.zone==='common'&&r.status==='ok'&&r.zone==='common'&&plain(r.values)&&!r.errors?.length&&
       !r.frozen&&!r.redacted&&Object.entries(r.values).every(([k,v])=>s.fields.includes(k)&&(v===null||typeof v==='string'&&!unsafeValue(v,db.fields[k].type==='标识文本',k))),'仅允许已核对的普通业务资料入库。');
     assert(s.req.every(k=>r.values[k])&&(!s.either.length||s.either.some(k=>r.values[k])),'款式库记录缺少标识。');
+    if(s.id==='C02')assert(cat.approvedAnswer(r.values.审核状态),'请先人工审核答复。');
+    if(s.id==='C05')assert(!r.values.草拟答复&&r.values.审核状态==='待审','待审问题不能带入答复草稿。');
     if(r.firstMatch!==undefined)assert(['auto','rule','unbound','unknown'].includes(r.firstMatch),'首次配款判定无效。');
     if(r.chosen)assert(safe(r.chosen.style)&&r.chosen.style,'无效的人工配款。');
   }

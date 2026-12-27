@@ -22,6 +22,11 @@ function makeCatalog(db, kit) {
     const t=compact(v).trim();
     return String(v).length>1200||hasPrivate(v,id)||formula.test(t)&&!/^--?$/.test(t)||/^[\s\uFEFF]*[＝＋＠]/.test(v);
   }
+  // 用于手写交接说明和人工摘录，避免链接、凭据、身份和整段对话进入看板或业务记录。
+  function unsafeNote(value){
+    const t=compact(value).trim();
+    return unsafeValue(value)||/[\r\n]|[\\@]|(?:^|\s)\/\/|(?:[a-z0-9-]+\.)+(?:[a-z]{2,})(?=\b|\/)|(?:^|[^a-z])(?:sk-|ghp_|cli_|bearer\b|cookie|token|secret|password|authorization|(?:api|access|app)[ _-]?key)|密码|口令|密钥|凭据|验证码|身份证|手机号|电话号码|联系(?:人|方式)|微信号|订单号|客户(?:姓名|名称|编号|手机|电话)|买家(?:昵称|姓名|账号|编号)|聊天(?:原文|记录)|(?:姓名|手机|电话|微信|地址|买家|用户|客服|顾客|客户|卖家|昵称|账号|工号|QQ)\s*[:：]/i.test(t);
+  }
   // 只放行完整匹配的汇总标题。会员卡号、买家订单、个人绩效等明细仍隔离。
   const aggregateHeads=new Set(['采购订单编号','采购订单号','生产订单号','生产订单编号','支付买家数','成交买家数','成交客户数',
     ...Object.entries(db.aliases.I02||{}).flatMap(([k,names])=>[k,...names]).filter(v=>v.includes('会员'))].map(fold));
@@ -162,6 +167,11 @@ function makeCatalog(db, kit) {
        part.data[h].c.some(x=>typeof x==='string'&&personalDetail.test(fold(x).replace(/[_·\-（）()]/g,'')))){
       errors.push('请在原系统按岗位、门店或商品汇总后重新导出，不能使用个人或订单明细');
     }
+    if(['C05','L05','C02'].includes(s.id)&&part.data[h].c.some(x=>typeof x==='string'&&
+      (personalDetail.test(fold(x))||/聊天|会话内容|买家|收件|昵称|顾客姓名|客户名称|旺旺|微信号|订单号|身份证|手机号|电话号码|联系方式|录音|弹幕/.test(fold(x)))))
+      errors.push('请只交匿名整理结果，去掉聊天、个人和订单明细');
+    if(s.id==='C02'&&['草拟答复','线索','出现次数'].some(k=>hit('C05',k)))
+      errors.push('待审问题不能作已审答复，请主管审核后单独整理 C02');
     if(s.id==='W01'&&!hit('W01','调拨数量')&&hit('W02','申请调拨总数'))errors.push('单头总数不能分摊到色码，请取调拨明细数量');
     if(s.id==='R01'&&headings.has('商品销售件数')&&!hit('R01','销售件数'))errors.push('商品销售件数可能已扣退货，请核实口径并按净售或正销明细导出');
     return errors;
@@ -345,7 +355,7 @@ function makeCatalog(db, kit) {
     if(p.amb?.some(k=>s.fields.includes(k)&&!all.includes(k)))errors.push('请确认多义列 · '+p.amb.filter(k=>!all.includes(k)).join('、'));
     return [...new Set(errors)];
   }
-  return {tags,recordKeys:kit.recordKeys,reviewDay:kit.reviewDay,reasonLabel,assert,plain,own,fold,compact,unsafeValue,hasPrivate,safeLabel,codeOk,context,headersOf,examplesFor,
+  return {tags,recordKeys:kit.recordKeys,reviewDay:kit.reviewDay,approvedAnswer:kit.approvedAnswer,reasonLabel,assert,plain,own,fold,compact,unsafeValue,unsafeNote,hasPrivate,safeLabel,codeOk,context,headersOf,examplesFor,
     views,photoKinds,photoOrder,photoKind,maxPerStyle,detailLimit,photoProblem,repeatable,compatibleView,exactView,viewFor,canonicalView,legacyView,pictureTable,genericImage,catalog,zoneNames,defaults,auto,suggest,conflict,verify,reasonPair,columnIndexes};
 }
 if(typeof module!=='undefined')module.exports={makeCatalog};

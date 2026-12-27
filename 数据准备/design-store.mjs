@@ -155,6 +155,9 @@ export async function saveSnapshot(j,signal){
   syncDesignCounts(j.receipt,j.data);
   j.latest=await publish(j,'清洗',signal,async write=>{
     j.book=await write('款式清洗.xlsx',snapshotBook(j.data,original));
+    if(!j.standalone&&!j.receipt.design.pending)
+      await write('设计入库.json',JSON.stringify({format:'ofz-design-import/1',day:j.receipt.day,report:j.receipt.report,
+        file:{name:'款式清洗.xlsx',...j.book}})+'\n');
     await write('款式清洗.json',JSON.stringify(mergedData(j.data))+'\n');
     if(!j.standalone&&!j.receipt.design.pending)
       await write('设计开发_回执_'+j.id.slice(-8)+'.json',JSON.stringify(j.receipt,null,2)+'\n');

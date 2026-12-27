@@ -45,7 +45,9 @@ sel=['build.mjs','navigation.mjs','共用导航.css','core.js','feishu.mjs','run
 sel.extend(["choose.mjs","collect.mjs","commerce.mjs","connectors.test.mjs","office.mjs","ReadData.cmd","transport.mjs","xlsx_reader.py","连接器说明.md","示例/从本地读评审.json","示例/抖店商品日表.csv","示例/抖店商品日表.json","示例/淘系商品日表.csv","示例/淘系商品日表.json"])
 standards=json.loads((base/'数据准备'/'标准.json').read_text(encoding='utf8'))
 sel.extend('部门清单/'+d['file'] for d in standards['departments']+standards['specialists'])
+service_demo='示例/部门演练/05_客服与直播演练.xlsx'
 practice=['示例/部门演练/'+x+'.xlsx' for x in ('01_业务部门演练','02_财务演练_虚构','03_人事演练_虚构','04_单款复盘演练')]
+practice.append(service_demo)
 sel.extend(['部门演练.py','部门使用说明.txt',*practice])
 office_runtime=[
     'feishu-choose.mjs','feishu-readonly.mjs','飞书只读权限.json','飞书只读接入.md',
@@ -234,7 +236,8 @@ package(work,'源码')
 agent=staging_dir('galaxy-assistant-')
 for name in assistant_files:
     shutil.copyfile(work/name,agent/name)
-for name in office_runtime+['标准.json','core.js','reports.js','feishu.mjs','collect.mjs','commerce.mjs','office.mjs','metrics.mjs','transport.mjs']:
+# 企业AI准备.md 引用的演练表随助手、办公取数和免安装包保留相同相对路径。
+for name in office_runtime+[service_demo,'标准.json','core.js','reports.js','feishu.mjs','collect.mjs','commerce.mjs','office.mjs','metrics.mjs','transport.mjs']:
     (agent/'数据准备'/name).parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(work/'数据准备'/name,agent/'数据准备'/name)
 allowed={'agent.mjs','agent-columns.mjs','agent-inference.mjs','agent-review.mjs','agent-pixels.mjs','助手预览.py','助手操作说明.md','批量.mjs',
@@ -297,6 +300,7 @@ guide=guide.replace('已有本机原表就直接按下文整理。','原表和�
     '管理员接入条件见「数据准备/办公取数.md」。请遵守 LICENSE。',
     encoding='utf-8-sig',newline='\r\n')
 def check_office(folder,node='node'):
+    assert (folder/'数据准备'/service_demo).read_bytes()==(work/'数据准备'/service_demo).read_bytes()
     for opt in ['--config','--check']:
         probe=subprocess.run([node,'办公取数.mjs',opt],cwd=folder,stdout=subprocess.PIPE,check=True)
         payload=json.loads(probe.stdout)

@@ -312,7 +312,7 @@ async function load(files,demo=false,example='',office=null){
   const typed=!add&&batch.step===1&&$('taskPrompt')?.value.trim();
   const wanted=typed&&assistant.interpret(typed);
   if(!demo&&!files.length)return;
-  const data=await rpc('load',{files:demo?null:fileList(files),demo,add},'正在本机读取表格');
+  const data=await rpc('load',{files:demo?null:fileList(files),demo,add,task:office?.task},'正在本机读取表格');
   const n=add?batch.info.length:0;
   if(!add){
     batch=fresh();lastTopic=null;taskDraft='';

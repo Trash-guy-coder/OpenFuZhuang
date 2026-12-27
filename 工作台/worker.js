@@ -117,7 +117,7 @@ async function invoke(msg){
       if(msg.demo&&desk.book())throw Error('请先锁定当前品牌库，再进入练习。');
       const next=msg.demo?GALAXY_DEMO.map(f=>({name:f.name,bytes:f.png?Uint8Array.from(atob(f.png),x=>x.charCodeAt(0)):new TextEncoder().encode(f.text)})):
         msg.files;
-      const parsed=await intake.loadBatch(next,msg.add?parts:[],{book:desk.book()});
+      const parsed=await intake.loadBatch(next,msg.add?parts:[],{book:desk.book(),task:msg.task});
       const updated={};
       for(const p of parsed)if(!msg.add||!plans[p.id])updated[p.id]=await learned.understand(p,desk.book()?.rules);
       if(msg.add)Object.assign(updated,plans);

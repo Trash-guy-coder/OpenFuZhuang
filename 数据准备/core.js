@@ -182,6 +182,7 @@ function createKit(db) {
       matched,development:development.length,unmatched:unmatched.length,missingWhy};
     return {manifest,tables:{B02,D01},cards,development,unmatched,issues};
   }
-  return {decode,parse,headers,run,stamp,unsafe,imageDigest,recordKeys,reviewDay,isNetSalesBasis};
+  const approvedAnswer=status=>['已审','已审核','审核通过','通过','已通过','已批准'].includes(status);
+  return {decode,parse,headers,run,stamp,unsafe,imageDigest,recordKeys,reviewDay,isNetSalesBasis,approvedAnswer};
 }
 if(typeof module!=='undefined') module.exports={createKit};

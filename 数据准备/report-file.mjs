@@ -50,6 +50,8 @@ export function colText(index){
   return s;
 }
 const blocked=/手机|联系方式|电话|地址|身份证|收货人|收件|姓名|银行|买家账号|买家昵称|会员卡|工号|邮箱|姓名|个人微信|旺旺|快递单号|运单号|订单编号|订单号|订单id|订单明细|订单编码|客户(?:名称|姓名|电话|编号|id)|密码|密钥|工资|薪资|token|secret|cookie|password|email|phone|mobile|authorization|(?:api|access|app)key|(?:buyer|customer|member|order|user)(?:name|id|number|no|account)/i;
+// 只允许整列标题精确匹配。客户编号、订单、联系方式和附加说明仍属隐私列。
+export const customerStyle=label=>/^客户(?:款号|款式编号|款式编码|货号)$/.test(st.fold(label));
 export function sensitiveHeader(row){
   return row.some(cell=>{
     const k=st.fold(cell).replace(/[_·-]/g,'');

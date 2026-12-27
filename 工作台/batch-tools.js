@@ -50,6 +50,36 @@ async function verifyOfficeBatch(marker,tables,sha){
   if(count!==receipt.read)fail();
   return {day:receipt.day,demo:receipt.demo,read:count,legacy};
 }
+// 任务批次只从固定位置取普通区工作簿。清单里的路径、原始资料库、受限工作簿和附件一律不读取。
+function taskSelection(inside){
+  const top=name=>inside.filter(x=>x.depth===2&&x.file.name===name);
+  const design=top('设计入库.json'),markers=top('本批完成.json');
+  if(!design.length&&!markers.length)return null;
+  const archive=inside.filter(x=>x.depth===3&&x.path.endsWith('/部门清洗/业务资料.xlsx'));
+  const local=top('业务资料.xlsx'),merged=top('款式清洗.xlsx');
+  if(!design.length&&!archive.length&&!local.length)return null;
+  const books=design.length?merged:[...local,...archive];
+  if(markers.length+design.length!==1||books.length!==1||inside.some(x=>/^\d+_(?:feishu|dingtalk|wecom)_.+_核对\.json$/.test(x.file.name)))
+    throw Error('请只选一份完整的部门结果文件夹。');
+  return {task:design.length?'design':archive.length?'archive':'local',marker:(design[0]||markers[0]).file,tables:[books[0].file]};
+}
+async function taskReceipt(selection){
+  const file=selection.marker.blob||selection.marker;
+  const fail=()=>{throw Error('请核对部门结果文件夹、普通区清单及批次日期。')};
+  if(!file.size||file.size>4*1024*1024)fail();
+  let marker;
+  try{marker=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()))}catch{fail()}
+  const kind=selection.task,archive=kind==='archive',design=kind==='design';
+  const expected=archive?'ofz-archive/1':design?'ofz-design-import/1':'ofz-local-report/1';
+  const proof=archive?marker?.filesIndex?.['部门清洗/业务资料.xlsx']:marker?.file;
+  const day=marker?.day,book=selection.tables[0];
+  if(marker?.format!==expected||!archive&&proof?.name!==book.name||archive&&marker.demo!==false||
+      !archive&&typeof marker.report!=='string'||typeof proof?.sha!=='string'||!/^[a-f0-9]{64}$/.test(proof.sha)||
+      proof.size!==undefined&&proof.size!==(book.blob||book).size||
+      typeof day!=='string'||!/^20\d\d-\d\d-\d\d$/.test(day)||!Number.isFinite(Date.parse(day))||
+      !new Date(day).toISOString().startsWith(day))fail();
+  return {day,demo:false,task:{kind,sha:proof.sha,report:archive?'':marker.report,rows:kind==='local'?marker.summary?.ok:null}};
+}
 // 这里只检查文件元数据。先让用户确认范围，再把选中的 File 传给工作线程。
 function planIntake(files){
   if(files.length>40036)throw Error('文件过多，请按品牌或波段分批。');
@@ -73,7 +103,7 @@ function planIntake(files){
   inside.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
   if(inside.some(f=>f.file.name==='本批完成.json'&&f.depth>2))
     throw Error('请进入办公取数目录，只选其中一个批次文件夹。');
-  const office=officeSelection(inside.filter(f=>f.depth===2).map(f=>f.file));
+  const office=taskSelection(inside)||officeSelection(inside.filter(f=>f.depth===2).map(f=>f.file));
   if(office){
     if(plain.length||new Set(inside.map(f=>f.path.split('/')[0])).size!==1)
       throw Error('办公取数每次只选一个批次。先整理报表，再补款图。');
@@ -121,4 +151,4 @@ function findStyleCards(cards,query,{album=false,filter=''}={}){
   const positions=exact.concat(prefix,partial);
   return {positions,target:q&&(exact.length===1||positions.length===1)?positions[0]:null};
 }
-if(typeof module!=='undefined')module.exports={planIntake,findStyleCards,officeReports,officeFilename,officeSelection,verifyOfficeBatch};
+if(typeof module!=='undefined')module.exports={planIntake,findStyleCards,officeReports,officeFilename,officeSelection,verifyOfficeBatch,taskReceipt};

@@ -1,13 +1,14 @@
-// 看板只保留本机企业设置、任务与计数。文件位于个人设置目录，独立于可变的资料保存位置。
+// 看板在个人设置目录保留企业设置、计数和负责人交接说明，回执另行按白名单校验。
 import {join,dirname,basename,isAbsolute,resolve} from 'node:path';
 import {readFile,writeFile,rename,unlink,lstat,realpath,mkdir,rmdir,readdir} from 'node:fs/promises';
 import {rootDir,safeDir} from './office-batch.mjs';
 import {only} from './office-records.mjs';
 import {check,IntakeError} from './transport.mjs';
-import {isKey,key,shortLabel,recommend,definition,ticket,checkTicket,sameTask,checkReceipt,progress,summarize,viewTask} from './prep-model.mjs';
+import {isKey,key,shortLabel,recommend,definition,ticket,checkTicket,sameTask,checkReceipt,progress,summarize,viewTask,roles,validExperience} from './prep-model.mjs';
 
 const storeName='AI准备.local.json';
-const legacy='ofz-board/1',format='ofz-board/2';
+const legacy='ofz-board/1',v2='ofz-board/2',format='ofz-board/3';
+const materials=new Set(roles.flatMap(r=>r.choices.map(x=>x.id)));
 const maxBytes=16*1024*1024;
 const initial=()=>({cycle:'first',due:''});
 function schedule({cycle,due}){
@@ -32,41 +33,54 @@ const validName=x=>shortLabel(x)&&!!x.trim()&&x.trim()===x;
 function validate(s){
   const old=s.format===legacy;
   const ids=new Set();
-  check(only(s,['format','rev','current','groups'])&&(old||s.format===format)&&isKey(s.rev)&&isKey(s.current)&&
+  const current=s.format===format;
+  check(only(s,['format','rev','current','groups'])&&(old||current||s.format===v2)&&isKey(s.rev)&&isKey(s.current)&&
     Array.isArray(s.groups)&&s.groups.length>0&&s.groups.length<=24&&groupOf(s),invalid);
   for(const g of s.groups){
     const fields=['id','name','channels','origins','tasks'];
+    if(current)fields.push('excluded');
     check(only(g,old?fields:[...fields,'schedule','history'])&&isKey(g.id)&&!ids.has(g.id)&&validName(g.name),invalid);
     ids.add(g.id);
     recommend(g.channels,g.origins);
+    if(g.excluded!==undefined)check(Array.isArray(g.excluded)&&g.excluded.every(id=>materials.has(id))&&
+      new Set(g.excluded).size===g.excluded.length,invalid);
     if(!old){
       check(Array.isArray(g.history),invalid);
       validateSchedule(g.schedule);
       for(const round of g.history){
         check(only(round,['schedule','tasks']),invalid);
         validateSchedule(round.schedule);
-        validateTasks(round.tasks,ids,false);
+        validateTasks(round.tasks,ids,false,current);
       }
     }
-    validateTasks(g.tasks,ids,old);
+    validateTasks(g.tasks,ids,old,current);
   }
   return s;
 }
-function validateTasks(tasks,ids,old){
-  check(Array.isArray(tasks)&&tasks.length<=40&&tasks.some(t=>t.enabled),invalid);
+function validateTasks(tasks,ids,old,current){
+  const extra=current?['experience','stored']:[];
+  check(Array.isArray(tasks)&&tasks.length<=roles.reduce((n,r)=>n+r.choices.length,0)&&tasks.some(t=>t.enabled),invalid);
   const used=new Set();
   for(const t of tasks){
-    check(only(t,old?taskProps:[...taskProps,'submissions'])&&isKey(t.id)&&!ids.has(t.id)&&shortLabel(t.owner,16)&&
+    check(only(t,old?taskProps:[...taskProps,'submissions',...extra])&&isKey(t.id)&&!ids.has(t.id)&&shortLabel(t.owner,16)&&
       ['enabled','started','trace','answer','external'].every(k=>typeof t[k]==='boolean')&&
       Array.isArray(t.seen)&&t.seen.length<=2048&&t.seen.every(isKey)&&(!t.enabled||!used.has(t.team)),invalid);
-    ids.add(t.id);definition(t.team,t.report);
+    ids.add(t.id);
+    const {spec}=definition(t.team,t.report);
+    const validateReview=item=>{
+      if(current&&item.answer)check(item.experience===null||validExperience(item.experience),invalid);
+      else check(item.experience===undefined,invalid);
+      if(item.stored!==undefined)check(item.stored===true&&item.answer&&!spec.restricted,invalid);
+    };
+    validateReview(t);
     if(t.enabled)used.add(t.team);
     if(t.result!==null){checkReceipt(t.result,t);check(t.started&&t.seen.includes(t.result.batch),invalid)}
     if(t.submissions!==undefined){
       check(t.result&&Array.isArray(t.submissions)&&t.submissions.length<t.seen.length,invalid);
       const batches=new Set([t.result.batch]);
       for(const item of t.submissions){
-        check(only(item,['result','external','trace','answer'])&&['external','trace','answer'].every(k=>typeof item[k]==='boolean'),invalid);
+        check(only(item,['result','external','trace','answer',...extra])&&['external','trace','answer'].every(k=>typeof item[k]==='boolean'),invalid);
+        validateReview(item);
         const {batch}=checkReceipt(item.result,t);
         check(t.seen.includes(batch)&&!batches.has(batch)&&(!item.answer||item.trace)&&(!item.trace||progress(item).qualified),invalid);
         batches.add(batch);
@@ -97,14 +111,18 @@ async function load(root,locked=false){
     bytes=await readFile(path);
     state=validate(JSON.parse(bytes.toString('utf8')));
   }catch{throw new IntakeError(invalid)}
-  if(state.format!==legacy||!locked)return state;
+  if(state.format===format||!locked)return state;
   // 仅在持锁重读后升级。备份原字节，拒绝覆盖或跟随已有的备份文件。
-  const backup=join(root,'AI准备.local.v1-'+key()+'.bak');
+  const backup=join(root,'AI准备.local.v'+state.format.at(-1)+'-'+key()+'.bak');
   try{
     await writeFile(backup,bytes,{flag:'wx',mode:0o600,flush:true});
     check((await readFile(backup)).equals(bytes),invalid);
   }catch{throw new IntakeError('旧看板备份失败，原文件未改动。请核对设置目录权限和磁盘空间。')}
-  for(const g of state.groups)Object.assign(g,{schedule:initial(),history:[]});
+  for(const g of state.groups){
+    if(state.format===legacy)Object.assign(g,{schedule:initial(),history:[]});
+    for(const round of [...g.history,g])for(const t of round.tasks)
+      for(const item of [t,...t.submissions||[]])if(item.answer)item.experience=null;
+  }
   state.format=format;
   return validate(state);
 }
@@ -115,7 +133,14 @@ const closedRound='这是已归档轮次的任务，请使用本轮任务单。'
 export function nextRound(s,options){
   const g=groupOf(s),next=schedule(options);
   check(g,missing);
-  const assignments=g.tasks.filter(t=>t.enabled).map(({team,report,owner})=>({team,report,owner}));
+  const tasks=summarize(g).tasks,picks=options.picks??tasks.map(t=>({team:t.team,report:t.next.report}));
+  check(Array.isArray(picks)&&picks.length===tasks.length,'请逐岗核对下一轮资料。');
+  const assignments=tasks.map(t=>{
+    const pick=picks.find(p=>p?.team===t.team);
+    check(only(pick,['team','report'])&&!g.excluded?.includes(pick.report),'请先恢复适用资料，或暂停该岗位。');
+    definition(t.team,pick.report);
+    return {team:t.team,report:pick.report,owner:t.assignee};
+  });
   g.history.push({schedule:g.schedule,tasks:g.tasks});
   g.schedule=next;g.tasks=[];
   const {id,name,channels,origins}=g;
@@ -166,15 +191,18 @@ export function configure(s,o){
   }
   return g.tasks.filter(t=>t.enabled).map(t=>({...t,schedule:g.schedule,number:g.history.length+1}));
 }
+function resetReview(t){
+  t.trace=false;t.answer=false;delete t.experience;delete t.stored;
+}
 function applyReceipt(t,r,external){
   checkReceipt(r,t);
   check(!t.seen.includes(r.batch),'这份回执已经登记过，请勿重复导入。');
   if(t.result){
     const {result,trace,answer,external}=t;
-    (t.submissions??=[]).push({result,trace,answer,external});
+    (t.submissions??=[]).push({result,trace,answer,external,...(answer?{experience:t.experience}:{}),...(t.stored?{stored:true}:{})});
   }
   t.seen.push(r.batch);
-  t.started=true;t.trace=false;t.answer=false;
+  t.started=true;resetReview(t);
   t.external=external;t.result=r;delete t.local;
 }
 // 不让异常退出遗留的锁永久阻塞看板。先建含唯一标记的目录，再原子改名。
@@ -213,7 +241,7 @@ export async function boardLock(dir){
 export function createLedger(root,signal){
   async function read(){
     const state=await load(root);
-    if(state.format!==legacy)return state;
+    if(state.format===format)return state;
     // 并发打开时先抢锁再重读，已升级的文件不再备份。
     return (await change(undefined,()=>{},null,true)).state;
   }
@@ -279,14 +307,14 @@ export function createLedger(root,signal){
           const prev=t.result,next=checkReceipt(r,t);
           check(['day','origin','read','skip','missing'].every(k=>next[k]===prev[k])&&next.issues-(next.design.conflicts||0)<=prev.issues-(prev.design.conflicts||0)&&
             next.design.noCode<=prev.design.noCode&&next.design.done>=prev.design.done&&next.design.existing>=prev.design.existing,stale);
-          t.result=next;t.trace=false;t.answer=false;
+          t.result=next;resetReview(t);
           return;
         }
         const newlyFound=t.result.design.conflicts===undefined?r.design.conflicts||0:0;
         const next=checkReceipt({...t.result,issues:t.result.issues+newlyFound,design:r.design},t);
         check(t.result.design.total===next.design.total&&t.result.design.existing===next.design.existing&&
           (t.result.design.conflicts||newlyFound)===(next.design.conflicts||0)&&t.result.design.noCode===next.design.noCode&&next.design.done>=t.result.design.done,stale);
-        t.result=next;t.trace=false;t.answer=false;
+        t.result=next;resetReview(t);
       });
     },
     async output(id,batch){
@@ -295,11 +323,31 @@ export function createLedger(root,signal){
       const {path,sha,size}=t.local;
       return {folder:path,proof:{folder:{sha,size}}};
     },
-    async review(rev,id,batch,trace,answer){
+    async exclude(rev,report,excluded){
+      return change(rev,s=>{
+        const g=groupOf(s);
+        check(g&&materials.has(report)&&typeof excluded==='boolean',stale);
+        const ids=new Set(g.excluded);
+        if(excluded)ids.add(report);else ids.delete(report);
+        g.excluded=[...ids];
+      });
+    },
+    async stored(rev,id,batch,confirmed){
+      return change(rev,s=>{
+        const t=findTask(s,id);
+        check(t&&progress(t).passed&&t.result.batch===batch&&typeof confirmed==='boolean'&&!definition(t.team,t.report).spec.restricted,stale);
+        if(confirmed)t.stored=true;else delete t.stored;
+      });
+    },
+    async review(rev,id,batch,trace,answer,experience){
       check(typeof trace==='boolean'&&typeof answer==='boolean'&&(!answer||trace),'请先核对原始依据。');
       return change(rev,s=>{
         const t=findTask(s,id);
         check(t&&progress(t).qualified&&t.result.batch===batch,'本批还没有达到验收条件。');
+        if(answer){
+          check(validExperience(experience),'请填写一句答案（160 字内）和出处（80 字内），不要写个人资料、凭据或链接。');
+          t.experience=experience;
+        }else resetReview(t);
         t.trace=trace;t.answer=answer;
       });
     },

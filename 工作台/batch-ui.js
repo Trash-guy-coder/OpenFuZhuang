@@ -50,17 +50,18 @@ function showIntake(plan){
   if(supplement&&!archives.length&&!pictures.length)throw Error('这批资料已整理。这里只能补充图片或图片 ZIP，未加入其他报表。');
   const options=(list,type)=>list.map((f,i)=>{
     const [,source,kind]=plan.office?f.name.split('_'):[];
-    const title=plan.office?({feishu:'飞书',dingtalk:'钉钉',wecom:'企业微信'}[source]+'　'+summaryName(kind)):selectionTitle(f,i),report=type==='sheet';
+    const title=plan.office&&!plan.office.task?({feishu:'飞书',dingtalk:'钉钉',wecom:'企业微信'}[source]+'　'+summaryName(kind)):selectionTitle(f,i),report=type==='sheet';
     const checked=plan.checked?.has(f)??(report?!/^Galaxy-.*-\d{4}-\d{2}-\d{2}-/i.test(f.name):
       !plan.folder||/图|款照|照片|photo|image/i.test(f.name));
     const size=f.size??f.blob?.size;
     return `<label class="intakeItem"><input type="checkbox" data-pick-file="${type}" data-position="${i}" ${checked?'checked':''} ${plan.office?'disabled':''}><span>${esc(title)}</span><small>${report?'报表':'图片 ZIP'}${size==null?'':' · '+bytesText(size)}</small></label>`;
   }).join('');
   const media=pictures.length?`<label class="intakeItem"><input type="checkbox" id="batchImages" ${plan.keepPictures===false?'':'checked'}><span>${fmt(pictures.length)} 张图片</span><small>${plan.folder?'含子目录':''}</small></label>`:'';
-  const noteText=plan.office?'按原批次顺序核对以下表格，保留品牌和截止日。不会重复导入 Excel、压缩包或其他文件。':
+  const noteText=plan.office?.task?'请确认批次和品牌。只读普通业务区标准明细，忽略受限文件和辅助页。整理后请预览冲突，点击「确认存入」才写库。':
+    plan.office?'按原批次顺序核对以下表格，保留品牌和截止日。不会重复导入 Excel、压缩包或其他文件。':
     (supplement?'保留表格和已核对的修正。换图后请重新确认受影响的图片特征。':'只选同一品牌的资料。请先去除个人信息，无需改文件名。')+
       (plan.folder?' 文件夹只读取第一层的报表和图片 ZIP，子目录只取图片。':'');
-  modal(plan.office?'确认办公取数批次':supplement?'只给当前批次补图':'核对这批资料',`${plan.problem?notice(plan.problem,true):''}<p>${noteText}</p>
+  modal(plan.office?.task?'确认部门结果批次':plan.office?'确认办公取数批次':supplement?'只给当前批次补图':'核对这批资料',`${plan.problem?notice(plan.problem,true):''}<p>${noteText}</p>
     ${supplement&&tables.length?notice('找到 '+tables.length+' 份报表，本次只补图，报表不会加入。',true):''}
     <div class="intakeList">${supplement?'':options(tables,'sheet')}${media}${options(archives,'archive')}</div>
     ${archives.length?'<small>ZIP 只用于原图。包内的报表请解压后单独选。</small>':''}
@@ -106,7 +107,7 @@ async function acceptIntake(){
     control.disabled=true;$('intakeCount').textContent='正在本机核对批次和行数…';
     try{
       const sha=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
-      const receipt=await verifyOfficeBatch(plan.office.marker,tables,sha);
+      const receipt=plan.office.task?await taskReceipt(plan.office):await verifyOfficeBatch(plan.office.marker,tables,sha);
       if(plan!==pendingIntake||!$('dialog').open)return;
       if(receipt.demo&&library)throw Error('请先锁定款式库，再打开办公取数演练。');
       plan.receipt=receipt;

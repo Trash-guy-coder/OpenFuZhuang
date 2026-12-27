@@ -51,6 +51,7 @@ function partFor(t){
 function match(part,team){
   const choices=[];
   for(const id of team.ids){
+    if(id==='C05'||id==='L05')continue;
     const p=st.auto(part,0,id);
     // 图片列在资料索引中按原记录管理，清洗器不把文件名当成款图。
     p.photos={};

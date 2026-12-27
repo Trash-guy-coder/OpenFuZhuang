@@ -8,7 +8,7 @@ import {isPriority,detectErp,erpNames,nativeAliases,vendorHeader,isMediaAddress,
 import {reviewErpFile} from './collect.mjs';
 import {check,IntakeError} from './transport.mjs';
 import {fileSource,maxErpFiles} from './report-sources.mjs';
-import {colText,inspectReport,cleanReports,sensitiveHeader} from './report-file.mjs';
+import {colText,inspectReport,cleanReports,sensitiveHeader,customerStyle} from './report-file.mjs';
 import {inspectErpPictures,bindErpPictures,pictureReferenceTable} from './erp-pictures.mjs';
 import {inspectStyleSheet,reviewStyleSheet} from './erp-style-sheet.mjs';
 
@@ -95,7 +95,7 @@ function inspect(part,names,confirmed){
   if(!candidates.length)return bad('未找到同一行的款号和 SKU。请导出单品明细，不使用条码代替。');
   if(candidates.length>1)return bad('有重复表头，请保留一行表头。');
   const {h,titles,map,doubles}=candidates[0],header=data[h].n;
-  if(titles.some(x=>!isMediaAddress(x)&&privateName.test(x))||sensitiveHeader(data[h].c.filter(x=>!isMediaAddress(x))))return bad('含个人、订单或登录相关列，请移除后再选。');
+  if(titles.some(x=>!isMediaAddress(x)&&!customerStyle(x)&&privateName.test(x))||sensitiveHeader(data[h].c.filter(x=>!isMediaAddress(x))))return bad('含个人、订单或登录相关列，请移除后再选。');
   if(doubles.length)return bad(doubles.join('、')+'有多个候选列，需保留唯一的原列。');
   if(!('原规格' in map||'颜色' in map||'尺码' in map))return bad('缺少颜色、尺码或规格，需导出具体的单品明细。');
   if(part.lastMergeRow>=header)return bad('明细含合并单元格，请在 ERP 展开单品再导出。');
@@ -132,17 +132,17 @@ function discardPrivate(part,provider,names){
   const h=part.data.slice(0,headerLimit).findIndex(({c})=>{
     if(vendorHeader(provider,c))return true;
     const keys=c.map(st.fold);
-    return keys.some(k=>ids.some(f=>names[f].has(k))||uncertain.has(k)||k==='货号/款号')&&
+    return keys.some(k=>ids.some(f=>names[f].has(k))||uncertain.has(k)||customerStyle(k)||k==='货号/款号')&&
       keys.some(k=>['颜色','尺码','原规格'].some(f=>names[f].has(k))||/主图|图片|款图/.test(k));
   });
   if(h<0)return 0;
   const drop=new Set();
   let forbidden=false;
   for(const [i,cell] of part.data[h].c.entries()){
-    if(isMediaAddress(cell))continue;
+    if(isMediaAddress(cell)||customerStyle(cell))continue;
     const k=st.fold(cell).replace(/[_·\s-]/g,'');
     if(credentials.test(k)){forbidden=true;drop.add(i);continue}
-    if(privateName.test(k)||sensitiveHeader([cell,k])||
+    if(privateName.test(k)||sensitiveHeader([cell,k])||/^(?:订单|订单记录|订单信息)$/.test(k)||
       /顾客|收件|收货|证件号码|微信号|个人信息|买方|寄件|订单备注|订单明细|订单流水号|客户|用户昵称|邮寄|buyer|recipient|consignee|receiver|openid|unionid/.test(k))drop.add(i);
   }
   if(!drop.size)return 0;
@@ -154,9 +154,10 @@ function offer(part,names,problem){
   const candidates=[];
   for(let h=0;h<Math.min(headerLimit,part.data.length-1);h++){
     const cells=part.data[h].c,titles=cells.map(st.fold);
-    if(sensitiveHeader(cells.filter(x=>!isMediaAddress(x)))||titles.some(k=>!isMediaAddress(k)&&privateName.test(k))||part.lastMergeRow>=part.data[h].n||
+    if(sensitiveHeader(cells.filter(x=>!isMediaAddress(x)))||titles.some(k=>!isMediaAddress(k)&&!customerStyle(k)&&privateName.test(k))||part.lastMergeRow>=part.data[h].n||
       !['颜色','尺码','原规格'].some(f=>titles.some(k=>names[f].has(k))))continue;
     const options=titles.flatMap((k,i)=>{
+      if(customerStyle(k))return [{i,label:k,col:colText(i+(part.offset||0)),style:true,sku:false}];
       if(!uncertain.has(k)&&!ids.some(f=>names[f].has(k)))return [];
       const label=st.safeLabel(cells[i]);
       if(!label)return [];
@@ -170,7 +171,7 @@ function offer(part,names,problem){
   if(candidates.length!==1)return problem;
   const {h,options}=candidates[0];
   return {part,resolveAt:h,view:{...problem.view,header:part.data[h].n,options,
-    why:'需要核实哪列代表整款、哪列代表单个颜色尺码。'}};
+    why:options.some(o=>customerStyle(o.label))?'客户款号仅供核对。经确认与企业整款编号一致时才可选作款号。':'需要核实哪列代表整款、哪列代表单个颜色尺码。'}};
 }
 export function confirmGoodsColumns(file,o,clock=Date.now){
   check(o.confirm===true&&Array.isArray(o.selected)&&new Set(o.selected).size===o.selected.length&&

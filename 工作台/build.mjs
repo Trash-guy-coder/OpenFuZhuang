@@ -123,7 +123,7 @@ if(process.argv.includes('--standalone')){
   const entries={'LICENSE':await readFile(url('../LICENSE')),
     '00_先看这里.txt':await readFile(url('../数据准备/部门使用说明.txt'))};
   for(const form of forms)entries[(form.total?'':'部门清单/')+form.name]=Buffer.from(form.data,'base64');
-  for(const name of ['01_业务部门演练','02_财务演练_虚构','03_人事演练_虚构','04_单款复盘演练']){
+  for(const name of ['01_业务部门演练','02_财务演练_虚构','03_人事演练_虚构','04_单款复盘演练','05_客服与直播演练']){
     entries['虚构演练/'+name+'.xlsx']=await readFile(url('../数据准备/示例/部门演练/'+name+'.xlsx'));
   }
   const kit=Buffer.from(zipSync(entries,{level:0,mtime:new Date(2026,11,23)}));

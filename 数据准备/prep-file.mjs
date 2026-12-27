@@ -25,7 +25,7 @@ function inspect(part,report,allowKeys=false){
     possible.push({header,map,table:report,cols,keysOnly});
   }else for(let h=0;h<Math.min(12,part.data.length-1);h++){
     const p=st.auto(part,h,report);p.photos={};
-    if(p.table!==report)break;
+    if(p.table!==report||part.locked&&h>0)break;
     const headers=st.headersOf(part,h);
     if(p.amb.length||st.verify(part,p).length)continue;
     if(Object.entries(p.map).some(([k,i])=>i>=0&&st.conflict(k,headers[i],spec)))continue;

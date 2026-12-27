@@ -34,7 +34,8 @@ def audit_samples(temp):
     samples=temp/'逐表抽查'
     check('逐表生成公开样包','node',TEST/'逐表抽查.mjs',samples)
     bundles=sorted(samples.glob('*.zip'))
-    assert len(bundles)==64,'业务表数量变化，请检查新增类型及验收覆盖'
+    assert len(bundles)==66,'业务表数量变化，请检查新增类型及验收覆盖'
+    assert {'C05','L05'}<={p.stem for p in bundles},'缺少客服高频问题或直播讲解要点样包'
     check('独立复核',sys.executable,'-B',ROOT/'工作台/独立复核.py',*bundles,capture=True)
     n=links=0
     for path in bundles:
@@ -88,9 +89,14 @@ def main():
     parser=ArgumentParser(description=__doc__)
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument('--core',action='store_true',help='仅运行 Node 测试及逐表复核，免浏览器')
+    mode.add_argument('--samples-only',action='store_true',help='仅生成并独立复核公开样包和表内链接')
     mode.add_argument('--stress',action='store_true',help='另测 12 万行、4 万张图片、混合嵌图和跨批恢复')
     args=parser.parse_args()
     if not __debug__:parser.error('请关闭 Python 优化模式后运行，确保全部断言生效。')
+    if args.samples_only:
+        with TemporaryDirectory(prefix='ofz-ci-') as name:
+            audit_samples(Path(name))
+        return
     if not args.core:
         for name in ['index.html','工作台.html','款式打标.html','OpenFuZhuang.html']:
             if not (ROOT/name).is_file():

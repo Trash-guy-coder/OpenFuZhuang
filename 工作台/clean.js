@@ -176,8 +176,19 @@ function makeCleaner(db,kit,cat) {
       case 'M01':if(Number(v.库存量)<0)add(r,'负库存请回仓库核查，未改成零');break;
       case 'M03':if(!v.成本||!v.净收入||!v.渠道费)note(r,'财务项不齐，不估算利润');break;
       case 'C02':
-        if(!['已审','已审核','审核通过','通过','已通过','已批准'].includes(v.审核状态))add(r,'答复尚未确认审核通过');
+        if(!kit.approvedAnswer(v.审核状态))add(r,'答复尚未确认审核通过');
         if(v.失效日&&v.失效日<=ctx.day)add(r,'答复已失效');
+        break;
+      case 'C05':
+        v.审核状态||='待审';
+        if(v.审核状态!=='待审')add(r,'高频问题只收待审记录，审核后另交 C02');
+        if(v.出现次数&&!/^[1-9]\d*$/.test(v.出现次数))add(r,'出现次数需为正整数，没有统计时只填线索');
+        note(r,'待审问题，不能作为客服话术。草稿只供本机审核。');
+        break;
+      case 'L05':
+        if(!['待复核','已复核','待审','已审'].includes(v.复核状态))add(r,'复核状态请填待复核或已复核');
+        if(!/^(?:\d{1,3}:)?[0-5]?\d:[0-5]\d$/.test(v.来源时间点||''))add(r,'请用时:分:秒或分:秒标明来源时间点');
+        note(r,'只记录讲解内容，不推断成交原因。');
         break;
       case 'C03':
         if(+v.可复架量>+v.实检量||+v.实检量>+v.实退量)add(r,'应满足可复架量 ≤ 实检量 ≤ 实退量');
@@ -544,7 +555,7 @@ function makeCleaner(db,kit,cat) {
         for(const k of s.fields){
           if(k==='原因'&&split)continue;
           const raw=own(p.map,k)?row.c[p.map[k]]:p.fixed[k]??(s.basis&&k==='统计口径'?s.basis:'');
-          if(typeof raw==='string'&&unsafeValue(raw,isId(k),k)){
+          if(typeof raw==='string'&&(unsafeValue(raw,isId(k),k)||['C05','L05'].includes(s.id)&&cat.unsafeNote(raw))){
             rejected=true;
             if(s.keys.includes(k))original[k]=null;
           }else original[k]=raw;
@@ -592,6 +603,13 @@ function makeCleaner(db,kit,cat) {
           for(const k of s.keys)if(/^(?:单据合计|本页合计|本页小计|累计|总合计)$/i.test(r.values[k]||''))add(r,'疑似汇总行，不能与明细重复计入');
         }
         checkRow(s,r,options);
+        if(['C05','L05'].includes(s.id)&&action)assert(!Object.values(action.set).some(cat.unsafeNote),'请仅填写匿名整理结果。');
+        // 草稿只给负责人在 C05 核对页审阅，机器可用记录和款式库里不带草稿。
+        if(s.id==='C05'){
+          r.draft=r.values.草拟答复;
+          r.values.草拟答复=null;
+          if(r.delta)r.delta=r.delta.filter(x=>x.字段!=='草拟答复');
+        }
         if(r.frozen&&action)assert(false,'请回源修正公式、链接或错误值。');
         if(tagCols.length&&!r.skip&&!r.frozen&&!r.errors.length)tagInputs.set(id,cat.tags.extract(tagCols,row.c));
         if(titleCols.length===1){
@@ -599,7 +617,7 @@ function makeCleaner(db,kit,cat) {
           if(typeof name==='string'&&name.length<=80&&!unsafeValue(name)&&!r.errors.length&&!r.skip)r.tagName=name.trim();
         }
         const unused=options.forTagsOnly&&s.id==='D05'?[]:spare.map(j=>[labels[j],row.c[j]]);
-        variants.set(r,JSON.stringify([r.values,r.originalResult,unused]));
+        variants.set(r,JSON.stringify([r.values,r.originalResult,unused,r.draft]));
       }
     }
     const photoOnly=!parts.length&&parts.media?.loose.length&&options.book?.cards.size;

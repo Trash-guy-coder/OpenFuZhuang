@@ -4,14 +4,20 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,writeFile,realpath,rm,mkdir,readdir,rename} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,basename,dirname} from 'node:path';
-import {XLSX,studio} from '../工作台/node.mjs';
+import {XLSX,studio,db,sha} from '../工作台/node.mjs';
 import {recommend,roles,definition,checkReceipt,ticket,checkTicket,key,receipt,progress} from './prep-model.mjs';
 import {card} from './prep-card.mjs';
 import {createPreparation} from './prep-service.mjs';
 import {previewFile,fileLimit} from './prep-file.mjs';
 import {choiceFixture} from './office-archive-fixture.mjs';
 import {createOffice} from './office-service.mjs';
+import {planIntake,taskReceipt} from '../工作台/batch-tools.js';
+import {createLedger} from './prep-store.mjs';
+import {one} from '../工作台/test/标准样例.mjs';
+import {syncBuiltinESMExports} from 'node:module';
+import fs from 'node:fs/promises';
 
+const experience={text:'同款按色码逐行查找',source:'商品色码表第 2 行'};
 const modes={channels:['shop'],origins:['design','outsource']};
 const profile=(assignments=recommend(modes.channels,modes.origins))=>({...modes,id:'',name:'测试工作室',assignments});
 const csv=Buffer.from('款号,SKU编码,颜色,尺码\nA001,A0001,蓝色,M\nA001,A0002,蓝色,L');
@@ -60,6 +66,208 @@ test('按经营方式推荐起步任务，15 个岗位可单独选择，财务�
     const t=taskFor(spec.id),html=card(t).html;
     assert.deepEqual(checkTicket(loadTicket(html)),ticket(t));
     assert.doesNotMatch(html,/<script|<form|\shref=|https?:/i);
+  }
+});
+test('15 岗全部资料可派，56 种部门标准和单列打标不漏项，不扩大线上范围',async()=>{
+  const teams=[...db.departments].sort((a,b)=>a.center-b.center).concat(db.specialists);
+  const seen=new Set();
+  for(const role of roles){
+    const ids=teams[Number(role.team.slice(4))-1].ids;
+    assert.deepEqual(role.choices.filter(x=>x.id!=='DStyle').map(x=>x.id),ids);
+    for(const s of role.choices){
+      if(s.id==='DStyle')continue;
+      seen.add(s.id);
+      const t={id:key(),report:s.id,team:role.team};
+      assert.deepEqual(loadTicket(card(t).html),ticket(t));
+      assert.ok((await previewFile(t,'csv',Buffer.from(one(s.id)),clock)).choices[0].plan,s.id);
+      if(studio.catalog[s.id].localOnly)assert.ok(s.localOnly);
+    }
+  }
+  assert.equal(seen.size,56);
+});
+test('累计按表去重，退回、撤销不适用、推荐和按岗保留原资料，归档保留验收答案',async t=>{
+  const w=await prepare(t),{run}=w;
+  let {board}=await w.config(profile([{team:'team7',owner:'商品',report:'B02'}]));
+  const row=id=>board.company.cumulative.items.find(x=>x.report===id);
+  const act=async(type,options)=>{({board}=await run(type,{rev:board.rev,...options}))};
+  assert.equal(board.company.cumulative.total,56);
+  assert.equal(row('B02').status,'new');
+  const r=fresh(task(board));
+  await act('collect',{receipts:[r]});
+  assert.equal(row('B02').status,'returned');
+  assert.equal(task(board).next.report,'B02');
+  await act('review',{id:r.id,batch:r.batch,trace:true,answer:true,experience});
+  assert.deepEqual([row('B02').status,row('B02').latest,task(board).next.report],['done',1,'B01']);
+  await act('exclude',{report:'B02',excluded:true});
+  assert.deepEqual([board.company.cumulative.passed,board.company.cumulative.total],[0,55]);
+  await act('exclude',{report:'B02',excluded:false});
+  await act('exclude',{report:'B01',excluded:true});
+  assert.equal(task(board).next.report,'B03');
+  const next={cycle:'month',due:'2027-01-15'};
+  for(const report of ['B01','D01','bad'])await assert.rejects(act('nextRound',{...next,picks:[{team:'team7',report}]}));
+  await act('nextRound',{...next,picks:[{team:'team7',report:'B02'}]});
+  assert.deepEqual([task(board).report,task(board).owner,row('B02').latest],['B02','商品',1]);
+  assert.equal(row('B01').excluded,true);
+  assert.deepEqual((await run('history',{number:1,rev:board.rev})).round.tasks[0].experience,experience);
+  const repeat=fresh(task(board));
+  await act('collect',{receipts:[repeat]});
+  assert.equal(task(board).next.report,'B02');
+  await act('review',{id:repeat.id,batch:repeat.batch,trace:true,answer:true,experience});
+  assert.deepEqual(row('B02').answers.map(a=>a.number),[1,2]);
+  assert.equal(row('B02').latest,2);
+  await act('nextRound',next);
+  assert.equal(task(board).report,'B03');
+  assert.equal(board.company.cumulative.passed,1);
+});
+test('验收答案和出处限长脱敏，人工入库绑定交回批次，重新交回仅保留此前记录',async t=>{
+  const w=await prepare(t);
+  const {board,delivery}=await submit(w,(await w.config()).board);
+  const r=delivery.receipt,o={rev:board.rev,id:r.id,batch:r.batch};
+  const review=v=>w.run('review',{...o,trace:true,answer:true,experience:v});
+  for(const v of [undefined,null,{},...['','  ','https://example.invalid','a@example.org','验证码 1234','姓名：小甲',
+      '电话 13800000000','sk-secret','A'.repeat(161),'foo.cn/a','甲\n乙'].flatMap(x=>[{...experience,text:x},{...experience,source:x}]),
+      {...experience,source:'表'.repeat(81)},{...experience,other:true}])await assert.rejects(review(v));
+  await assert.rejects(w.run('stored',{...o,confirmed:true}));
+  const a=await review(experience);
+  assert.equal(task(a.board).stored,false);
+  assert.equal(task(a.board).folderName,basename(delivery.folder));
+  const b=await w.run('stored',{...o,rev:a.board.rev,confirmed:true});
+  assert.equal(task(b.board).stored,true);
+  assert.deepEqual(task(b.board).result,r);
+  assert.throws(()=>checkReceipt({...r,experience},r));
+  const again=await w.run('collect',{rev:b.board.rev,receipts:[fresh(task(b.board))]});
+  const x=task(again.board);
+  assert.equal(x.external,true);assert.equal(x.hasFolder,false);
+  const replaced=again.board.company.cumulative.items.find(i=>i.report===x.report);
+  assert.equal(replaced.latest,0);
+  assert.deepEqual(replaced.answers,[{number:1,experience,prior:true}]);
+  assert.equal(x.experience,undefined);assert.equal(x.stored,undefined);
+  assert.equal(x.submissions[0].stored,true);assert.deepEqual(x.submissions[0].experience,experience);
+  const next=await w.run('review',{...o,rev:again.board.rev,batch:x.result.batch,trace:true,answer:true,experience});
+  assert.equal(task(next.board).stored,false);
+  await assert.rejects(w.run('stored',{...o,rev:next.board.rev,confirmed:true}));
+});
+test('财务、人事、投放及受限经营表通过后没有入库状态或操作权限',async t=>{
+  for(const report of ['F01','X02','L03','G01','M06']){
+    const w=await prepare(t),team=taskFor(report).team;
+    const {board}=await w.config(profile([{team,report,owner:''}]));
+    const r=fresh(task(board,team)),a=await w.run('collect',{rev:board.rev,receipts:[r]});
+    const item={id:r.id,batch:r.batch};
+    const b=await w.run('review',{...item,rev:a.board.rev,trace:true,answer:true,experience});
+    const done=task(b.board,team);
+    assert.ok(done.passed&&!('stored' in done)&&!('folderName' in done));
+    await assert.rejects(w.run('stored',{...item,rev:b.board.rev,confirmed:true}));
+  }
+});
+test('v2 备份写入失败或回读不符均保留原文件，成功升级后旧轮、此前交回及原回执仍可核对',async t=>{
+  const w=await prepare(t),file=join(w.root,'AI准备.local.json');
+  const {board}=await w.config(),r=fresh(task(board));
+  const a=await w.run('collect',{rev:board.rev,receipts:[r]});
+  const b=await w.run('review',{rev:a.board.rev,id:r.id,batch:r.batch,trace:true,answer:true,experience});
+  const c=await w.run('collect',{rev:b.board.rev,receipts:[fresh(task(b.board))]});
+  await w.run('nextRound',{rev:c.board.rev,cycle:'week',due:'2027-01-10'});
+  const raw=JSON.parse(await readFile(file,'utf8'));
+  raw.format='ofz-board/2';
+  delete raw.groups[0].history[0].tasks[0].submissions[0].experience;
+  const bytes=Buffer.from(JSON.stringify(raw,null,2)+'\r\n');
+  await writeFile(file,bytes);
+  const ledger=createLedger(w.root,new AbortController().signal);
+  for(const op of ['writeFile','readFile']){
+    const original=fs[op];
+    const mock=t.mock.method(fs,op,async(path,...args)=>{
+      if(String(path).endsWith('.bak')){
+        if(op==='readFile')return Buffer.from('damaged');
+        throw Error('模拟磁盘写入失败');
+      }
+      return original(path,...args);
+    });
+    syncBuiltinESMExports();
+    try{await assert.rejects(ledger.read(),/备份失败/)}
+    finally{mock.mock.restore();syncBuiltinESMExports()}
+    assert.deepEqual(await readFile(file),bytes);
+  }
+  const done=await ledger.read();
+  assert.equal(done.format,'ofz-board/3');
+  const item=done.groups[0].history[0].tasks[0].submissions[0];
+  assert.equal(item.answer,true);assert.equal(item.experience,null);assert.deepEqual(item.result,r);
+  const backups=(await readdir(w.root)).filter(n=>n.startsWith('AI准备.local.v2-'));
+  assert.ok(backups.length);
+  for(const name of backups)assert.deepEqual(await readFile(join(w.root,name)),bytes);
+});
+test('已合并的设计分工快照仅按正式款号和标签预览入库',async t=>{
+  const w=await prepare(t);
+  const {board}=await w.config(profile([{team:'team8',report:'DStyle',owner:''}]));
+  const {delivery}=await submit(w,board,'team8',Buffer.from('款号,款名,款式标签\nA1,外套,质感款'));
+  const folder=join(delivery.folder,'设计打标');
+  const snapshot=(await readdir(folder)).find(n=>n.startsWith('清洗_'));
+  const files=await Promise.all(['设计入库.json','款式清洗.xlsx'].map(async name=>
+    ({name,path:'清洗/'+name,blob:new Blob([await readFile(join(folder,snapshot,name))])})));
+  const plan=planIntake(files);
+  const {task,day}=await taskReceipt(plan.office);
+  assert.equal(task.kind,'design');
+  const parts=await studio.loadBatch(plan.tables,[],{task});
+  assert.deepEqual(parts.map(p=>p.locked),['D05']);
+  const {result}=await studio.organize(parts,studio.defaults(parts),{scope:'BrandA',day});
+  assert.equal(result.stats.ok,1);
+  assert.equal(result.rows[0].values.款号,'A1');
+  assert.deepEqual(result.cards[0].款式特征,['质感款']);
+  const book=studio.registry.empty('BrandA');
+  const preview=studio.registry.buildEvent(book,result,parts,studio.defaults(parts));
+  assert.equal(preview.marks.length,1);
+  assert.equal(book.cards.size,0);
+});
+test('本机验收结果按摘要和可用数重读，只取普通标准明细，冲突等本人确认',async t=>{
+  const w=await prepare(t),book=studio.registry.empty('BrandA');
+  const result=await submit(w,(await w.config()).board),folder=result.delivery.folder;
+  const file=(name,bytes)=>({name:name.split('/').at(-1),path:'本批/'+name,blob:new Blob([bytes])});
+  const sheet=file('业务资料.xlsx',await readFile(join(folder,'业务资料.xlsx')));
+  const marker=file('本批完成.json',await readFile(join(folder,'本批完成.json')));
+  const restricted=file('财务受限.xlsx','不可导入');
+  const open=async files=>{
+    const plan=planIntake(files);
+    assert.equal(plan.tables.length,1);
+    const {task,day}=await taskReceipt(plan.office);
+    const parts=await studio.loadBatch(plan.tables,[],{task});
+    assert.deepEqual(parts.map(p=>p.locked),['B02']);
+    const plans=studio.defaults(parts);
+    const {result}=await studio.organize(parts,plans,{scope:book.scope,day,book});
+    return studio.registry.buildEvent(book,result,parts,plans);
+  };
+  const preview=await open([sheet,marker,restricted,file('无关.xlsx','无关')]);
+  assert.equal(book.rows.size,0);assert.equal(preview.rows.length,2);
+  studio.registry.replay(book,preview);studio.registry.rebuild(book);
+  assert.equal(book.cards.size,1);
+  assert.equal((await open([sheet,marker])).changed,false);
+  const bytes=await sheet.blob.arrayBuffer();
+  const proof={sha:await sha(Buffer.from(bytes)),size:bytes.byteLength};
+  const archive=file('本批完成.json',JSON.stringify({format:'ofz-archive/1',demo:false,day:'2026-12-24',
+    filesIndex:{'部门清洗/业务资料.xlsx':proof}}));
+  assert.equal((await open([file('部门清洗/业务资料.xlsx',bytes),archive,restricted])).changed,false);
+  assert.throws(()=>planIntake([marker,restricted]));
+  await assert.rejects(open([marker,file('业务资料.xlsx',Buffer.concat([Buffer.from(bytes),Buffer.from('x')]))]),/清单不符/);
+  for(const change of [{report:'M03'},{summary:{ok:15}}]){
+    const wrong=file('本批完成.json',JSON.stringify({...JSON.parse(await marker.blob.text()),...change}));
+    await assert.rejects(open([sheet,wrong]),/受限|行数/);
+  }
+  const other=await submit(w,result.board,'team7',Buffer.from(csv.toString().replaceAll('蓝色','绿色')));
+  const docs=await Promise.all(['本批完成.json','业务资料.xlsx'].map(async name=>file(name,await readFile(join(other.delivery.folder,name)))));
+  const conflict=await open(docs);
+  assert.equal(conflict.conflicts.length,2);
+  assert.equal([...book.rows.values()][0].values.颜色,'蓝色');
+});
+test('客服与直播可从任务原表交回，问题和摘录不写进回执，错误记录不能验收',async t=>{
+  const w=await prepare(t),assignments=[{team:'team14',report:'C05',owner:''},{team:'team15',report:'L05',owner:''}];
+  let {board}=await w.config(profile(assignments));
+  for(const [team,head,good,bad] of [
+    ['team14','常见问题,适用渠道,线索,问题来源,答复草稿','夹克能洗吗,商城,多次咨询,周报,参照洗标','夹克能洗吗,商城,,周报,'],
+    ['team15','场次,过款序号,原话摘录,卖点,时间点,复核结果','A,1,袖口有两档,便于调节,12:03,已复核','A,,袖口有两档,便于调节,12:80,已复核']
+  ]){
+    const send=row=>submit(w,board,team,Buffer.from(head+'\n'+row));
+    ({board}=await send(bad));
+    assert.equal(task(board,team).status,'review');
+    const x=await send(good);board=x.board;
+    assert.equal(task(board,team).status,'confirm');
+    assert.doesNotMatch(JSON.stringify(x.delivery.receipt),/袖口|夹克|洗标|周报|便于/);
   }
 });
 test('归档、符合标准和人工验收分开计数，空表、缺表、基础清洗及其他资料不能冒充完成',()=>{
@@ -163,7 +371,7 @@ test('多工作表必须确认具体一张，登记后可重启再开，篡改�
   const data=await readFile(join(root,'AI准备.local.json'),'utf8');
   assert.doesNotMatch(data,/虚构表名|A0001|B0002|蓝色|SKU编码/);
   assert.doesNotMatch(JSON.stringify(r),/xlsx|虚构表名|A0001|B0002|蓝色|保存|任务_|测试工作室/);
-  const args={id,batch:r.batch,trace:true,answer:true,rev:p.board.rev};
+  const args={id,batch:r.batch,trace:true,answer:true,experience,rev:p.board.rev};
   await assert.rejects(run('review',{...args,trace:false}));
   await assert.rejects(run('review',{...args,batch:key()}));
   const approved=await run('review',args);
@@ -373,10 +581,10 @@ test('v1 看板原样备份后升级，保留本机结果、验收、旧卡和�
   const submitted=await submit(w,(await w.config()).board);
   const {receipt:r,folder}=submitted.delivery;
   const old=loadTicket((await w.run('card',{id:r.id})).html);
-  await w.run('review',{rev:submitted.board.rev,id:r.id,batch:r.batch,trace:true,answer:true});
+  await w.run('review',{rev:submitted.board.rev,id:r.id,batch:r.batch,trace:true,answer:true,experience});
   const v1=JSON.parse(await readFile(path,'utf8'));
   v1.format='ofz-board/1';
-  for(const g of v1.groups){delete g.history;delete g.schedule}
+  for(const g of v1.groups){delete g.history;delete g.schedule;for(const t of g.tasks)delete t.experience}
   const bytes=Buffer.from(JSON.stringify(v1,null,2)+'\r\n');
   await writeFile(path,bytes);
   const {run,opened}=await prepare(t,{root:w.root});
@@ -384,7 +592,8 @@ test('v1 看板原样备份后升级，保留本机结果、验收、旧卡和�
   assert.equal((await backups()).length,1);
   assert.deepEqual(await readFile(join(w.root,(await backups())[0])),bytes);
   const upgraded=JSON.parse(await readFile(path,'utf8'));
-  assert.equal(upgraded.format,'ofz-board/2');
+  assert.equal(upgraded.format,'ofz-board/3');
+  v1.groups[0].tasks.find(t=>t.id===r.id).experience=null;
   assert.deepEqual(upgraded.groups[0].tasks,v1.groups[0].tasks);
   assert.equal((await run('start',{file:old})).active.guest,false);
   const {board}=await run('board');
@@ -395,7 +604,7 @@ test('v1 看板原样备份后升级，保留本机结果、验收、旧卡和�
   const next=fresh(old);
   const updated=await run('collect',{rev:board.rev,receipts:[next]});
   assert.equal(task(updated.board).passed,false);
-  assert.deepEqual(task(updated.board).submissions,[{trace:true,answer:true,external:false,result:r}]);
+  assert.deepEqual(task(updated.board).submissions,[{trace:true,answer:true,external:false,result:r,experience:null}]);
   await prepare(t,{root:w.root});assert.equal((await backups()).length,1);
 });
 test('周、月、波段逐轮独立，过期任务与旧回执整批拦截，比较仅涵盖同岗同表已交回的待核行',async t=>{
@@ -403,7 +612,7 @@ test('周、月、波段逐轮独立，过期任务与旧回执整批拦截，�
   const first=(await w.config()).board,old=task(first),r={...fresh(old),held:1,ok:1,target:1};
   const second=fresh(task(first,'team8'));
   let {board}=await run('collect',{rev:first.rev,receipts:[r,second]});
-  ({board}=await run('review',{rev:board.rev,id:second.id,batch:second.batch,trace:true,answer:true}));
+  ({board}=await run('review',{rev:board.rev,id:second.id,batch:second.batch,trace:true,answer:true,experience}));
   const next=(cycle,due,rev=board.rev)=>run('nextRound',{cycle,due,rev});
   for(const [cycle,day] of [['weekly','2026-12-30'],['week',''],['month','2026-02-29']])
     await assert.rejects(next(cycle,day),/截止日/);

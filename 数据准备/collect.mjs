@@ -49,6 +49,8 @@ export function validate(c){
     check(only(c.fields,[...s.required,...s.optional]),'字段须来自本表清单。');
     if(c.fixed!==undefined)check(only(c.fixed,db.fixed[s.id]||[])&&Object.entries(c.fixed).every(([k,x])=>!Object.hasOwn(c.fields,k)&&label(x)&&!risk.test(x)&&!/^[-=+@]/.test(x)),'固定值仅限已核对的范围或口径，不得覆盖源表列。');
     const names=Object.values(c.fields);
+    if(s.id==='C02')check(!names.some(n=>typeof n==='string'&&['草拟答复',...db.aliases.C05.草拟答复].includes(n.normalize('NFKC').replace(/\s/g,''))),
+      '草稿不能作为已审答复，请审核后另交 C02。');
     check(names.length,'请配置实际读取列。');
     check(names.length===new Set(names).size&&Object.entries(c.fields).every(([k,n])=>
       label(n)&&(!risk.test(n)||(s.id==='M03'&&k==='成本'))&&!/^(订单号|订单编号|售后单号|私人地址|快递号)$/.test(n)),'字段重复、敏感或列名超范围。');
@@ -126,6 +128,7 @@ function inspect(s,entry,index,issues){
       why.push('评审结论与原因所在列不一致');
   }
   if(s.id==='M01'&&Number(r.库存量)<0)why.push('负库存待核');
+  if(s.id==='C02'&&!kit.approvedAnswer(r.审核状态))why.push('答复尚未确认审核通过');
   if(s.id==='C03'&&(+r.可复架量>+r.实检量||+r.实检量>+r.实退量))why.push('实退、实检和可复架量不符');
   if(s.id==='S03'&&r.单耗&&(!r.单位||!r.含损标记))why.push('单耗需单位及含损标记');
   if(s.id==='P01'&&!r.商家编码)why.push('商家编码为空，禁止猜配');

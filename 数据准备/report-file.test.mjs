@@ -26,7 +26,7 @@ test('首页五组只开放已登记的文件入口，店铺在电商分组内�
   assert.deepEqual(list.filter(v=>v.group==='shop').map(v=>v.id),['taobao','douyin','jd','pdd','xhs']);
   assert.deepEqual(Object.keys(samples).sort(),list.map(v=>v.id).sort());
   for(const id of ['unknown','__proto__','constructor','./jst','https://example.org/',null,1])assert.throws(()=>fileSource(id));
-  assert.equal(new Set(list.flatMap(v=>v.tables)).size,51);
+  assert.equal(new Set(list.flatMap(v=>v.tables)).size,53);
   assert.deepEqual(list.filter(v=>v.tables.includes('ERP-SKU')).map(v=>v.id),['jst','wdt','km','jackyun','wanliniu','wdgj','guanyi']);
   for(const v of list)if(v.portal)assert.equal(new URL(v.portal).protocol,'https:');
 });
@@ -70,7 +70,7 @@ test('所有来源的 Excel 参考表头逐一回读，一致识别对应表种�
       total++;
     }
   }
-  assert.equal(total,218);
+  assert.equal(total,220);
 });
 test('同一本工作簿可选不同类型的子表，勾选变化重新计算并隔离不支持的原表',async()=>{
   const f=await xlsx('ross',{

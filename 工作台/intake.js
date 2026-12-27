@@ -12,6 +12,7 @@ function makeIntake(db,kit,cat,deps,streams,xlsxReader){
     const specific={D01:'评审词未登记',M01:'负库存待核',C03:'实退、实检和可复架量不符',
       S03:'单耗需单位及含损标记',P01:'商家编码为空，禁止猜配',L02:'过款结束应晚于开始'};
     if(specific[spec.id])known.add(specific[spec.id]);
+    if(spec.id==='C02')known.add('答复尚未确认审核通过');
     if(spec.id==='B02')for(const reason of ['单列色码与原规格不符','含组合装、套件或赠品标记 · 需核实单品关系',
       '原规格中同一属性出现多个值','编号为空值标记、汇总字样或含不可见字符','明细列数与表头不符'])known.add(reason);
     if(spec.id==='D01'){
@@ -168,8 +169,32 @@ function makeIntake(db,kit,cat,deps,streams,xlsxReader){
     }else fail('只支持取数工具的核对.json 或款号与评审双表结果。请勿选择配置、凭据或完成.json。');
     return arr;
   }
-  async function loadBatch(files,prior=[],{book,cellLinks}={}){
+  function taskSheets(parts,task,digest){
+    assert(task.sha===digest,'结果工作簿与完成清单不符，请选回未经改动的部门批次。');
+    const archive=task.kind==='archive',roster=task.report==='DStyle';
+    const ordinary=id=>db.sources.some(s=>s.id===id)&&catalog[id].zone==='common';
+    assert(archive||roster||ordinary(task.report),'受限资料按授权分区保管，不能导入普通款式库。');
+    const found=[];
+    for(const part of parts){
+      const name=part.sheetLabel,headers=part.data[0].c;
+      if(roster&&name==='款式清单'){
+        assert(headers[0]==='款号'&&headers[4]==='款式标签'&&part.data.slice(1).every(r=>r.c[0]&&r.c[4]),
+          '请先核实正式款号并完成打标，再选设计打标下已核对的清洗批次。');
+        part.locked='D05';
+      }else{
+        if(!ordinary(name)||!archive&&name!==task.report)continue;
+        assert(headers[0]==='证据'&&catalog[name].fields.every((k,i)=>headers[i+1]===k),'标准明细列已变，请选回本批结果。');
+        part.locked=name;
+      }
+      found.push(part);
+    }
+    assert(found.length&&(archive||found.length===1),'未找到对应的普通业务明细，请核对表种及批次。');
+    if(task.kind==='local'&&!roster)assert(found[0].data.length-1===task.rows,'可用行数与部门结果不一致。');
+    return found;
+  }
+  async function loadBatch(files,prior=[],{book,cellLinks,task}={}){
     assert(Array.isArray(files)&&files.length&&files.length<=limits.files+limits.images,'请选报表和对应款图。');
+    if(task)assert(!prior.length&&files.length===1&&kind(files[0].name)==='xlsx','每次只选一份部门结果。');
     const all=[...prior],old=prior.media;
     const media={loose:old?[...old.loose]:[],total:old?.total||0,count:old?.count||0,zips:old?.zips||0,ignored:old?.ignored||0};
     let lines=prior.reduce((n,x)=>n+x.data.length-1,0),totalCells=prior.reduce((n,x)=>n+x.data.reduce((a,r)=>a+r.c.length,0),0);
@@ -219,6 +244,7 @@ function makeIntake(db,kit,cat,deps,streams,xlsxReader){
           digest=await sha(bytes);
           if(ext==='xls')({parts,skipped}=excel(bytes,ext,cellLinks));else parts=connector(bytes);
         }else fail('支持 XLSX、XLS、CSV、TSV、取数结果 JSON 及 JPG、PNG、WebP、图片 ZIP。ET 请另存 XLSX。');
+        if(task)parts=taskSheets(parts,task,digest);
         // 仅识别本工具导出的销售汇总工作簿。对账页不能被二次解释为业务明细。
         if(parts.some(p=>p.sheetLabel==='单品销售汇总'&&p.data[0].c.includes('日期口径'))&&
             parts.some(p=>p.sheetLabel==='本批核对'&&p.data[0].c[0]==='核对项目')){

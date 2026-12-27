@@ -4,6 +4,8 @@ import {readFileSync} from 'node:fs';
 import {studio as st,loadBatch,defaults,db,XLSX,unzip,Papa} from '../node.mjs';
 import {makeDeskAssistant} from '../assistant.js';
 import {one} from './标准样例.mjs';
+import {reviewRows} from '../../数据准备/collect.mjs';
+import {prepareErpFile,inspectErpFile} from '../../数据准备/erp-file.mjs';
 
 const ctx={scope:'TrialA',day:'2026-12-23'};
 const file=(s,name='通用.csv')=>({name,bytes:Buffer.from(s)});
@@ -34,7 +36,7 @@ test('部门清单和本机助手按 13 个中心分工，岗位入口保留，�
   const form=XLSX.read(readFileSync(new URL('../../数据准备/服装企业取数清单.xlsx',import.meta.url)));
   const rows=key=>XLSX.utils.sheet_to_json(form.Sheets[key],{header:1});
   assert.deepEqual(rows('先看这里').slice(3,16).map(r=>r[0]),db.departments.map(d=>d.label||d.name));
-  assert.equal(rows('按部门取数').length,57);
+  assert.equal(rows('按部门取数').length,59);
   const names={'总经办':'G01','产销协同':'G02','项目里程碑':'G03','预算':'F01','金蝶总账':'F02',
     '岗位招聘':'X02','培训':'X03','DataWorks':'I01','CRM':'I02','调拨明细':'W01','快麦调拨汇总':'W02',
     'Shopify库存':'O01','海外销售':'O02','商品企划':'M05','OTB预算':'M06','订货会':'M07','花型企划':'D06',
@@ -48,14 +50,34 @@ test('部门清单和本机助手按 13 个中心分工，岗位入口保留，�
   }
 });
 
+test('部门和岗位分表的首项提示、必取列、可选列和验收说明与取数标准一致',()=>{
+  const sources=new Map(db.sources.map(s=>[s.id,s]));
+  for(const d of [...db.departments,...db.specialists]){
+    const book=XLSX.read(readFileSync(new URL('../../数据准备/部门清单/'+d.file,import.meta.url)));
+    const cover=book.Sheets[d.name],detail=book.Sheets['按报表认列'];
+    for(const [i,id] of d.ids.entries()){
+      const s=sources.get(id),either=s.oneOf||[];
+      const required=[...(either.length?[either.join('或')]:[]),...s.required].join('、');
+      const optional=s.optional.filter(k=>!either.includes(k)).join('、')||'—';
+      for(const [j,value] of [required,optional,s.check].entries()){
+        const addr='CDE'[j]+(i+3);
+        assert.equal(detail[addr]?.v,value,d.file+' 按报表认列 '+addr+' '+id);
+        if(i===0)assert.equal(cover['B'+(j+6)]?.v,value,d.file+' 首页 B'+(j+6));
+      }
+    }
+  }
+});
+
 test('三份演练表直接读入，业务、受限分区、18 位编号、原币和图片以外的原资料可追溯',async()=>{
   const r=await clean(...books);
   assert.deepEqual(Object.values(r.zones).map(o=>[o.read,o.ok]),[[31,31],[4,4],[2,2]]);
   assert.equal(r.sources.length,32);
   const by=id=>r.rows.find(o=>o.table===id);
   const ext=db.sources.filter(s=>s.localOnly);
-  assert.equal(ext.length,28);
-  for(const s of ext)assert.ok(by(s.id),s.id);
+  assert.equal(ext.length,30);
+  const start=await clean(file(readFileSync(new URL('../../数据准备/示例/部门演练/05_客服与直播演练.xlsx',import.meta.url)),'起步.xlsx'));
+  assert.deepEqual(start.rows.map(r=>[r.table,r.status]),[['C05','ok'],['C05','ok'],['L05','ok'],['L05','ok']]);
+  for(const s of ext)assert.ok(['C05','L05'].includes(s.id)?start.rows.some(r=>r.table===s.id):by(s.id),s.id);
   for(const id of ['R01','W01','M07','E01','S05','T01','Q01','Q02'])assert.equal(by(id).link.款号,'00127',id);
   for(const id of ['O01','O02','W02','R04'])assert.equal(by(id).link,undefined,id);
   assert.equal(by('E01').values.商品代号,'100000000000000027');
@@ -79,6 +101,55 @@ test('三份演练表直接读入，业务、受限分区、18 位编号、原�
   assert.match(text,/00127-P-S/);
 });
 
+test('高频问题可无答复，草稿留在待审核对表，不能映射或导出成已审话术',async()=>{
+  const head='问题,适用范围,出现次数,线索,来源,草拟答复,审核状态';
+  const text=head+'\n能机洗吗,夹克,2,,周报,尚未审核的示范语,\n能晾晒吗,衬衫,,反馈,周报,,待审';
+  const [parts,plans]=await plan(text),result=st.clean(parts,plans,ctx);
+  assert.equal(result.stats.ok,2);
+  assert.ok(result.rows.every(r=>r.table==='C05'&&r.values.审核状态==='待审'&&r.values.草拟答复===null));
+  const library=st.registry.empty(ctx.scope);
+  const event=st.registry.buildEvent(library,result,parts,plans);
+  assert.doesNotMatch(JSON.stringify(event),/尚未审核的示范语/);
+  st.registry.replay(library,event);st.registry.rebuild(library);
+  const pack=unzip(await st.bundle(result,'common'));
+  const read=(p,n)=>new TextDecoder().decode(p[n]);
+  assert.doesNotMatch(read(pack,'标准记录.jsonl')+read(pack,'tables/c05.csv')+read(unzip(st.registry.exportBook(library,{day:ctx.day})),'有效记录.jsonl'),/尚未审核的示范语|C02/);
+  const xlsx=XLSX.read(pack['核对与标准表.xlsx']);
+  assert.match(XLSX.utils.sheet_to_csv(xlsx.Sheets.C05),/尚未审核的示范语,待审/);
+  assert.equal(xlsx.Sheets.C02,undefined);
+  for(const bad of ['问法,商城,0,,周报,,','问法,商城,1.5,,周报,,','问法,商城,,,周报,,','问法,商城,2,,周报,,已审核',
+    '买家：原话,商城,1,,周报,,','问法,商城,1,,周报,https://example.invalid,','问法,商城,1,,周报,13800000000,']){
+    const r=await clean(head+'\n'+bad);
+    assert.equal(r.stats.hold,1,bad);
+  }
+  await assert.rejects(clean(head+',买家昵称\n问题一,商城,2,,周报,,,A'),/聊天|个人/);
+  const cols=db.sources.find(s=>s.id==='C02').required;
+  const approved='Q1,夹克,V1,洗涤,查洗标,已审';
+  assert.equal((await clean(cols.join(',')+'\n'+approved)).stats.ok,1);
+  assert.equal((await clean(cols.join(',')+'\n'+approved.replace('已审','待审'))).stats.hold,1);
+  const config={scope:'DemoA',source:'feishu',report:'C02',fields:Object.fromEntries(cols.map(k=>[k,k]))};
+  const values=Object.fromEntries(cols.map((k,i)=>[k,approved.split(',')[i]]));
+  const pending=reviewRows(config,[{values:{...values,审核状态:'待审'}}]);
+  assert.equal(pending.rows.length,0);assert.equal(pending.held.length,1);
+  assert.throws(()=>reviewRows({...config,fields:{...config.fields,已审答复:'答复草稿'}},[{values}]),/草稿/);
+  const [raw]=await plan(cols.join(',').replace('已审答复','答复草稿')+'\n'+approved);
+  const p=st.auto(raw[0],0,'C02');p.map.已审答复=4;
+  assert.match(st.verify(raw[0],p).join(),/待审问题/);
+});
+test('本机入口识别问题与讲解别名，场次按款号或过款序号核对，拒绝无出处、无复核与聊天',async()=>{
+  const head='场次,款号,过款序号,原话摘录,对应卖点,时间点,复核状态';
+  const good='Live1,00127,,两档调节,袖口搭扣,02:13,已复核';
+  const r=await clean(head+'\n'+good+'\nLive1,,2,有内袋,口袋,00:03:25,待复核');
+  assert.equal(r.stats.ok,2);assert.ok(r.rows.every(x=>x.table==='L05'));
+  for(const row of [good.replace('00127',''),good.replace('02:13','00:85:12'),good.replace('02:13',''),
+    good.replace('已复核','未知'),good.replace('两档调节',''),good.replace('袖口搭扣',''),good.replace('两档调节','顾客：某人')])
+    assert.equal((await clean(head+'\n'+row)).stats.hold,1,row);
+  for(const [id,text] of [['L05',head+'\n'+good],['C05','问题摘要,适用场景,频次,资料来源\n能晾晒吗,夏装,3,售后周报']]){
+    const f=await inspectErpFile('local','csv',Buffer.from(text));
+    try{assert.equal(prepareErpFile(f).kept,1);assert.equal(f.result.list[0].table,id)}
+    finally{await f.close()}
+  }
+});
 test('每个新增报表仅保留最低要求列也能直接识别，无需文件名或指定表种',async()=>{
   const errors=[];
   for(const s of db.sources.filter(s=>s.localOnly)){

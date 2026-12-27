@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync,existsSync} from 'node:fs';
 import {mkdtemp,writeFile,readFile,readdir,mkdir,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -44,7 +44,9 @@ test('工具自述、演练和失败均只有一条 JSON，退出码区分待核
       assert.equal(r.todo.both,r.featureTags.pending-r.featureTags.only);
       assert.equal(r.todo.styles,r.todo.roles+r.todo.featureReview-r.todo.both);
       assert.ok(r.reviewGroups.total>=2);
-      assert.match(r.next,/已去重/);
+      // 公开演练必须含两项都缺的款。本机练习可以没有，此时不应出现去重提示。
+      if(!existsSync(new URL('../本地案例/三表练习.json',import.meta.url)))assert.ok(r.todo.both>0);
+      assert.equal(/已去重/.test(r.next),r.todo.both>0);
     }
   }
 });

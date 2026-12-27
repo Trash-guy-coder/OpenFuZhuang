@@ -23,7 +23,8 @@ export function card(t){
     '<p>保留字段　'+escape(fields)+'</p><p>'+escape(spec.boundary)+'</p></section>'+
     '<h2>怎么交回</h2><ol><li>在电脑上打开 OpenFuZhuang 办公取数，点「收到任务」，选择本文件。</li>'+
     '<li>'+ (spec.localOnly?'选择经授权的本机原表。':'选择已有原表，或点「从办公平台选表」后本人授权。')+'核对资料范围后再整理。</li>'+
-    '<li>检查待核内容。异地协作时点「保存回执」，只把回执文件交给任务发起人。请勿附带原表或账号信息。</li></ol>'+
+    '<li>检查待核内容。异地协作时点「保存回执」，把计数回执交给任务发起人。请勿附带原表或账号信息。'+
+    (spec.restricted?'受限资料按授权分区保管。':'需要入库时，按授权另交本批结果文件夹。')+'</li></ol>'+
     '<h2>交接时核对</h2><p>'+escape(spec.question)+'</p><p>'+escape(spec.check)+'</p><p>'+escape(spec.when)+'</p>'+
     '<footer>每批只用一个品牌。原始资料由有权限的人保管。任务单不会打开企业数据或授予访问权。<br>任务代号 '+escape(t.id.slice(-8))+'</footer></body></html>';
   return {name:role.name+'_'+spec.title+'_任务单.html',html};

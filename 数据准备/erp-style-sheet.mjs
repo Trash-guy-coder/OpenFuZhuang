@@ -2,7 +2,7 @@
 import {db,studio as st} from '../工作台/node.mjs';
 import {check} from './transport.mjs';
 import {brandScope,checkIdentifier} from './erp-profiles.mjs';
-import {colText,sensitiveHeader} from './report-file.mjs';
+import {colText,sensitiveHeader,customerStyle} from './report-file.mjs';
 import {pictureTitle} from './erp-pictures.mjs';
 import {digest} from './office-values.mjs';
 import {singleBrand} from './commerce.mjs';
@@ -42,7 +42,7 @@ export function inspectStyleSheet(part){
     const pictures=header.c.flatMap((s,i)=>pictureTitle(s)?[i]:[]);
     const archiveOnly=!combined&&!styleAt.length&&unverified.every(k=>fields.includes(k));
     if(!pictures.length||!combined&&!archiveOnly&&styleAt.length!==1)continue;
-    const other=fields.filter((s,i)=>s&&!pictures.includes(i));
+    const other=fields.filter((s,i)=>s&&!pictures.includes(i)&&!customerStyle(s));
     if(!combined&&!archiveOnly&&other.some(s=>!plain.has(s)&&!allowed.has(s)))continue;
     if((combined||archiveOnly)&&(styleAt.length||fields.some(k=>/sku|^单品编码$|^规格编码$/i.test(k))))continue;
     if(sensitiveHeader(other)||other.some(k=>/买家|客户|会员|工号|收货|私人|联系方式/.test(k)))continue;

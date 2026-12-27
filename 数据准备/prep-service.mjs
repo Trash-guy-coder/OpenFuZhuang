@@ -225,7 +225,7 @@ export async function createPreparation({root,clock,launch,selectFolder,getMesse
       destinations.clear();
       const routing=await routeCards(update.result,delivery,signal);
       dispatch={path:update.folder,company:board.company.id,number:board.company.number,routing};
-    }else if(is('nextRound','rev','cycle','due')){
+    }else if(is('nextRound','rev','cycle','due','picks')){
       const update=await ledger.change(o.rev,s=>nextRound(s,o),tasks=>writeCards(destination,tasks,signal));
       board=snapshot(update.state);forget();destinations.clear();
       dispatch={path:update.folder,company:board.company.id,number:board.company.number};
@@ -236,8 +236,12 @@ export async function createPreparation({root,clock,launch,selectFolder,getMesse
     }else if(is('switch','rev','id')){
       const update=await ledger.change(o.rev,s=>{check(s.groups.some(g=>g.id===o.id),invalid);s.current=o.id});
       board=snapshot(update.state);forget();dispatch=null;
-    }else if(is('review','rev','id','batch','trace','answer')){
-      const update=await ledger.review(o.rev,o.id,o.batch,o.trace,o.answer);board=snapshot(update.state);
+    }else if(is('exclude','rev','report','excluded')){
+      board=snapshot((await ledger.exclude(o.rev,o.report,o.excluded)).state);
+    }else if(is('stored','rev','id','batch','confirmed')){
+      board=snapshot((await ledger.stored(o.rev,o.id,o.batch,o.confirmed)).state);
+    }else if(is('review','rev','id','batch','trace','answer','experience')){
+      const update=await ledger.review(o.rev,o.id,o.batch,o.trace,o.answer,o.experience);board=snapshot(update.state);
     }else if(is('collect','rev','receipts')){
       const update=await ledger.collect(o.rev,o.receipts);
       board=snapshot(update.state);forget();

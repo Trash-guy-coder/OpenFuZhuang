@@ -34,13 +34,12 @@ const reasons={
   G01:'先核对一个月的目标与实际结果。',M03:'只处理财务核准的单款汇总。',X01:'从一个岗位的交接步骤开始，验证换人能否接手。',
   I01:'用一次同步任务核对读取量和写入量。'
 };
-const variants={B02:['M02'],'S02.order':['S01','S03'],Q02:['Q01'],D01:['D03'],C01:['C02'],L01:['L02']};
 function material(id,start,boundary){
   const s=byReport.get(id),spec=studio.catalog[id];
   return {id,title:s.name,owner:s.owner,find:s.report,start:start||s.scope,boundary:boundary||s.check,
     why:reasons[id]||s.check,question:s.question,when:s.when,check:s.check,unit:s.grain,
     fields:spec.req,oneOf:spec.either,restricted:spec.zone!=='common',mode:s.mode,
-    localOnly:spec.zone!=='common'||s.mode.includes('本机导入')};
+    localOnly:spec.zone!=='common'||!!s.localOnly||s.mode.includes('本机导入')};
 }
 export const roles=departments.map((d,i)=>{
   const team=teams[i],first=team.ids[0];
@@ -54,7 +53,7 @@ export const roles=departments.map((d,i)=>{
     question:'接手的人能否按款号查到款式标签，并解释这款的设计特征？',
     check:'抽查原表和打标后的款式清单，核对款号、原行和标签。不要把款式角色当成款式标签。'
   });
-  for(const alt of variants[first]||[])if(team.ids.includes(alt))choices.push(material(alt));
+  for(const alt of team.ids.slice(1))choices.push(material(alt));
   return {team:d.id,name:d.name,base:first,choices};
 }).sort((a,b)=>roleOrder.indexOf(a.base)-roleOrder.indexOf(b.base));
 export function definition(team,report){
@@ -92,6 +91,12 @@ export function shortLabel(text,limit=24){
     (!text||!studio.unsafeValue(text)&&!/^(?:cli_|ghp_|sk-|Bearer )/i.test(text));
 }
 export const flags=['trace','answer'];
+export function validExperience(value){
+  return only(value,['text','source'])&&[['text',160],['source',80]].every(([k,max])=>{
+    const v=value[k];
+    return typeof v==='string'&&v.length<=max&&v.trim()===v&&/[\p{L}\p{N}]/u.test(v)&&!studio.unsafeNote(v);
+  });
+}
 export const receiptKeys=['read','standard','ok','held','basic','dupe','skip','target','issues','missing'];
 export function ticket(t){
   return {format:'ofz-task/1',id:t.id,team:t.team,report:t.report};
@@ -155,8 +160,45 @@ export function progress(t){
 }
 export function viewTask(t){
   const {role,spec}=definition(t.team,t.report);
+  const state=progress(t);
   return {...ticket(t),owner:t.owner||spec.owner,name:role.name,title:spec.title,assignee:t.owner||'',
-    trace:!!t.trace,answer:!!t.answer,result:t.result||null,external:!!t.external,hasFolder:!!t.local,...progress(t)};
+    trace:!!t.trace,answer:!!t.answer,result:t.result||null,external:!!t.external,hasFolder:!!t.local,...state,
+    ...(t.answer?{experience:t.experience??null}:{}),
+    ...(state.passed&&!spec.restricted?{stored:!!t.stored,...(t.local?{folderName:t.local.path.split(/[\\/]/).at(-1)}:{})}:{})};
+}
+// 电商与两个专项岗位共用部分表号，按资料只计一次。设计分工另列，不混入部门标准表数。
+export function coverage(group){
+  const rows=new Map();
+  for(const role of roles)for(const spec of role.choices){
+    const id=spec.id;
+    if(!rows.has(id))rows.set(id,{report:id,title:spec.title,department:byReport.get(id)?.group||role.name,
+      excluded:!!group.excluded?.includes(id),status:'new',latest:0,answers:[]});
+  }
+  for(const [index,round] of [...group.history,group].entries()){
+    for(const t of round.tasks){
+      if(!t.result)continue;
+      const row=rows.get(t.report);
+      for(const prior of t.submissions||[])if(prior.answer)
+        row.answers.push({number:index+1,experience:prior.experience??null,prior:true});
+      if(progress(t).passed){
+        row.status='done';row.latest=index+1;
+        row.answers.push({number:index+1,experience:t.experience??null});
+      }else if(!row.latest)row.status='returned';
+    }
+  }
+  const items=[...rows.values()],counted=items.filter(x=>!x.excluded&&x.report!==designReport);
+  return {items,total:counted.length,passed:counted.filter(x=>x.latest).length};
+}
+function suggestNext(t,items){
+  const {role,spec}=definition(t.team,t.report);
+  const row=id=>items.find(x=>x.report===id);
+  if(!progress(t).passed&&!row(t.report).excluded)return {report:t.report,why:'本轮还没通过，先把这份资料核清。'};
+  const available=role.choices.filter(x=>!row(x.id).excluded);
+  const first=available.find(x=>!row(x.id).latest);
+  if(first)return {report:first.id,why:row(first.id).status==='returned'?'这份资料交回过，还需要核对验收。':'还没验收过这份资料。'+first.question};
+  if(!available.length)return {report:null,why:'本岗资料均不适用，请先恢复一项或在企业设置暂停此岗。'};
+  const repeat=available.includes(spec)?spec:available[0];
+  return {report:repeat.id,why:'适用资料都验收过了，可按周期再整理。'+repeat.when};
 }
 export function summarize(group){
   if(!group)return null;
@@ -173,6 +215,8 @@ export function summarize(group){
   const totals={total:tasks.length};
   for(const k of ['archived','qualified','trace','answer','passed'])totals[k]=tasks.filter(t=>t[k]).length;
   for(const k of ['new','working','confirm','review','done'])totals[k]=tasks.filter(t=>t.status===k).length;
-  return {id:group.id,name:group.name,channels:group.channels,origins:group.origins,tasks,totals,
+  const cumulative=coverage(group);
+  for(const t of tasks)t.next=suggestNext(t,cumulative.items);
+  return {id:group.id,name:group.name,channels:group.channels,origins:group.origins,tasks,totals,cumulative,
     number,schedule:group.schedule,compare,history:history.map(r=>r.schedule)};
 }

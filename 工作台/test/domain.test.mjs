@@ -18,16 +18,21 @@ const json=(v)=>file(JSON.stringify(v),'核对.json');
 const b02='款号,SKU编码,颜色,尺码\n';
 const d01='开发号,版次,评审时间,结果,原因\n';
 import {one} from './标准样例.mjs';
-test('逐一导入 54 个部门标准、款图清单、1 个店铺对照、7 个平台报表的全字段',async()=>{
+test('逐一导入 56 个部门标准、款图清单、ERP 单品销售、1 个店铺对照、7 个平台报表的全字段',async()=>{
   const failures=[];
-  assert.equal(Object.keys(st.catalog).length,64);
+  assert.equal(Object.keys(st.catalog).length,66);
   for(const s of Object.values(st.catalog)){
     try{
       const p=await source(one(s.id));
       const pl=defaults(p);
       if(pl.F01S01.table!==s.id)pl.F01S01=st.auto(p[0],0,s.id);
       const r=st.clean(p,pl,ctx);
-      if(r.stats.ok!==1||Object.values(r.rows[0].values).includes(null))failures.push([s.id,r.rows[0].errors,st.verify(p[0],pl.F01S01)]);
+      const row=r.rows[0];
+      if(s.id==='C05'){
+        assert.equal(row.draft,'请先核对洗标');
+        assert.equal(row.values.草拟答复,null);
+      }
+      if(r.stats.ok!==1||s.fields.some(k=>!(s.id==='C05'&&k==='草拟答复')&&row.values[k]==null))failures.push([s.id,r.rows[0].errors,st.verify(p[0],pl.F01S01)]);
     }catch(e){failures.push([s.id,e.message])}
   }
   assert.deepEqual(failures,[]);

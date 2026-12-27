@@ -1,7 +1,7 @@
 'use strict';
 function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkbook,notify}){
   const {assert,own,catalog,zoneNames,unsafeValue}=cat;
-  const version='0.17.0';
+  const version='0.18.0';
   const utf=s=>new TextEncoder().encode(s);
   const json=x=>JSON.stringify(x,null,2)+'\n';
   const lines=rows=>rows.length?rows.map(x=>JSON.stringify(x)).join('\n')+'\n':'';
@@ -239,7 +239,7 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
     }
     for(const [id,list] of tables){
       const keys=catalog[id].fields;
-      sheet(id,[['证据',...keys],...list.map(r=>[r.id,...keys.map(k=>r.values[k]??'')])]);
+      sheet(id,[['证据',...keys],...list.map(r=>[r.id,...keys.map(k=>(id==='C05'&&k==='草拟答复'?r.draft:r.values[k])??'')])]);
     }
     return finish();
   }

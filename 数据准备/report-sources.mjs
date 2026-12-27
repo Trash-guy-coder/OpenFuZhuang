@@ -13,7 +13,7 @@ const factory=['Q01','S03','T01','S05','D01','D02','D04','D06','T02','S01','S02.
 const store=['R01','R02','R03','R04','B02','M01','W01','W02','M07'];
 const groups={
   erp:goods,production:factory,retail:store,shop:['P01','M02','C01','E01'],
-  office:[...new Set([...goods,...factory,...store,'M04','M05','G03','E01','I01','I02','B03','B04','C02','C04','L01','L02','L04'])],
+  office:[...new Set([...goods,...factory,...store,'M04','M05','G03','E01','I01','I02','B03','B04','C02','C04','C05','L01','L02','L04','L05'])],
 };
 const specific={
   sycm:['sycm-M02','A01'],compass:['compass-M02','compass-L01'],

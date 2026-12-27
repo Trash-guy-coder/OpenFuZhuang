@@ -23,7 +23,7 @@ function fake(...responses) {
 }
 const go=(config,mock)=>collect(config,{env,fetcher:mock});
 const auth={code:0,access_token:'mock-token',scope:'base:record:retrieve'};
-test('13 个中心清单覆盖所有 54 项，每份只推荐一个起点',()=>{
+test('13 个中心清单覆盖所有 56 项，每份只推荐一个起点',()=>{
   assert.equal(db.departments.length,13);
   assert.deepEqual(db.departments.flatMap(g=>g.ids).sort(),db.sources.map(s=>s.id).sort());
 });
