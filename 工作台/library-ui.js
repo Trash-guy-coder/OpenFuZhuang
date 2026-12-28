@@ -132,7 +132,7 @@ async function previewStore(reset=false){
   roomy('存入 '+library.scope+' 前核对',`<div class="libNums"><div><b>${fmt(s.newRows)}</b><small>新增业务行</small></div>
     <div><b>${fmt(s.updates)}</b><small>更新业务行</small></div><div><b>${fmt(s.same)}</b><small>相同记录跳过</small></div><div><b>${fmt(x.pending)}</b><small>冲突待选</small></div></div>
     <p>${fmt(s.ruleChanges)} 份新列规则，${fmt(s.images)} 张新增或替换的款图索引。${s.tagChanges?fmt(s.tagChanges)+" 款标签变化。":""}${s.omitted} 条待核、排除或折叠记录及 ${s.restricted} 条受限记录不入库。</p>
-    ${x.brand?notice('原表品牌信息 · '+Object.values(x.brand).join(' / ')):''}
+    ${x.brand?notice('原表品牌信息 · '+Object.entries(x.brand).filter(([k])=>!k.endsWith('Hash')).map(([,v])=>v).join(' / ')||'已核对交接摘要'):''}
     ${x.needsScope?'<div class="journal"><b>交接身份待核</b><p>旧包或缺少可比品牌依据。请核对原表品牌、编号体系和标签。无法核实时返回重交。</p><label>确认同品牌同编号体系后输入库代号 '+esc(library.scope)+'<input id="verifyScope" autocomplete="off"></label></div>':''}
     ${s.purchaseHolds?notice('采购待核 '+s.purchaseHolds+' 行。只保留单据定位，暂停该交付批的完整判断。请核实后重交原行。',true):''}
     ${s.unbound?notice('其中 '+s.unbound+' 条未配款。将保留原始业务记录，补入主表或编号对照后重新配款。',true):''}

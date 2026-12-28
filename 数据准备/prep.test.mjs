@@ -653,9 +653,9 @@ test('周、月、波段逐轮独立，过期任务与旧回执整批拦截，�
 });
 
 test('A01 部门交接保留品牌、编码及标注，双向错库、同款异牌、换凭据均拒绝',async t=>{
-  async function send(name,code,style,sku,system='主档甲'){
+  async function send(name,code,style,sku,system='主档甲',brandId=''){
     const w=await prepare(t);
-    const csv='品牌,品牌编码,编号体系,款号,SKU编码,颜色,尺码,款式特征,款式角色\n'+[name,code,system,style,sku,'黑','M','基础款','利润款'].join(',');
+    const csv='品牌,品牌编码,编号体系,品牌ID,款号,SKU编码,颜色,尺码,款式特征,款式角色\n'+[name,code,system,brandId,style,sku,'黑','M','基础款','利润款'].join(',');
     const {delivery}=await submit(w,(await w.config()).board,'team7',Buffer.from(csv));
     const files=await Promise.all(['本批完成.json','业务资料.xlsx'].map(async name=>({name,path:'本批/'+name,blob:new Blob([await readFile(join(delivery.folder,name))])})));
     const plan=planIntake(files),{task,day}=await taskReceipt(plan.office);
@@ -667,6 +667,10 @@ test('A01 部门交接保留品牌、编码及标注，双向错库、同款异�
   }
   const a=await send('甲牌','AC','A1','A01'),b=await send('乙牌','BC','B2','B02'),c=await send('乙牌','BC','A1','B01');
   const empty=()=>studio.registry.empty('Trial');
+  const first=await send('甲牌','AC','A1','A01','主档甲','101');
+  const idBook=studio.registry.stage(empty(),await first(empty()));
+  assert.equal(idBook.brandIdentity.id,'101');assert.equal(idBook.brandIdentity.code,'AC');
+  await assert.rejects((await send('甲牌','AC','A2','A02','主档甲','202'))(idBook),/品牌/);
   const eventA=await a(empty()),eventB=await b(empty());
   const A=studio.registry.stage(empty(),eventA),B=studio.registry.stage(empty(),eventB);
   assert.deepEqual(A.brandIdentity,{name:'甲牌',code:'AC',system:'主档甲'});assert.equal(eventA.meta.handoffs[0].evidence.round,1);assert.equal(A.styleTags.size,1);
@@ -726,7 +730,11 @@ test('C02 旧看板通过数与有答案出处的可复用数分开，三版升�
     let {board}=await w.run('board');
     assert.equal(board.company.totals.passed,1);
     assert.equal(board.company.totals.answer,version===3?1:0);
+    assert.equal(task(board).experienceReady,version===3);
+    assert.equal(board.company.missingExperience.length,version===2?1:0);
     if(version===2)({board}=await w.run('review',{rev:board.rev,id:r.id,batch:r.batch,trace:true,answer:true,experience}));
+    assert.equal(task(board).experienceReady,true);
+    assert.deepEqual(board.company.missingExperience,[]);
     assert.equal(board.company.totals.answer,1);assert.deepEqual(task(board).experience,experience);
   }
 });

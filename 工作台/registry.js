@@ -186,14 +186,18 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     return reviews;
   }
   function comparableIdentity(book,identity={}){
-    if(book.brandIdentity.system&&!identity.system)return false;
-    return ['name','code'].some(k=>identity[k]&&(!book.rows.size&&!Object.keys(book.brandIdentity).length||
-      book.brandIdentity[k]===identity[k]));
+    const a=cat.brandProof(book.brandIdentity),b=cat.brandProof(identity);
+    if(a.systemHash&&!b.systemHash)return false;
+    if(a.idHash&&!b.idHash)return false;
+    return ['nameHash','codeHash','idHash'].some(k=>b[k]&&(!book.rows.size&&!Object.keys(a).length||a[k]===b[k]));
   }
   function checkBrand(book,brand={}){
+    const old=cat.brandProof(book.brandIdentity),next=cat.brandProof(brand);
     for(const [k,v] of Object.entries(brand))
-      assert(['name','code','system'].includes(k)&&typeof v==='string'&&v.trim()&&(!book.brandIdentity[k]||book.brandIdentity[k]===v),
-        '原表品牌与已保存的品牌库不符，请核对品牌后重新选择库。');
+      assert(typeof v==='string'&&v.trim()&&(cat.brandFields.includes(k)||
+        cat.brandFields.some(f=>k===f+'Hash')&&/^[a-f0-9]{64}$/.test(v)),'品牌或编号体系字段无效，请核对原表。');
+    for(const [k,v] of Object.entries(next))assert(!old[k]||old[k]===v,
+      '原表品牌与已保存的品牌库不符，请核对品牌后重新选择库。');
   }
   const {purchaseKey,cancelled,liveIndex,liveReview}=engine.journey;
   const isPurchase=r=>r.table==='S02.order'||r.table==='S02.receipt';
@@ -226,7 +230,7 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     assert(typeof at==='string'&&!Number.isNaN(Date.parse(at)),'批次写入时间无效。');
     const brand=result[Symbol.for('ofz.brandIdentity')];
     checkBrand(book,brand);
-    const handoffs=parts.filter(p=>p.handoff).map(p=>p.handoff);
+    const handoffs=parts.filter(p=>plans[p.id]?.use&&p.handoff).map(p=>p.handoff);
     for(const h of handoffs)if(h.evidence){
       const identity=h.evidence.identity;
       checkBrand(book,identity);

@@ -26,7 +26,7 @@ function makeVisionEvaluator(cat){
     }
     return cat.tags.eligible(card)?'abstain':'not_applicable';
   }
-  function evaluateDoubleBlind({styles,predictions={},designerA={},designerB={},adjudicated={},trainStyles=[],valStyles=[],reviewSeconds={}}){
+  function evaluateDoubleBlind({styles,predictions={},designerA={},designerB={},adjudicated={},trainStyles=[],valStyles=[],reviewSeconds={},annotationSource='',adjudicationVersion=''}){
     assert(Array.isArray(styles),'请提供待评估款号列表 styles。');
     const uniqueStyles=[...new Set(styles)];
     const trainSet=new Set(trainStyles),valSet=new Set(valStyles);
@@ -74,10 +74,17 @@ function makeVisionEvaluator(cat){
       };
     }
     const times=uniqueStyles.map(s=>reviewSeconds[s]).filter(v=>typeof v==='number'&&Number.isFinite(v)&&v>=0);
+    const splitVerified=!!(uniqueStyles.length&&trainSet.size&&valSet.size);
+    const source=typeof annotationSource==='string'?annotationSource.trim():'';
+    const version=typeof adjudicationVersion==='string'?adjudicationVersion.trim():'';
+    const gaps=[!splitVerified&&'训练与验证划分未核验',times.length<uniqueStyles.length&&'复核计时不完整',
+      !source&&'缺少标注来源',!version&&'缺少裁定版本',uniqueStyles.length<30&&'样本量不足 30 款'].filter(Boolean);
     const avgReviewSecondsPerStyle=times.length?Math.round(100*times.reduce((a,b)=>a+b,0)/times.length)/100:'无法估计';
     return {
       format:'openfuzhuang-vision-eval/1',
-      totalStyles:uniqueStyles.length,
+      totalStyles:uniqueStyles.length,timedStyles:times.length,timingCoverage:ratio(times.length,uniqueStyles.length),
+      splitVerified,annotationSource:source||null,adjudicationVersion:version||null,practiceOnly:!!gaps.length,
+      evidenceNotice:gaps.length?gaps.join('、')+'，仅作流程演练。':null,
       disagreementCount:disagreements.length,
       disagreementRate:ratio(disagreements.length,uniqueStyles.length),
       abstainedStyles,

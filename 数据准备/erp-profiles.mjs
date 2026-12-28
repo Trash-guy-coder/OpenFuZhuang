@@ -136,13 +136,10 @@ const keyOf=s=>st.fold(tidyHeader(s));
 export function brandScope(part,h){
   const titles=part.native?.titles||part.data[h].c;
   const cols=titles.flatMap((raw,i)=>{
-    const key=st.fold(raw);
-    if(/^(品牌|品牌名|品牌名称|brand|brandname|brand_name)$/.test(key))return [{i,field:'brandName'}];
-    if(/^(品牌编号|品牌代号|品牌编码|品牌代码|brandcode|brand_no|brand_code)$/.test(key))return [{i,field:'brandCode'}];
-    if(/^(品牌id|brand_id|brandid)$/.test(key))return [{i,field:'brandId'}];
-    return [];
+    const field=st.brandField(raw);
+    return field?[{i,field:{name:'brandName',code:'brandCode',id:'brandId',system:'numberSystem'}[field]}]:[];
   });
-  const context={brandName:'',brandCode:'',brandId:''},checkBrand=singleBrand(),internal=singleBrand();
+  const context={brandName:'',brandCode:'',brandId:'',numberSystem:''},checkBrand=singleBrand(),internal=singleBrand();
   if(!cols.length)return context;
   for(const {c} of part.data.slice(h+1)){
     // 即使其他列缺失或多出，也要核对原位置仍可见的品牌。
@@ -152,6 +149,7 @@ export function brandScope(part,h){
       const value=String(c[i]).trim();if(!value)continue;
       if(field==='brandName')checkBrand(value,'');
       else if(field==='brandCode')checkBrand('',value);
+      else if(field==='numberSystem')internal(value,'');
       else internal('',value);
       context[field]=value;
     }
@@ -213,18 +211,7 @@ function fieldMap(d,labels,fields){
   }
   return {map:out,ambiguous};
 }
-const combinedNames=new Set(['商品类型','单品类型','货品类型','商品性质','商品种类','货品种类','规格类型','是否组合装','组合装','是否组合商品',
-  '是否套件','是否赠品','赠品标记','是否套装','组合装标记','是否组合','组合商品标记','combine','iscombine','is_combined','isgift','is_gift','issuit','is_suit','组合装商品编码','combine_sku_id']);
-export function needsItemReview(headers,row){
-  return headers.some((k,i)=>{
-    if(!combinedNames.has(k))return false;
-    const raw=row[i];if(raw===undefined||raw==null||raw==='')return false;
-    if(typeof raw==='object')return true;
-    const v=st.fold(raw);
-    if(/^(?:0|否|无|非组合装|非套件|非赠品|false|no|n|普通|普通商品|单品|普通单品|正常|正常品|非组合商品)$/.test(v))return false;
-    return /^(?:组合装商品编码|combine_sku_id|combine|组合商品标记)$/.test(k)||/组合|套件|套装|赠品|礼盒/.test(v)||/^(?:是否|is|组合装|赠品标记)/.test(k);
-  });
-}
+export const needsItemReview=st.needsItemReview;
 export function checkIdentifier(v){
   return /[\u200b-\u200f\u2060\ufeff]|^(?:--?|无|空|空白|未填写|null|undefined|n\/a|合计|总计|汇总|小计|总合计|subtotal|total)$/i.test(v);
 }

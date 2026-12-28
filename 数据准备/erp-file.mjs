@@ -75,6 +75,7 @@ function exactCells(row,mapping,ref,part,header){
     if(review.length)entry.review=review;
     return decodeSpec(entry);
   }
+  if(needsItemReview(header.map(st.fold),row))entry.review=[goodsReasons.policyReason];
   return resolveSpec(entry);
 }
 function inspect(part,names,confirmed){
@@ -116,7 +117,7 @@ function inspect(part,names,confirmed){
       records.push(exactCells(c,map,ref,part,data[h].c));
     }
   }catch(e){return bad(e instanceof IntakeError?e.message:'无法核实商品表结构，请检查表头和品牌。')}
-  return {records,...brand,removed:native?.removed,view:{sheet,header,count:rowCount,table:'B02',title:'商品色码表',mapping:places,
+  return {records,...brand,priorProof:part.productProof,removed:native?.removed,view:{sheet,header,count:rowCount,table:'B02',title:'商品色码表',mapping:places,
     ...(native?{decoded:records.filter(r=>r.decoded&&!r.specConflict).length,nonData:native.removed.length}:{}),
     ...(confirmed?{confirmed:true}:{}),
     numeric:records.filter(r=>r.numericIds).length,hasBrand:Object.values(brand).some(Boolean)}};
@@ -258,6 +259,7 @@ export async function inspectErpFile(source,ext,bytes,clock=Date.now,signal){
     return choice;
   });
   function classify(part,i){
+    if(part.evidenceOnly)return errorView(multi?i+1:part.sheet,'对账辅助页仅供核对。');
     // 单独的款式主表只建款图索引。已有商品档案或业务表的组合继续使用跨表核对。
     if(parts.length===1&&(isPriority(provider)||['local','other'].includes(provider))){
       const styles=inspectStyleSheet(multi?{...part,sheet:i+1}:part);
@@ -307,7 +309,7 @@ export function prepareErpFile(file,selection,clock=Date.now,options={}){
     check(!photoRows||chosen.some(c=>c.records),'款图对照需要同一品牌的商品档案。请勾选商品表，或将两份文件一起拖入。');
     for(const c of chosen){
       brand(c.brandName,c.brandCode);
-      internal('',c.brandId);
+      internal(c.numberSystem||'',c.brandId);
       if(c.records)for(const r of c.records)all.push({...r,values:{...r.values}});
     }
     const goods=all.length?reviewErpFile(file.provider,file.scope,all,clock):null;
@@ -330,6 +332,22 @@ export function prepareErpFile(file,selection,clock=Date.now,options={}){
       result.run.nonData=view.nonData=nonData.length;
     }
     if(result.run.skuChecks)view.skuChecks=result.run.skuChecks;
+    if(run.report==='B02'){
+      const identity={};
+      const origins=new Set();
+      for(const c of chosen){
+        const proof=st.brandProof({name:c.brandName,id:c.brandId,code:c.brandCode,system:c.numberSystem,...c.priorProof?.identity});
+        for(const [key,value] of Object.entries(proof)){
+          check(!identity[key]||identity[key]===value,'商品品牌或编号体系不一致，请按来源分别导入。');
+          identity[key]=value;
+        }
+        if(c.priorProof)origins.add(c.priorProof.origin);
+      }
+      check(origins.size<=1,'请按原始交接批次分别导入。');
+      const priorHeld=Math.max(0,...chosen.map(c=>c.priorProof?.priorHeld||0));
+      if(priorHeld)view.priorHeld=priorHeld;
+      run.productProof={identity,...(priorHeld?{priorHeld}:{}),origin:origins.size?[...origins][0]:file.hash,provider:chosen.find(c=>c.priorProof)?.priorProof.provider||file.provider};
+    }
     const pictures=bindErpPictures(result,file.pictures,chosen);
     if(pictures?.archive)result.run.input.files.push(file.proofs.find(f=>f.ext==='zip'));
     if(pictures)view.pictures=pictures;

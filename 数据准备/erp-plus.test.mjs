@@ -79,6 +79,9 @@ for(const id of Object.keys(fixtures)){
       const parts=await st.loadBatch([{name:'output.xlsx',blob:new Blob([x])}]);
       const album=parts.find(s=>s.sheetLabel==='款式图册');
       assert.equal(album.pics.length,9);
+      const plan=st.defaults(parts)[album.id];
+      assert.equal(plan.use,false);
+      assert.match(st.verify(album,{...plan,use:true})[0],/仅供核对/);
       assert.equal(parts[0].data[1].c[1],result.photos[0].sku);
       for(const pic of album.pics){
         const r=result.photos[(pic.n-2)*3+pic.col-4];

@@ -1,7 +1,7 @@
 'use strict';
 function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkbook,notify}){
   const {assert,own,catalog,zoneNames,unsafeValue}=cat;
-  const version='0.18.1';
+  const version='0.18.2';
   const utf=s=>new TextEncoder().encode(s);
   const json=x=>JSON.stringify(x,null,2)+'\n';
   const lines=rows=>rows.length?rows.map(x=>JSON.stringify(x)).join('\n')+'\n':'';
@@ -243,9 +243,9 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
     if(transfer)sheet('交接凭据',[['版本','交接信息'],['ofz-handoff/1',JSON.stringify({...transfer,identity})]],[20,90]);
     for(const [id,list] of tables){
       const keys=catalog[id].fields;
-      const names=transfer?Object.keys(identity):[];
+      const names=transfer?Object.keys(identity).filter(k=>!k.endsWith('Hash')):[];
       const tags=transfer&&input&&list.some(r=>input.has(r.id));
-      const extra=[...names.map(k=>k==='name'?'品牌':k==='system'?'编号体系':'品牌编码'),...(tags?['款式角色','款式特征']:[])];
+      const extra=[...names.map(k=>k==='name'?'品牌':k==='system'?'编号体系':k==='id'?'品牌ID':'品牌编码'),...(tags?['款式角色','款式特征']:[])];
       sheet(id,[['证据',...keys,...extra],...list.map(r=>{
         const t=tags&&input.get(r.id);
         return [r.id,...keys.map(k=>(id==='C05'&&k==='草拟答复'?r.draft:r.values[k])??''),

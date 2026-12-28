@@ -33,7 +33,7 @@ function inspect(part,report,allowKeys=false){
   }
   if(possible.length!==1)return {part,why:possible.length?'有多组表头，请只保留一行表头。':'请核对任务要求的字段、重名列、敏感列和计量单位。'};
   const plan=possible[0];
-  const brands=new Set(),codes=new Set();
+  const identity=new Map();
   const headers=st.headersOf(part,plan.header);
   // 映射引擎会隐藏敏感表头。这里先核对原始表头，不能用被隐藏后的空列名做检查。
   const design=report===designReport||['D01','D03'].includes(report);
@@ -41,8 +41,9 @@ function inspect(part,report,allowKeys=false){
     return {part,why:'含个人、订单或登录相关列，请移除这些列后再选。'};
   for(const [i,label] of headers.entries()){
     const name=st.fold(label);
-    const values=/^(品牌|品牌名|品牌名称|brand|brandname)$/.test(name)?brands:
-      /^(品牌代号|品牌编码|品牌编号|品牌代码|brandcode|brandid|brand_id)$/.test(name)?codes:null;
+    const field=st.brandField(name);
+    if(field&&!identity.has(field))identity.set(field,new Set());
+    const values=identity.get(field);
     if(!values)continue;
     for(let j=plan.header+1;j<part.data.length;j++){
       const value=String(part.data[j].c[i]??'').trim();

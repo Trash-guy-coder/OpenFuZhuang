@@ -95,6 +95,9 @@ function makeDepartmentChecks(add,note){
     if(![v.完工数量,v.合格入库量,v.不合格入库量].every(isNumber))return '分项数量不全';
     return equal([v.合格入库量,v.不合格入库量],[v.完工数量])?'':'分项入库数量与完工量有差异';
   }
+  const countUnit=u=>/^(?:件|件数|条|个|套|双|只|包|箱|匹|卷|pcs?)(?:\((?:pcs?|件|个|套)\))?$/i.test(
+    String(u||'').normalize('NFKC').replace(/\s/g,''));
+  const fractional=v=>v!=null&&!/^\d+(?:\.0+)?$/.test(v);
   function check(s,r,ctx){
     const v=r.values;
     const due=(a,b)=>a&&b&&a.slice(0,10)>b.slice(0,10);
@@ -108,6 +111,9 @@ function makeDepartmentChecks(add,note){
       }
     }
     if(r.errors.length)return;
+    const pieces=s.id==='Q01'?['计划生产数量','完工数量','合格入库量','不合格入库量']:
+      s.id==='Q03'?['汇报数量','合格数','不合格数']:null;
+    if(pieces&&countUnit(v.单位)&&pieces.some(k=>fractional(v[k])))message('按件生产和报工的数量须为非负整数。');
     switch(s.id){
       case 'G01':
         if(/[%％]/.test(v.指标单位)&&[v.目标值,v.实际值].some(x=>!isNumber(x)))message('百分比指标须统一为百分数');
@@ -195,8 +201,8 @@ function makeDepartmentChecks(add,note){
       case 'Q02':
         const counts=['检验数量','合格数','不合格数','样本量','样本不合格数'];
         if(counts.some(k=>v[k]!=null&&greater('0',v[k])))message('质检和抽检数量不能为负。');
-        if((/^(件|件数|条|个|套|双|只|包|箱|匹|卷|pcs?)$/i.test(v.单位)||!v.单位&&/成品/.test(v.检验环节))&&
-          counts.some(k=>v[k]!=null&&!/^\d+(?:\.0+)?$/.test(v[k])))message('按件或个数检验时，全检和抽检数量均须为整数。');
+        if((countUnit(v.单位)||!v.单位&&/成品/.test(v.检验环节))&&
+          counts.some(k=>fractional(v[k])))message('按件或个数检验时，全检和抽检数量均须为整数。');
         if(v.样本量&&equal([v.样本量],[v.检验数量])&&v.样本不合格数!=null&&v.不合格数!=null&&
           !equal([v.样本不合格数],[v.不合格数]))message('全量抽检与检验不合格数不一致，请核对全检和抽检口径。');
         if(!equal([v.合格数,v.不合格数],[v.检验数量]))message('检验量与合格、不合格之和不符');
@@ -213,10 +219,15 @@ function makeDepartmentChecks(add,note){
       case 'R04':
         if(greater('0',v.现有库存))warn('现有库存为负，核实库存时点');
         break;
-      case 'R03':
-        if(greater(v.已履约单数,v.履约总单数)||greater(v.待履约单数,v.履约总单数)||greater(v.已取消单数,v.履约总单数))message('履约分项超过总单数');
-        if(v.待履约单数&&v.已取消单数&&!equal([v.已履约单数,v.待履约单数,v.已取消单数],[v.履约总单数]))message('履约状态合计与总单数不符');
+      case 'R03':{
+        const known=[v.已履约单数,v.待履约单数,v.已取消单数].filter(isNumber);
+        if(known.some(x=>greater(x,v.履约总单数)))message('履约分项超过总单数');
+        if(isNumber(v.履约总单数)&&[...known,v.履约总单数].every(x=>!fractional(x))){
+          const n=x=>BigInt(x.split('.')[0]),sum=known.reduce((a,x)=>a+n(x),0n),total=n(v.履约总单数);
+          if(sum>total||known.length===3&&sum!==total)message('履约状态合计与总单数不符');
+        }
         break;
+      }
       case 'E01':
         if(['支付金额','成交金额'].some(k=>greater('0',v[k])))message('商品支付或成交金额为负，请核实金额口径');
         if(greater(v.商品访客数,v.商品浏览量))message('访客人数超过浏览次数，请核对 UV 与 PV');

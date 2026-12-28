@@ -32,21 +32,8 @@ function channel(company,shop,product,id,code,spec){
 export const ambiguousSpec='原规格中同一属性出现多个值';
 const specBlank=/[\u200b-\u200f\u2060\ufeff]|^(?:--?|无|空|空白|未填写|null|undefined|n\/a|合计|总计|汇总|小计|总合计|subtotal|total)$/i;
 // 纯规格解析：仅认明确写出属性名称的色码，未标注的“黑/M”不猜测。
-export function parseNamedSpec(spec){
-  if(typeof spec!=='string'||!spec.trim())return {group:[],pairs:[],duplicate:false,complete:false};
-  const group=spec.replace(/[：＝]/g,c=>c==='：'?':':'=')
-    .replace(/(?:^|[;；|｜,，])\s*\d+:\d+:(?=(?:颜色(?:分类)?|尺码|尺寸)\s*:)/g,';')
-    .split(/[;；,，|｜\r\n]+|\s*\/\s*(?=(?:颜色(?:分类)?|尺码|尺寸|colou?r|size)\s*[:=])|\s+(?=(?:颜色(?:分类)?|尺码|尺寸|colou?r|size)\s*[:=])/i)
-    .map(x=>x.trim()).filter(Boolean);
-  const pairs=[];
-  for(const term of group){
-    const m=/^(颜色分类|颜色|尺码|尺寸|colou?r|size)\s*[:=]\s*([^:=;；,，|｜\r\n]+)$/i.exec(term);
-    if(m)pairs.push([/^(?:颜色|colou?r)/i.test(m[1])?'颜色':'尺码',m[2].trim()]);
-  }
-  const duplicate=new Set(pairs.map(t=>t[0])).size!==pairs.length;
-  const complete=group.length===2&&pairs.length===2&&!duplicate&&pairs[0][0]!==pairs[1][0];
-  return {group,pairs,duplicate,complete};
-}
+export {parseNamedSpec} from '../工作台/catalog.js';
+import {parseNamedSpec} from '../工作台/catalog.js';
 export function resolveSpec(item,map){
   const v=item.values,match=map&&Object.hasOwn(map,v.SKU编码)?map[v.SKU编码]:null;
   if(match){

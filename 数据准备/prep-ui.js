@@ -402,21 +402,26 @@ window.mountPrep=function({request,upload,returnOffice,resetPageTimer,hasLocatio
     const assignees=select('按负责人筛选',[['','全部负责人'],...options.map(n=>[n,n])],owner,v=>{owner=v;paintRows()});
     assignees.id='prepOwner';
     const states=[['all','全部'],['new','待开始'],['working','整理中'],['review','需处理'],['confirm','待验收'],['done','已验收']];
+    if(g.missingExperience.length)states.push(['missing','待补经验']);
+    if(filter==='missing'&&!g.missingExperience.length)filter='all';
+    const matches=(t,id)=>id==='all'||(id==='missing'?t.passed&&!t.experienceReady:t.status===id);
     function paintRows(){
       const filtered=g.tasks.filter(t=>!owner||t.owner===owner);
       tabs.replaceChildren(...states.map(([id,name])=>{
-        const n=filtered.filter(t=>id==='all'||t.status===id).length;
+        const n=filtered.filter(t=>matches(t,id)).length;
         const b=button(name+' '+n,()=>{filter=id;paintRows()},'pTab');
         b.dataset.state=id;b.setAttribute('aria-pressed',String(filter===id));return b;
       }));
-      const list=filtered.filter(t=>filter==='all'||t.status===filter);
+      const list=filtered.filter(t=>matches(t,filter));
       table.replaceChildren(box('pTask pHead',...['部门与本轮资料','负责人','归档','标准','依据','经验','状态','下一步'].map(k=>el('span',k))));
       for(const t of list){
         const row=box('pTask',box('pTaskName',el('strong',t.name),note(t.title)),el('span',t.owner,'pOwner'));
         row.dataset.team=t.team;row.dataset.status=t.status;
         for(const [key,name] of [['archived','归档'],['qualified','标准'],['trace','依据'],['answer','经验']]){
-          const tick=el('span',t[key]?'✓':'—','pTick'+(t[key]?' yes':''));
-          tick.setAttribute('aria-label',name+(t[key]?'完成':'未完成'));
+          const missing=key==='answer'&&t.passed&&!t.experienceReady;
+          const done=key==='answer'?t.experienceReady:t[key];
+          const tick=el('span',done?'✓':missing?'待补':'—','pTick'+(done?' yes':''));
+          tick.setAttribute('aria-label',name+(done?'完成':missing?'待补录':'未完成'));
           tick.dataset.label=name;row.append(tick);
         }
         if(t.result)row.firstChild.append(note('待核 '+t.result.held+' 行'+(t.previousHeld===undefined?'':' · 上轮 '+t.previousHeld+' 行')));

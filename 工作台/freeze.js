@@ -342,9 +342,10 @@ function makeFreeze(db,cat,engine,registry,metrics,{fflate,sha}){
         unlabeledOrExcludedStyles:inputs.filter(x=>!x.modelingEligible).length},
       predictionInputs:inputs,reconciliation};
   }
-  function createFreezeStore(){
-    const snapshots=new Map();
+  // 默认仅供当前实例演练。需要跨进程保留时由 Node 入口提供目录存储。
+  function createFreezeStore(snapshots=new Map()){
     return {
+      storage:snapshots.storage||'memory',
       has(key){return snapshots.has(key)},
       get(key){return snapshots.has(key)?structuredClone(snapshots.get(key)):null},
       list(){return [...snapshots.keys()]},

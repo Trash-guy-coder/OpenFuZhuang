@@ -578,6 +578,7 @@ window.mountErp=function({request,upload,providers,imports,workbook,hasLocation,
     const panel=block('erpPanel',el('h2','已选 '+selected.length+' 张子表'+(pending?'，待确认 '+pending+' 张':'')+(other?'，未选或跳过 '+other+' 张':'')));
     const split=showPhotos||sheets.length>1&&(vendor.maxFiles>1||!!data.detected);
     if(simple)panel.replaceChildren();
+    if(data.priorHeld)panel.append(note('只导入商品主表。原批另有 '+data.priorHeld+' 行待核，未转为可用行，请回原簿核对。'));
     const summary=split?block('erpPanel erpSummary'):panel;
     const inputs=[];
     for(const sheet of sheets){

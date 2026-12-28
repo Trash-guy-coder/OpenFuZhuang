@@ -4,7 +4,7 @@ import {writeSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {fileDigest} from './erp-storage.mjs';
 import {basename,join,dirname} from 'node:path';
-import {fflate} from '../工作台/node.mjs';
+import {fflate,studio as st} from '../工作台/node.mjs';
 import {createReviewWorkbook} from '../工作台/xlsx-output.js';
 import {check,IntakeError} from './transport.mjs';
 import {verifyDestination} from './office-destination.mjs';
@@ -50,7 +50,11 @@ export function erpWorkbook(result,writeChunk){
   if(result.run.report==='ERP-STYLES')return styleWorkbook(result,writeChunk);
   const {sheet,finish}=createReviewWorkbook(fflate,undefined,writeChunk),{run,rows,held}=result,v=fileSource(run.source);
   const values=r=>cols.map(c=>r[c]??'');
-  sheet('商品色码表',[cols,...rows.map(values)],[25,28,22,15],albumLinks(result,rows,cols));
+  const matrix=rows.map(values);
+  const details=run.productProof||{identity:{},provider:run.source,origin:run.input?.sha256||st.proofHash([run.scope,run.readAt])};
+  const bundle={...details,kept:rows.length,held:held.length,images:run.pictures?.saved||0};
+  const evidence={...bundle,checksum:st.proofHash([bundle,matrix])};
+  sheet('商品色码表',[cols,...matrix],[25,28,22,15],albumLinks(result,rows,cols));
   if(held.length)sheet('待核明细',[['读取序号',...cols,'原规格','待核原因',...(run.input?['原表位置']:[])],
     ...held.map(h=>[h.序号,...values(h.商品),h.原规格||'',h.原因,...(run.input?[h.来源位置]:[])])],[13,25,28,21,15,36,49,24]);
   if(run.input){
@@ -66,6 +70,8 @@ export function erpWorkbook(result,writeChunk){
     ...(run.range?[['修改时间（北京时间）',run.range.from+' 至 '+run.range.to],['接口返回记录',run.range.total],['完整页数',run.range.pages],['排除非目标记录',run.range.excluded]]:[]),
     ...(run.discarded?[['已丢弃的个人或订单列',run.discarded]]:[]),
     ...(run.nonData?[['表头后原行数',run.read+run.nonData],['合计或小计行',run.nonData]]:[]),
+    ...(details.priorHeld?[['原批待核（未并入本次）',details.priorHeld]]:[]),
+    ['ofz-goods/1',JSON.stringify(evidence)],
     ['读取规格',run.read],['通过字段检查',run.kept],['待核',run.held],['使用提示','同一 SKU 只能对应一组款色码。未能明确拆分的颜色和尺码请回 ERP 核对。'],
     ...pictureSummary(run),['使用范围',run.usage]],[25,78]);
   mappingSheets(sheet,result);

@@ -1,11 +1,63 @@
 'use strict';
 // 所有平台共用取数标准。方案里只保存列的位置，源值留在当前会话。
+function parseNamedSpec(spec){
+  if(typeof spec!=='string'||!spec.trim())return {group:[],pairs:[],duplicate:false,complete:false};
+  const group=spec.replace(/[：＝]/g,c=>c==='：'?':':'=')
+    .replace(/(?:^|[;；|｜,，])\s*\d+:\d+:(?=(?:颜色(?:分类)?|尺码|尺寸)\s*:)/g,';')
+    .split(/[;；,，|｜\r\n]+|\s*\/\s*(?=(?:颜色(?:分类)?|尺码|尺寸|colou?r|size)\s*[:=])|\s+(?=(?:颜色(?:分类)?|尺码|尺寸|colou?r|size)\s*[:=])/i)
+    .map(x=>x.trim()).filter(Boolean);
+  const pairs=[];
+  for(const term of group){
+    const m=/^(颜色分类|颜色|尺码|尺寸|colou?r|size)\s*[:=]\s*([^:=;；,，|｜\r\n]+)$/i.exec(term);
+    if(m)pairs.push([/^(?:颜色|colou?r)/i.test(m[1])?'颜色':'尺码',m[2].trim()]);
+  }
+  const duplicate=new Set(pairs.map(t=>t[0])).size!==pairs.length;
+  const complete=group.length===2&&pairs.length===2&&!duplicate&&pairs[0][0]!==pairs[1][0];
+  return {group,pairs,duplicate,complete};
+}
 function makeCatalog(db, kit) {
   const tags=(typeof makeStyleTags==='function'?makeStyleTags:require('./tagging.js').makeStyleTags)(db.exampleImageRights);
   const assert=(ok,msg)=>{ if(!ok) throw new Error(msg); };
   const plain=x=>!!x && Object.getPrototypeOf(x)===Object.prototype;
   const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
   const fold=s=>String(s??'').normalize('NFKC').trim().toLowerCase().replace(/[ \t\u3000]+/g,'');
+  const combinedNames=new Set(['商品类型','单品类型','货品类型','商品性质','商品种类','货品种类','规格类型','是否组合装','组合装','是否组合商品',
+    '是否套件','是否赠品','赠品标记','是否套装','组合装标记','是否组合','组合商品标记','combine','iscombine','is_combined','isgift','is_gift','issuit','is_suit','组合装商品编码','combine_sku_id']);
+  function needsItemReview(headers,row){
+    return headers.some((k,i)=>{
+      if(!combinedNames.has(k))return false;
+      const raw=row[i];if(raw===undefined||raw==null||raw==='')return false;
+      if(typeof raw==='object')return true;
+      const v=fold(raw);
+      if(/^(?:0|否|无|非组合装|非套件|非赠品|false|no|n|普通|普通商品|单品|普通单品|正常|正常品|非组合商品)$/.test(v))return false;
+      return /^(?:组合装商品编码|combine_sku_id|combine|组合商品标记)$/.test(k)||/组合|套件|套装|赠品|礼盒/.test(v)||/^(?:是否|is|组合装|赠品标记)/.test(k);
+    });
+  }
+  // 导表只携带逐字段摘要。业务编码和内部 ID 不互相替代。
+  const brandFields=['name','code','id','system'];
+  function brandField(raw){
+    const k=fold(raw);
+    if(/^(品牌|品牌名|品牌名称|brand|brandname|brand_name)$/.test(k))return 'name';
+    if(/^(编号体系|款号体系|商品编号体系|编码体系|编码体系代号)$/.test(k))return 'system';
+    if(/^(品牌代号|品牌编码|品牌编号|品牌代码|品牌码|brandcode|brand_no|brand_code)$/.test(k))return 'code';
+    if(/^(品牌id|品牌内部id|brandid|brand_id)$/.test(k))return 'id';
+    return '';
+  }
+  function proofHash(value){
+    const hash=typeof GalaxyHash!=='undefined'?GalaxyHash:require('./vendor/noble-hashes.js');
+    return Array.from(hash.sha256(new TextEncoder().encode(JSON.stringify(value))),b=>b.toString(16).padStart(2,'0')).join('');
+  }
+  function brandProof(identity){
+    const result={};
+    for(const k of brandFields){
+      const key=k+'Hash',raw=identity[k],hash=identity[key];
+      if(raw){
+        result[key]=proofHash([k,raw]);
+        assert(!hash||result[key]===hash,'品牌或编号体系交接信息冲突，请核对原表。');
+      }else if(hash)result[key]=hash;
+    }
+    return result;
+  }
   const compact=s=>String(s??'').normalize('NFKC').replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g,'');
   const idPattern=/^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/;
   const personal=/收件|收货人|收货地址|发货地址|地址|街道|门牌|买家|姓名|真人|人名|用户名|私人|身份证|执照号|联系人|手机号?|座机|电话|联系方|传真|邮箱|邮件地址|QQ号|微信号|旺旺|昵称|会员|顾客|用户(?:名|ID|编号)|订单号(?!码)|订单编号|物流单|快递单|运单|面单|证件|工资|薪资|薪酬|绩效|人事档案|考勤|工号|员工|人员|银行卡|银行账号|开户|收款账|客户|头像|链接|附件|录音|负责人|设计师姓名|个人|原聊天|聊天记录|密钥|口令|密码|验证码|secret|token|cookie|bearer|password|e[-_ ]?mail|phone|full.?name|address|recipient|buyer|mobile|openid|unionid|user.?id|id.?card|contact|passw(?:or)?d|access.?key/i;
@@ -277,7 +329,7 @@ function makeCatalog(db, kit) {
       const view=viewFor(label);if(view)photos[j]=view;
     });
     const origin=part.layout?.type==='sizes'?'订货横表按原尺码列展开':part.layout?.type==='ledger'?'合并借贷双层表头':'';
-    return {use:true,table,header,map,fixed:{},amb,photos,...(origin?{origin}:{})};
+    return {use:!part.evidenceOnly,table,header,map,fixed:{},amb,photos,...(origin?{origin}:{})};
   }
   function defaults(parts){return Object.fromEntries(parts.map(p=>[p.id,auto(p)]))}
   function codeOk(t){return typeof t==='string' && idPattern.test(t)&&!unsafeValue(t,true)}
@@ -308,6 +360,7 @@ function makeCatalog(db, kit) {
   function verify(part,p){
     if(!p||typeof p.use!=='boolean')return ['请确认是否使用本表'];
     if(!p.use)return [];
+    if(part.evidenceOnly)return ['对账辅助页仅供核对，不能导入为业务明细'];
     if(!Number.isInteger(p.header)||p.header<0||p.header>=Math.min(12,part.data.length-1))return ['请选择表头行并保留至少一条记录'];
     const s=own(catalog,p.table)?catalog[p.table]:null;
     if(!s)return ['请选择资料类型'];
@@ -355,7 +408,7 @@ function makeCatalog(db, kit) {
     if(p.amb?.some(k=>s.fields.includes(k)&&!all.includes(k)))errors.push('请确认多义列 · '+p.amb.filter(k=>!all.includes(k)).join('、'));
     return [...new Set(errors)];
   }
-  return {tags,recordKeys:kit.recordKeys,reviewDay:kit.reviewDay,approvedAnswer:kit.approvedAnswer,reasonLabel,assert,plain,own,fold,compact,unsafeValue,unsafeNote,hasPrivate,safeLabel,codeOk,context,headersOf,examplesFor,
+  return {brandFields,brandField,brandProof,proofHash,parseNamedSpec,needsItemReview,tags,recordKeys:kit.recordKeys,reviewDay:kit.reviewDay,approvedAnswer:kit.approvedAnswer,reasonLabel,assert,plain,own,fold,compact,unsafeValue,unsafeNote,hasPrivate,safeLabel,codeOk,context,headersOf,examplesFor,
     views,photoKinds,photoOrder,photoKind,maxPerStyle,detailLimit,photoProblem,repeatable,compatibleView,exactView,viewFor,canonicalView,legacyView,pictureTable,genericImage,catalog,zoneNames,defaults,auto,suggest,conflict,verify,reasonPair,columnIndexes};
 }
-if(typeof module!=='undefined')module.exports={makeCatalog};
+if(typeof module!=='undefined')module.exports={makeCatalog,parseNamedSpec};

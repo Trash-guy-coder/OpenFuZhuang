@@ -232,3 +232,137 @@ test('C04 官方问题均可离线理解，直接导表数量与配置一致',as
   const guide=await readFile(new URL('../../数据准备/免接口导表.md',import.meta.url),'utf8');
   assert.ok(guide.includes('| 直接导入 | 选择报表 | '+fileSource('local').tables.length+' 种'));
 });
+
+import {erpWorkbook} from '../../数据准备/erp-export.mjs';
+import {includeErpPictures} from '../../数据准备/erp-pictures.mjs';
+import {one} from './标准样例.mjs';
+import {Papa} from '../node.mjs';
+
+async function desktopBook(input,source='wdt',ext='csv'){
+  const f=await inspectErpFile(source,ext,Buffer.from(input));
+  try{
+    const view=prepareErpFile(f);assert.ok(f.result,view.problem);
+    if(view.pictures)includeErpPictures(f.result,true);
+    return {bytes:erpWorkbook(f.result),view,rows:f.result.rows};
+  }finally{f.close()}
+}
+async function reread(bytes,book=s.registry.empty(scope)){
+  const parts=await s.loadBatch([{name:'重开.xlsx',bytes}],[],{book}),plans=s.defaults(parts);
+  const {result}=await s.organize(parts,plans,{book,scope,day});
+  return {parts,result,event:()=>s.registry.buildEvent(book,result,parts,plans)};
+}
+const goods='品牌,品牌ID,货品编号,商家编码,颜色,尺码,规格名称,是否赠品\n';
+test('G1 品牌身份随桌面导表保存，内部 ID 独立于品牌编码',async()=>{
+  const a='品牌,品牌ID,品牌编码,款号,SKU编码,颜色,尺码\n甲,101,AA,K17,K17M,黑,M';
+  const book=await put(s.registry.empty(scope),day,a);
+  assert.equal(book.brandIdentity.id,'101');
+  assert.equal(book.brandIdentity.code,'AA');
+  await assert.rejects(put(book,day,a.replace('101','202')),/品牌/);
+  for(const who of ['乙,101','甲,202']){
+    const x=await desktopBook(goods+who+',K17,K17L,黑,L,颜色:黑;尺码:L,否');
+    await assert.rejects(async()=>(await reread(x.bytes,book)).event(),/品牌/);
+  }
+  const ok=await desktopBook(goods+'甲,101,K17,K17L,黑,L,颜色:黑;尺码:L,否');
+  const e=(await reread(ok.bytes,book)).event();
+  assert.equal(e.pending,0);assert.equal(s.registry.stage(book,e).rows.size,2);
+  const legacy=await reread((await desktopBook('货品编号,商家编码,颜色,尺码\nK18,SK9,蓝,S')).bytes,book);
+  assert.ok(legacy.event().needsScope);
+});
+test('G2 原表、桌面重导两次、离线仅接受正式商品页，改动主表不得静默放行',async()=>{
+  const raw=goods+'甲,101,K17,001,黑,M,颜色:黑;尺码:M,否\n甲,101,K17,002,白,M,颜色:绿;尺码:M,否\n甲,101,K17,003,黑,L,颜色:黑;尺码:L,是';
+  const first=await desktopBook(raw);
+  assert.equal(first.view.held,2);
+  const {result}=await batch(s.registry.empty(scope),day,raw);
+  assert.deepEqual([result.stats.ok,result.stats.hold],[1,2]);
+  let bytes=first.bytes;
+  for(let i=0;i<2;i++){
+    const job=await reread(bytes);
+    assert.deepEqual(job.result.rows.filter(r=>r.status==='ok').map(r=>r.values.SKU编码),['001']);
+    assert.equal(job.parts.length,1);
+    const again=await desktopBook(bytes,'wdt','xlsx');
+    assert.equal(again.view.priorHeld,2);
+    assert.deepEqual(again.rows.map(r=>r.SKU编码),['001']);
+    bytes=again.bytes;
+  }
+  const w=XLSX.read(first.bytes);w.Sheets.商品色码表.B2.v='003';
+  await assert.rejects(reread(XLSX.write(w,{type:'buffer',bookType:'xlsx'})),/核对|原表/);
+});
+test('R1 图册与索引按行回连，重开保持 12 SKU、36 位置、12 独图',async()=>{
+  const raw=await readFile(new URL('../示例/实拍/01_聚水潭商品档案.xlsx',import.meta.url));
+  const x=await desktopBook(raw,'jst','xlsx'),y=await desktopBook(x.bytes,'jst','xlsx');
+  assert.deepEqual([y.view.read,y.view.kept,y.view.pictures.bound,y.view.pictures.unique],[12,12,36,12]);
+  const job=await reread(x.bytes);assert.equal(job.parts[0].pics.length,36);
+  const {stats,unassigned}=job.result.photos;
+  assert.equal(stats.photos+stats.duplicates+unassigned,36);
+  assert.equal(job.result.stats.ok,12);
+});
+const series=(header,fn)=>[header,...Array.from({length:120},(_,i)=>fn(i)).flat()].join('\n');
+const twoSizes=()=>put(s.registry.empty(scope),'2026-08-25',master+'\nK17,K17L,黑,L,基础款,利润款');
+const strict={requireCompleteSkus:true,skuPeriods:{K17M:{from:day,proof:'原表'},K17L:{from:day,proof:'原表'}}};
+const saleDay=(i,sku='M',n=1,d=i)=>['wdt','S1',plus(d),'销售日期','K17'+sku,'2027-01-09','已核实','K17',plus(i),plus(i),n,n,'件'].join(',');
+test('G3 门店渠道空值按映射补齐，显式筛选不得消除跨表矛盾',async()=>{
+  const h='门店代号,业务日,SKU编码,净销售件数,退货件数,渠道',opt={channelByShop:{S1:'门店'},actualSellableDays:{K17:{门店:day}}};
+  const b=await put(await twoSizes(),plus(125),series(h,i=>['S1,'+plus(i)+',K17M,2,0,门店','S1,'+plus(i)+',K17L,2,0,']));
+  const m=await put(await base(),plus(125),series(h.replace('净销售','销售'),i=>'S1,'+plus(i)+',K17M,10,2,门店'),series(h,i=>'S1,'+plus(i)+',K17M,5,2,'));
+  for(const channel of [undefined,'门店']){
+    const v=await outcome(b,{...opt,channel});assert.equal(v.totalsByBasis['R02:净售'].qty,'480');assert.ok(v.eligible);
+    const bad=await outcome(m,{...opt,channel});assert.equal(bad.discrepancies.length,120);assert.equal(bad.eligible,false);
+  }
+});
+test('G4 首销两种名称和日期口径冲突',async()=>{
+  for(const header of [erp,erp.replace('净销售件数','净销售数量')]){
+    const rows=series(header,i=>saleDay(i));
+    for(const suffix of ['',saleDay(-1,'M',5),saleDay(0,'M',1,120)]){
+      const next=await batch(await base(),plus(125),rows+(suffix?'\n'+suffix:''));
+      if(suffix.includes(plus(120))){
+        assert.equal(next.result.stats.hold,1);
+        assert.match(next.result.rows.find(r=>r.status==='hold').errors.join(),/业务日与声明/);
+        continue;
+      }
+      const v=await outcome(next.save());
+      assert.equal(v.eligible,!suffix);
+      if(suffix.includes(plus(-1)))assert.equal(v.launch.firstObservedSaleDay,plus(-1));
+    }
+  }
+});
+test('G5 同商品净售别名不能直接抵消或翻倍',async()=>{
+  for(const n of [-1,1]){
+    const v=await outcome(await put(await base(),plus(125),series(sales,i=>[line(1,'K17M',i),line(n,'K17M',i).replace('净售','净销售件数')])));
+    assert.equal(v.completeness.zeroSalesDaysCount,0);
+    assert.equal(v.eligible,false);assert.ok(v.discrepancies.length);
+  }
+});
+test('G6 ERP 分码缺报、显式零和生效范围外销售',async()=>{
+  for(const n of [null,0,3]){
+    const data=series(erp,i=>n===null?saleDay(i):[saleDay(i),saleDay(i,'L',n)]);
+    const opt=n===3?{...strict,skuPeriods:{...strict.skuPeriods,K17L:{from:plus(132),proof:'登记'}}}:strict;
+    const v=await outcome(await put(await twoSizes(),plus(125),data),opt);
+    assert.equal(v.eligible,n===0);if(n!==0)assert.ok(v.discrepancies.length);
+  }
+});
+test('R2 R3 R4 部分履约、同版放码、计件与连续量',async()=>{
+  async function held(id,...rows){
+    const [h,v]=Papa.parse(one(id)).data;
+    const raw=Papa.unparse([h,...rows.map(r=>h.map((k,i)=>r[k]??v[i]))]);
+    return (await batch(await base(),day,raw)).result.stats.hold;
+  }
+  for(const n of [5,2])assert.equal(await held('R03',{履约总单数:10,已履约单数:8,待履约单数:n,已取消单数:''}),Number(n===5));
+  const size={基码尺寸:100,档差:4,目标尺寸:104};
+  assert.equal(await held('T02',size,{目标尺码:'XL',基码尺寸:110,档差:8,目标尺寸:118}),2);
+  assert.equal(await held('Q01',{计划生产数量:100,完工数量:99.5,合格入库量:99.5}),1);
+  assert.equal(await held('Q03',{汇报数量:100,合格数:99.5,不合格数:0.5}),1);
+  for(const u of ['件（PCS）','米'])assert.equal(await held('Q02',{单位:u,检验数量:100,合格数:99.5,不合格数:0.5}),Number(u!=='米'));
+});
+test('R7 R8 正确推荐首表，评估显式报告证据覆盖',()=>{
+  const ask=makeDeskAssistant().interpret;
+  for(const [name,dept] of [['HR','人事行政'],['IT','数字化与信息'],['商品企划与运营','商品运营']]){
+    const x=ask('我是'+name+'，先导什么表');assert.equal(x.dept,dept);assert.notEqual(x.report,'M05');
+  }
+  const styles=Array.from({length:30},(_,i)=>'X'+i),labels=Object.fromEntries(styles.map(x=>[x,['基础款']]));
+  const report=s.visionEval.evaluateDoubleBlind({styles,predictions:labels,designerA:labels,designerB:labels,reviewSeconds:{X0:7}});
+  const full=s.visionEval.evaluateDoubleBlind({styles,predictions:labels,designerA:labels,designerB:labels,
+    trainStyles:['T'],valStyles:styles,annotationSource:'合成样本',adjudicationVersion:'1',
+    reviewSeconds:Object.fromEntries(styles.map(x=>[x,7]))});
+  assert.equal(full.timedStyles,30);assert.equal(full.splitVerified,true);assert.equal(full.practiceOnly,false);
+  assert.equal(report.timedStyles,1);assert.equal(report.splitVerified,false);assert.equal(report.practiceOnly,true);
+});

@@ -138,6 +138,7 @@ function makeIntake(db,kit,cat,deps,streams,xlsxReader){
       }
       assert(Array.isArray(held)&&Array.isArray(origin)&&origin.length===rows.length&&integer(run.read)&&run.read===rows.length+held.length&&run.kept===rows.length&&run.held===held.length,'上游行数不平，请回到取数工具核对。');
       const part=start(s,run.scope,run.source),numbers=new Set();
+      if(run.productProof&&s.id==='B02')part.productProof=run.productProof;
       const position=p=>{
         const n=p?.序号;
         assert(integer(n)&&n>0&&n<=run.read&&!numbers.has(n),'上游记录序号缺失或重复。');
@@ -209,6 +210,87 @@ function makeIntake(db,kit,cat,deps,streams,xlsxReader){
     if(task.kind==='local'&&!roster)assert(found[0].data.length-1===task.rows,'可用行数与部门结果不一致。');
     return found;
   }
+  // 桌面商品结果只回读经过校验的正式明细。核对页、图册与图片索引都不是另一份商品表。
+  function productHandoff(part,proof,digest){
+    const bad='商品交接凭据无效，请重新导出原表并核对品牌。';
+    assert(plain(proof)&&plain(proof.identity)&&typeof proof.provider==='string'&&
+      /^[a-zA-Z0-9_-]{1,40}$/.test(proof.provider)&&/^[a-f0-9]{64}$/.test(proof.origin),bad);
+    assert(Object.entries(proof.identity).every(([k,v])=>cat.brandFields.some(f=>k===f+'Hash')&&
+      typeof v==='string'&&/^[0-9a-f]{64}$/.test(v)),bad);
+    const {identity,provider,origin}=proof;
+    const priorHeld=(proof.priorHeld??0)+(proof.held??0);
+    assert(Number.isSafeInteger(priorHeld)&&priorHeld>=0,bad);
+    part.productProof={identity,provider,origin,priorHeld};
+    part.handoff={kind:'goods',sha:digest,evidence:{identity,provider,source:origin}};
+  }
+  async function productSheets(parts,digest,skipped){
+    const starts=(p,columns)=>columns.every((name,i)=>p.data[0].c[i]===name);
+    const goods=p=>starts(p,['款号','SKU编码','颜色','尺码']);
+    const helper=p=>starts(p,['读取序号','款号','SKU编码','颜色','尺码','原规格','待核原因'])||
+      starts(p,['查看图册','原表位置','图片列'])||goods(p)&&p.data[0].c[4]==='款图 1'&&p.data[0].c[7]==='图 1 来源';
+    const meta=parts.filter(p=>starts(p,['核对项目','本批结果'])&&p.data.some(r=>r.c[0]==='资料'&&r.c[1]==='商品色码表（B02）'));
+    const bad='无法核对商品表、交接凭据或图片，请使用完整的新导出簿，或返回原表重新整理。';
+    const markers=parts.flatMap(p=>p.data.filter(r=>r.c[0]==='ofz-goods/1'));
+    if(!meta.length&&!markers.length){
+      const report=parts.some(p=>p.sheetLabel==='本批核对'&&starts(p,['核对项目','本批结果'])&&p.data.some(r=>r.c[0]==='报表来源'));
+      // 多表汇总的图册可供核对原图，但不能作为第二份商品主表入库。
+      if(report){
+        for(const p of parts)if(helper(p)||['款式图册','商品图片','待核明细'].includes(p.sheetLabel))p.evidenceOnly=true;
+        return parts;
+      }
+      assert(!parts.some(helper),bad);
+      for(const p of parts){
+        // 无清单的旧部门工作簿必须重新确认范围。保留带凭据明细原有的品牌检查。
+        if(p.data[0].c[0]==='证据'&&p.data[0].c.includes('款号')||
+            p.sheetLabel==='商品色码表'&&goods(p))p.handoff={kind:'detached',sha:digest};
+      }
+      return parts;
+    }
+    assert(meta.length===1&&markers.length===1&&meta[0].data.includes(markers[0]),bad);
+    const mains=parts.filter(p=>p.sheetLabel==='商品色码表'&&goods(p)&&p.data[0].c.length===4);
+    assert(mains.length===1,bad);
+    const main=mains[0],rows=main.data.slice(1);
+    let proof;
+    try{proof=JSON.parse(markers[0].c[1])}catch{fail(bad)}
+    assert(plain(proof),bad);
+    const {checksum,...info}=proof;
+    assert(proof.kept===rows.length&&rows.every(r=>r.c.length===4)&&
+      checksum===cat.proofHash([info,rows.map(r=>r.c)])&&Number.isSafeInteger(proof.held)&&proof.held>=0&&
+      Number.isSafeInteger(proof.images)&&proof.images>=0,bad);
+    productHandoff(main,proof,digest);
+    const held=parts.filter(p=>starts(p,['读取序号','款号','SKU编码','颜色','尺码','原规格','待核原因']));
+    assert(held.reduce((n,p)=>n+p.data.length-1,0)===proof.held,bad);
+    if(proof.images){
+      const gallery=parts.find(p=>p.sheetLabel==='款式图册'),index=parts.find(p=>p.sheetLabel==='商品图片');
+      assert(gallery&&index&&gallery.pics?.length===proof.images,bad);
+      const sku=new Map(rows.map(r=>[r.c[1],r])),lines=new Map(gallery.data.map(r=>[r.n,r.c]));
+      const links=new Map(),fields=new Map(),cache=new WeakMap();
+      for(const {c} of index.data.slice(1))if(c[9]==='已绑定，随表保存'){
+        const key=c[0];assert(!links.has(key),bad);links.set(key,c);
+      }
+      assert(links.size===proof.images&&sku.size===rows.length,bad);
+      main.pics=[];
+      for(const pic of gallery.pics){
+        const a=lines.get(pic.n),key='图册第 '+pic.n+' 行 · 图 '+(pic.col-3),ref=links.get(key);
+        const row=sku.get(a?.[1]);
+        assert(row&&ref&&pic.asset&&!pic.issue&&pic.col>=4&&pic.col<=6&&
+          row.c.slice(0,4).every((v,i)=>v===a[i]&&v===ref[5+i]),bad);
+        links.delete(key);
+        if(!cache.has(pic.asset))cache.set(pic.asset,await sha(await pic.asset.read()));
+        assert(cache.get(pic.asset)===ref[13],bad);
+        const field=String(ref[3]||'款图');
+        if(!fields.has(field)){
+          assert(fields.size<limits.columns-4,bad);
+          fields.set(field,fields.size+4);
+        }
+        main.pics.push({...pic,n:row.n,col:fields.get(field)});
+      }
+      main.data[0].c.push(...fields.keys());
+      for(const r of rows)r.c.push(...Array(fields.size).fill(''));
+    }
+    skipped.push('仅使用已核对的商品色码表，图片按原行与摘要回连。原批待核 '+main.productProof.priorHeld+' 行请回原簿核对。');
+    return [main];
+  }
   async function loadBatch(files,prior=[],{book,cellLinks,task}={}){
     assert(Array.isArray(files)&&files.length&&files.length<=limits.files+limits.images,'请选报表和对应款图。');
     if(task)assert(!prior.length&&files.length===1&&kind(files[0].name)==='xlsx','每次只选一份部门结果。');
@@ -262,6 +344,8 @@ function makeIntake(db,kit,cat,deps,streams,xlsxReader){
           if(ext==='xls')({parts,skipped}=excel(bytes,ext,cellLinks));else parts=connector(bytes);
         }else fail('支持 XLSX、XLS、CSV、TSV、取数结果 JSON 及 JPG、PNG、WebP、图片 ZIP。ET 请另存 XLSX。');
         if(task)parts=taskSheets(parts,task,digest);
+        else if(['xlsx','xls','csv','tsv'].includes(ext))parts=await productSheets(parts,digest,skipped);
+        else if(ext==='json')for(const part of parts)if(part.productProof)productHandoff(part,part.productProof,digest);
         // 仅识别本工具导出的销售汇总工作簿。对账页不能被二次解释为业务明细。
         if(parts.some(p=>p.sheetLabel==='单品销售汇总'&&p.data[0].c.includes('日期口径'))&&
             parts.some(p=>p.sheetLabel==='本批核对'&&p.data[0].c[0]==='核对项目')){

@@ -1,5 +1,6 @@
-import {readFileSync} from 'node:fs';
-import {createHash} from 'node:crypto';
+import {readFileSync,writeFileSync,mkdirSync,lstatSync,readdirSync,linkSync,unlinkSync} from 'node:fs';
+import {join,resolve} from 'node:path';
+import {createHash,randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 export const db=JSON.parse(readFileSync(new URL('../数据准备/标准.json',import.meta.url),'utf-8'));
@@ -35,3 +36,41 @@ export function workbook(sheets,opts={}){
   return XLSX.write(book,{type:'buffer',bookType:'xlsx',...opts});
 }
 export {Papa,XLSX,fflate,sha};
+
+// 每个品牌使用一个专用目录。临时文件写完并刷盘后用硬链接发布，不替换其他进程先写入的记录。
+export function openFreezeDirectory(directory){
+  if(typeof directory!=='string'||!directory.trim())throw Error('请指定本机冻结目录。');
+  const dir=resolve(directory);
+  mkdirSync(dir,{recursive:true,mode:0o700});
+  if(!lstatSync(dir).isDirectory())throw Error('请选择独立的本机冻结目录。');
+  const digest=s=>createHash('sha256').update(s).digest('hex');
+  const name=key=>digest(key)+'.json';
+  const bad='冻结记录损坏或与文件名不符，请从备份核对恢复。';
+  function read(file){
+    const path=join(dir,file);
+    if(!lstatSync(path).isFile())throw Error(bad);
+    const text=readFileSync(path,'utf8');
+    let data;
+    try{data=JSON.parse(text)}catch{throw Error(bad)}
+    const record=data?.record,key=record?.manifest?.snapshotKey;
+    if(data?.format!=='ofz-freeze-store/1'||typeof key!=='string'||name(key)!==file||
+        !record.contentHash||data.checksum!==digest(JSON.stringify(record)))throw Error(bad);
+    return record;
+  }
+  return freeze.createFreezeStore({
+    storage:'directory',
+    has(key){return !!lstatSync(join(dir,name(key)),{throwIfNoEntry:false})},
+    get(key){return this.has(key)?read(name(key)):undefined},
+    keys(){return readdirSync(dir).filter(f=>f.endsWith('.json')).sort().map(f=>read(f).manifest.snapshotKey)},
+    set(key,record){
+      const item={format:'ofz-freeze-store/1',checksum:digest(JSON.stringify(record)),record};
+      const tmp=join(dir,'.'+randomUUID()+'.tmp');
+      writeFileSync(tmp,JSON.stringify(item),{flag:'wx',flush:true,mode:0o600});
+      try{linkSync(tmp,join(dir,name(key)))}
+      catch(e){
+        if(e.code==='EEXIST')throw Error('冻结记录已存在，禁止覆盖。');
+        throw e;
+      }finally{unlinkSync(tmp)}
+    }
+  });
+}

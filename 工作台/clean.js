@@ -221,6 +221,17 @@ function makeCleaner(db,kit,cat) {
   }
   function reconcile(rows,variants,options={},dict=new Map()){
     const active=rows.filter(r=>!r.skip&&!r.upstream);
+    const grades=active.filter(r=>r.table==='T02'&&!r.redacted&&r.values.基码尺寸!=null);
+    for(const group of groupBy(grades,r=>tuple(r.values,['版型号','版次','部位','基码','单位'])).values()){
+      const dimensions=new Map();
+      for(const r of group){
+        if(!dimensions.has(r.measure))dimensions.set(r.measure,new Set());
+        dimensions.get(r.measure).add(r.values.基码尺寸);
+      }
+      const unclear=dimensions.size>1&&dimensions.has(undefined);
+      for(const r of group)if(unclear||dimensions.get(r.measure).size>1)
+        add(r,'同一版型、版次、部位及基码的基准尺寸或量法矛盾，请核对成衣、净体量法和原表');
+    }
     const canonDim=(field,raw,tags)=>{
       if(!raw)return '';
       if(tags?.['归组'+field])return tags['归组'+field];
@@ -487,13 +498,17 @@ function makeCleaner(db,kit,cat) {
       if(!p.use)continue;
       if(part.upstream)assert(part.upstream.scope===scope,'上游品牌批次代号不同，请分批处理。');
       const s=catalog[p.table],labels=headersOf(part,p.header);
-      const brandCols=labels.flatMap((v,i)=>{
-        const k=cat.fold(v);
-        if(/^(品牌|品牌名|品牌名称|brand|brandname|brand_name)$/.test(k))return [[i,'name']];
-        if(/^(编号体系|款号体系|商品编号体系|编码体系|编码体系代号)$/.test(k))return [[i,'system']];
-        if(/^(品牌代号|品牌编码|品牌编号|品牌代码|brandcode|brand_no|brand_code|brandid|brand_id)$/.test(k))return [[i,'code']];
-        return [];
-      });
+      const brandCols=labels.flatMap((v,i)=>cat.brandField(v)?[[i,cat.brandField(v)]]:[]);
+      const goods=s.id==='B02'?labels.map(cat.fold):null;
+      const specCols=goods?.flatMap((k,i)=>/^(规格名称|原规格|销售规格|颜色规格|销售属性|规格原文|规格值|规格属性|规格)$/.test(k)?[i]:[]);
+      const proof=part.handoff?.evidence?.identity;
+      if(s.zone==='common'&&proof){
+        for(const [k,v] of Object.entries(proof)){
+          if(!k.endsWith('Hash'))continue; // 明文身份仍需用各行原列复核
+          assert(!brands.has(k)||brands.get(k)===v,'多个品牌或编号体系，请分批核对原表。');
+          brands.set(k,v);commonBrands[k]=v;
+        }
+      }
       const tagCols=cat.tags.columns(s,p,labels);
       const titleCols=s.id==='D05'?labels.flatMap((name,i)=>['款名','款式名称','产品名称','款式名','商品名','商品名称'].includes(cat.fold(name))?[i]:[]):[];
       const mapped=new Set([...cat.columnIndexes(s,p.map,labels),...Object.keys(p.photos||{}).map(Number)]);
@@ -611,6 +626,18 @@ function makeCleaner(db,kit,cat) {
         if(s.localOnly&&s.id!=='O02'&&s.id!=='O01'){
           for(const k of s.keys)if(/^(?:单据合计|本页合计|本页小计|累计|总合计)$/i.test(r.values[k]||''))add(r,'疑似汇总行，不能与明细重复计入');
         }
+        if(s.id==='T02'){
+          const i=labels.findIndex(k=>/^(量法|测量口径|尺寸口径|量体方式|测量方式)$/.test(k));
+          const method=cat.fold(row.c[i]);
+          if(/^(成衣|净体)(尺寸|量法)?$/.test(method))r.measure=method.slice(0,2);
+        }
+        if(goods){
+          if(cat.needsItemReview(goods,row.c))add(r,'含组合装、套件或赠品标记 · 需核实单品关系');
+          for(const col of specCols){
+            const {pairs,duplicate}=cat.parseNamedSpec(row.c[col]);
+            if(duplicate||pairs.some(([k,v])=>r.values[k]&&r.values[k]!==v))add(r,'单列色码与原规格不符，请回原表核实');
+          }
+        }
         checkRow(s,r,options);
         if(['C05','L05'].includes(s.id)&&action)assert(!Object.values(action.set).some(cat.unsafeNote),'请仅填写匿名整理结果。');
         // 草稿只给负责人在 C05 核对页审阅，机器可用记录和款式库里不带草稿。
@@ -690,6 +717,7 @@ function makeCleaner(db,kit,cat) {
     }
     for(const r of rows)if(r.tagName!==undefined)delete r.tagName;
     // 仅传给同一工作进程内的入库逻辑，不随结构化克隆或 JSON 带出品牌原值。
+    cat.brandProof(Object.fromEntries(brands));
     if(Object.keys(commonBrands).length)batch[Symbol.for('ofz.brandIdentity')]=commonBrands;
     return {...batch,skuCheck,sources,profiles,journey:journey.profile(rows),review:reviewFor(rows),stats:statsFor(rows),zones,cards};
   }

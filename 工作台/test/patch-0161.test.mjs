@@ -1,7 +1,11 @@
 // v0.16.1 跨入口复验。合成源文件进，读回正式 Excel、累计档案和冻结 ZIP。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {studio as s,workbook,XLSX,unzip} from '../node.mjs';
+import {mkdtempSync,mkdirSync,copyFileSync,writeFileSync,readdirSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {openFreezeDirectory,studio as s,workbook,XLSX,unzip} from '../node.mjs';
 import {inspectErpFile,prepareErpFile} from '../../数据准备/erp-file.mjs';
 import {reportWorkbook} from '../../数据准备/report-workbook.mjs';
 import {reportName} from '../../数据准备/report-file.mjs';
@@ -241,4 +245,31 @@ test('N01 早晚两次评审有共同且独立的依据时只采信截止前的�
     const late=await input(book,'2026-09-30T23:00:00+08:00');
     assert.deepEqual([late.reviewCountAtCutoff,late.styleRole,late.designFeatureVector],[2,'利润款',[1,0,0,1]]);
   }
+});
+
+test('R5 目录冻结跨实例、重启与恢复备份后仍拒绝同键覆盖，损坏时停止读取',async t=>{
+  const root=mkdtempSync(join(tmpdir(),'ofz-snapshot-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const dir=join(root,'库'),restored=join(root,'还原');
+  const a=openFreezeDirectory(dir),b=openFreezeDirectory(dir);
+  const snap=await s.freeze.freezeAt(await foundation(),{asOf:'2026-08-31T23:59:59+08:00',timeZone,ruleVersion:'R1'});
+  assert.equal(s.freeze.createFreezeStore().storage,'memory');
+  assert.equal(a.storage,'directory');
+  const {snapshotKey:key}=a.commit(snap);
+  assert.throws(()=>b.commit({...snap,contentHash:'changed'}),/禁止.*覆盖/);
+  writeFileSync(join(dir,'.unfinished.tmp'),'');
+  assert.deepEqual(b.list(),[key]);
+  const url=new URL('../node.mjs',import.meta.url).href;
+  const child=spawnSync(process.execPath,['--input-type=module','-e',
+    'import {openFreezeDirectory} from '+JSON.stringify(url)+';const d=openFreezeDirectory(process.argv[1]),v=d.get(d.list()[0]);'+
+    'console.log(v.contentHash);d.commit(v)',dir],{encoding:'utf8'});
+  assert.equal(child.stdout.trim(),snap.contentHash);assert.match(child.stderr,/禁止.*覆盖/);
+  mkdirSync(restored);
+  for(const file of readdirSync(dir))copyFileSync(join(dir,file),join(restored,file));
+  const copy=openFreezeDirectory(restored);
+  assert.deepEqual(copy.get(key),JSON.parse(JSON.stringify(b.get(key))));
+  assert.throws(()=>copy.commit(snap),/禁止.*覆盖/);
+  writeFileSync(join(restored,readdirSync(restored).find(f=>f.endsWith('.json'))),'{}');
+  assert.throws(()=>copy.get(key),/损坏/);
+  assert.equal(a.get(key).contentHash,snap.contentHash);
 });

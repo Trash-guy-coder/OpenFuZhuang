@@ -111,6 +111,12 @@ function makeMetrics(db,cat){
   }
   const productTables=new Set(['M02','sycm-M02','compass-M02']);
   // 先在整商品范围核实归属、选择观察版本，再在该版本内比较合计与每个 SKU。
+  function outsidePeriod(sku,v,options){
+    const period=options.skuPeriods?.[sku];
+    if(!period||period.channel&&period.channel!==channelOf(v,options))return false;
+    return !validDay(period.from)||!period.proof?.trim()||period.from>v.业务日||
+      !!period.through&&(!validDay(period.through)||period.through<v.业务日);
+  }
   function expectedSkus(options,style,v){
     const expected=options.expectedSkusByStyle;
     const list=expected instanceof Map?expected.get(style):expected?.[style];
@@ -240,6 +246,7 @@ function makeMetrics(db,cat){
     if(v.观察日<v.业务日)return '观察日早于业务日';
     if(v.销售口径确认!=='已核实')return '请先确认销售口径与业务日期';
     if(!['业务日','销售日期','发货日期','支付日期'].includes(v.日期口径))return '日期口径待核';
+    if(v.日期口径!=='业务日'&&v[v.日期口径]&&v[v.日期口径]!==v.业务日)return '业务日与声明的日期口径矛盾，请核对原表';
     if(v.单位&&!/^(件|pcs?)$/i.test(v.单位))return '不同单位不能作为件数汇总';
     let n=0;
     for(const [basis,kind,date,names] of erpColumns){
@@ -272,7 +279,8 @@ function makeMetrics(db,cat){
         '原行待核或未配款':!style?'缺少已核实的 ERP 款号':erpIssue(v);
       if(issue){
         audit.review++;
-        pending.push({table:r.table,status:'review',style,refs:[r.id],businessDay:v.业务日||null,reason:issue});
+        pending.push({table:r.table,status:'review',style,refs:[r.id],businessDay:v.业务日||null,
+          relatedDays:erpColumns.map(([,kind,date])=>eventDay(v,date)).filter(d=>validDay(d)),reason:issue});
       }else ready.push({...r,zone:'common',values:v,link:{款号:style}});
     }
     return {audit,pending,ready};
@@ -318,7 +326,13 @@ function makeMetrics(db,cat){
     audit.accepted-=held.size;audit.review+=held.size;
   }
   function aggregateSales(rows,options={}){
-    const {audit,pending,ready}=prepareErp(rows,options);
+    // 先归属再对账。保留原表，空渠道只有明确映射时才参与与已知渠道的对照。
+    const mapped=rows.map(r=>{
+      if(!['R01','R02'].includes(r.table)||r.values.渠道)return r;
+      const ch=channelOf(r.values,options);
+      return ch?{...r,values:{...r.values,渠道:ch}}:r;
+    });
+    const {audit,pending,ready}=prepareErp(mapped,options);
     const obs=resolveObservations(ready,options);
     for(const c of obs.conflicts)if(c.table==='ERP-SKU')audit.review+=c.refs.length;
     for(const r of obs.superseded)if(r.table==='ERP-SKU')audit[r.duplicate?'duplicate':'excluded']++;
@@ -363,8 +377,14 @@ function makeMetrics(db,cat){
     for(const r of obs.active){
       if(unresolved.has(r))continue;
       const v=r.values;
+      if(['R01','R02'].includes(r.table)&&!v.渠道&&(options.channel||options.actualSellableDays?.[styleOf(r)]&&
+        typeof options.actualSellableDays[styleOf(r)]==='object')){
+        discrepancies.push({table:r.table,style:styleOf(r),businessDay:v.业务日,refs:[r.id],
+          status:'discrepancy',level:'unmapped_shop',reason:'门店渠道缺失且没有映射，无法归属到销售范围。'});
+        continue;
+      }
       if(['M02','sycm-M02','compass-M02'].includes(r.table)){
-        const fk=JSON.stringify([r.table,v.店铺||'',v.业务日||'',v.商品代号||'',v.统计口径||'',v.观察日||'']);
+        const fk=JSON.stringify([r.table,v.店铺||'',v.业务日||'',v.商品代号||'',isNetBasis(v.统计口径)?'净售':v.统计口径||'']);
         if(!m02Groups.has(fk))m02Groups.set(fk,[]);
         m02Groups.get(fk).push(r);
       }else if(r.table==='R01'||r.table==='R02'){
@@ -385,6 +405,14 @@ function makeMetrics(db,cat){
       const base={table:sample.table,channel:sample.table==='sycm-M02'?'生意参谋':sample.table==='compass-M02'?'电商罗盘':'商品经营日汇总',
         shop:v.店铺||'',businessDay:v.业务日||'',productId:v.商品代号||'',basis:v.统计口径||'',
         observationDay:v.观察日||null,style,metricKind:kind,alreadyDeducted,unit:'件',rawRefs};
+      const bases=[...new Set(group.map(r=>r.values.统计口径))];
+      const outside=skuRows.filter(r=>outsidePeriod(r.values.SKU编码,v,options));
+      if(bases.length>1||outside.length){
+        const item={...base,status:'discrepancy',qty:null,amount:null,level:outside.length?'inactive_sku':'basis_alias',
+          bases,invalidSkus:outside.map(r=>r.values.SKU编码),styles:[...new Set(group.map(styleOf))],
+          reason:outside.length?'尺码在销售日尚未生效或已失效，请核实主档和原行':'同商品净售别名并存，范围和观察版本待核，未相加或抵消'};
+        facts.push(item);discrepancies.push(item);continue;
+      }
       if(summaryRows.length>1&&new Set(summaryRows.map(r=>r.values.件数)).size>1){
         const item={...base,level:'conflict',status:'discrepancy',qty:null,amount:null,reason:'同键存在多条不一致的商品合计行'};
         facts.push(item);discrepancies.push(item);continue;
@@ -527,6 +555,26 @@ function makeMetrics(db,cat){
       }
     }
     reconcileErp(events,facts,discrepancies,obs.superseded,audit);
+    // ERP 分码按事件日、店与口径核对。发货日期不能替代净售日期或充当缺码零报。
+    const skuDays=new Map();
+    for(const f of facts){
+      if(f.table!=='ERP-SKU'||f.status!=='ok')continue;
+      const key=JSON.stringify([f.source,f.shop,f.style,f.businessDay,f.metricKind,f.sourceChannel||'']);
+      if(!skuDays.has(key))skuDays.set(key,[]);
+      skuDays.get(key).push(f);
+    }
+    for(const items of skuDays.values()){
+      const f=items[0],v={业务日:f.businessDay,店铺:f.shop,渠道:f.sourceChannel};
+      const present=new Set(items.map(x=>x.sku)),invalidSkus=[...present].filter(k=>outsidePeriod(k,v,options));
+      const target=options.targetBasis||'净售';
+      const strict=options.requireCompleteSkus&&(target===f.basis||target==='ERP-SKU:'+f.basis);
+      const missingSkus=strict?expectedSkus(options,f.style,v).filter(k=>!present.has(k)):[];
+      if(!invalidSkus.length&&!missingSkus.length)continue;
+      const reason=invalidSkus.length?'ERP 事件含有效期外尺码，请核实主档和原行':'ERP 事件缺有效尺码，未将缺报视为零报';
+      discrepancies.push({table:f.table,style:f.style,shop:f.shop,businessDay:f.businessDay,basis:f.basis,reason,
+        invalidSkus,missingSkus,rawRefs:items.flatMap(x=>x.rawRefs),level:'sku_period',status:'discrepancy'});
+      for(const x of items){x.status='discrepancy';x.observedQty=x.qty;x.qty=null;x.reason=reason}
+    }
     for(const issue of discrepancies)issue.refs=[...new Set([...(issue.refs||[]),...(issue.rawRefs||[]),issue.prior].filter(Boolean))];
     facts.sort((a,b)=>(a.businessDay||'').localeCompare(b.businessDay||'')||(a.table||'').localeCompare(b.table||'')||
       (a.shop||'').localeCompare(b.shop||'')||(a.productId||a.sku||'').localeCompare(b.productId||b.sku||''));
@@ -572,7 +620,8 @@ function makeMetrics(db,cat){
   }
   function channelOf(v,options){
     const shops=options.channelByShop||{};
-    return v.渠道||(Object.hasOwn(shops,v.店铺)?shops[v.店铺]:v.店铺)||'';
+    const store=v.店铺||v.门店代号;
+    return v.渠道||(Object.hasOwn(shops,store)?shops[store]:v.店铺)||'';
   }
   // 没有渠道字段的仓库快照只给候选提示，有渠道的证据必须匹配本次范围。
   function inChannel(r,channel,options){
@@ -612,7 +661,7 @@ function makeMetrics(db,cat){
         inventory=earlier(inventory,d);
       if(r.table==='O01'&&v.渠道可售!=null&&cmpDec(v.渠道可售,'0')>0)inventory=earlier(inventory,d);
       if(salesTables.has(r.table)&&r.table!=='C01'&&
-        [v.件数,v.销售件数,v.支付件数,v.净销售件数,v.净售件数].some(q=>q!=null&&q!==''&&cmpDec(q,'0')>0))
+        [v.件数,v.销售件数,v.支付件数,v.净销售件数,v.净销售数量,v.净售件数].some(q=>q!=null&&q!==''&&cmpDec(q,'0')>0))
         firstSale=earlier(firstSale,r.table==='ERP-SKU'?eventDay(v,'销售日期'):v.业务日);
     }
     const conflict=actual.size>1||proofChannels.size>1;
@@ -640,7 +689,7 @@ function makeMetrics(db,cat){
     const tz=resolveTimeZone(options.timeZone);
     assert(options.outcomeAsOf,'计算首 120 天结果必须提供明确的事后观察截止时刻 outcomeAsOf。');
     const cutoffDay=validDay(options.outcomeAsOf)?options.outcomeAsOf:instantToDay(options.outcomeAsOf,tz);
-    if(options.channel)rows=rows.filter(r=>inChannel(r,options.channel,options));
+    // 在同一组原始事实上计算自动和显式渠道，避免先筛选后丢掉冲突的一侧。
     const grouped=new Map(styles.map(style=>[style,{rows:[],facts:[],discrepancies:[],superseded:[]}]));
     for(const r of rows)if(allowedRow(r)&&(!businessDayOf(r)||businessDayOf(r)<=cutoffDay))
       grouped.get(styleOf(r))?.rows.push(r);
@@ -653,18 +702,20 @@ function makeMetrics(db,cat){
       const group=grouped.get(style),dates=options.actualSellableDays?.[style];
       const channels=new Set(group.rows.filter(r=>r.table==='M04'&&r.values.首次实际可售日&&r.values.可售依据).map(r=>r.values.渠道).filter(Boolean));
       if(dates&&typeof dates==='object')for(const ch of Object.keys(dates))channels.add(ch);
-      if(!options.channel&&channels.size){
+      if(options.channel){channels.clear();channels.add(options.channel)}
+      if(channels.size){
         const assigned=new Set();
         const byLaunchChannel=[...channels].sort().map(channel=>{
           const filtered=group.rows.filter(r=>inChannel(r,channel,options));
           const refs=new Set(filtered.map(r=>r.id));
           const slice={rows:filtered,facts:group.facts.filter(f=>f.rawRefs?.every(k=>refs.has(k))),
-            discrepancies:group.discrepancies.filter(f=>!f.refs.length||f.refs.some(k=>refs.has(k))),
+            discrepancies:group.discrepancies.filter(f=>f.level==='unmapped_shop'||!f.refs.length||f.refs.some(k=>refs.has(k))),
             superseded:group.superseded.filter(f=>refs.has(f.id))};
           for(const issue of slice.discrepancies)assigned.add(issue);
           return outcomeForStyle(style,slice,{...options,channel,multipleLaunchChannels:channels.size>1},tz,cutoffDay);
         });
         for(const issue of group.discrepancies)if(!assigned.has(issue)){
+          if(options.channel&&issue.refs?.length&&group.rows.some(r=>issue.refs.includes(r.id)&&channelOf(r.values,options)))continue;
           unassigned.add(issue);
           for(const outcome of byLaunchChannel)if(outcome.window&&issue.businessDay>=outcome.window.start&&issue.businessDay<outcome.window.endExclusive){
             (outcome.unassignedDiscrepancies??=[]).push(issue);
@@ -701,7 +752,7 @@ function makeMetrics(db,cat){
       const d=businessDayOf(r);
       return d&&d>=windowStart&&d<windowEndExclusive;
     });
-    const within=f=>f.businessDay>=windowStart&&f.businessDay<windowEndExclusive;
+    const within=f=>[f.businessDay,...f.relatedDays||[]].some(d=>d>=windowStart&&d<windowEndExclusive);
     const agg={facts:group.facts.filter(within),discrepancies:group.discrepancies.filter(within),
       superseded:group.superseded.filter(within)};
     const salesFacts=agg.facts.filter(f=>f.table!=='C01');
