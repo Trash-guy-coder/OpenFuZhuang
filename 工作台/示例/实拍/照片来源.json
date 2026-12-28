@@ -1,7 +1,7 @@
 {
   "source": "AI 生成",
   "tool": "OpenAI ImageGen",
-  "note": "为 OpenFuZhuang 演练制作。服装、编号及业务数据均为虚构，不作实物或工艺凭据。",
+  "note": "为 OpenFuZhuang 演练制作。各款采用统一纯白背景。服装、编号及业务数据均为虚构，不作实物或工艺凭据。",
   "styles": {
     "JK-26001": {
       "title": "双袋牛仔夹克",
@@ -9,17 +9,17 @@
         {
           "name": "JK-26001-正面",
           "id": "OFZ-JK-26001-01",
-          "sha256": "469c3b5ac020edbf46a2b05ef58f56a35f9e6468f55f3487488189c369e0976d"
+          "sha256": "d5f12a24ae843122e62b6c99ece87c199727744ec2965ef56fd9a10b20996ee9"
         },
         {
           "name": "JK-26001-背面",
           "id": "OFZ-JK-26001-02",
-          "sha256": "d4da382d240ffee23a216e78ecbac079e11e51f4020e26feb7e6225ee52af664"
+          "sha256": "b5e3a2177fb18bf2e3dd66c5c6112afc8b7460dfa4b1d55b573f73399d02d336"
         },
         {
           "name": "JK-26001-领口与胸袋",
           "id": "OFZ-JK-26001-03",
-          "sha256": "27428dde8294fb5c2227389a2027024774448fe495a5ffc7543a956be5bdb23d"
+          "sha256": "b93e3accacd58ceff23e4bd7bbde2e23ad4cc646467ff686dc78285316ec1af8"
         }
       ]
     },
@@ -29,17 +29,17 @@
         {
           "name": "JK-26002-正面",
           "id": "OFZ-JK-26002-01",
-          "sha256": "4343baa6087c163c2e4f736f2c858b152ac1a3e7e69aed6573a052d8cb3b2059"
+          "sha256": "4e6cef8637c8bd2c891fa8bf58e5b9355cbe29b53d2a4094205b6cb216f6e144"
         },
         {
           "name": "JK-26002-背面",
           "id": "OFZ-JK-26002-02",
-          "sha256": "e774b58695a68e7db8d9da9e9c3192686ac24fd9fd0bccdc29af24f16b4336ea"
+          "sha256": "0379f51b554af5203f7db28b90b1346bea86cdb1f803a1d8b276d0722da01c2b"
         },
         {
           "name": "JK-26002-门襟与内里",
           "id": "OFZ-JK-26002-03",
-          "sha256": "d2a1ef723441ccbdf99cf8cd55c36edc05a1f07d0964e68b6981c880155aaebf"
+          "sha256": "5d8c3aca343710a24864833fc68efc9fec8fb722e989182e9b336c3ddd167c6a"
         }
       ]
     },
@@ -49,17 +49,17 @@
         {
           "name": "JK-26003-正面",
           "id": "OFZ-JK-26003-01",
-          "sha256": "7899ef1588ae72038c825ee2e1aca988d32a63d771a11ba34b130f93f63d620f"
+          "sha256": "3eeeeffa732f46d49f19f60286d27154efa3d3b47a48882cf71c461bc85129af"
         },
         {
           "name": "JK-26003-背面",
           "id": "OFZ-JK-26003-02",
-          "sha256": "04e33976b0ee0975b89c37966adadfb654e74a8982dad45d699ffaa2a5b9e000"
+          "sha256": "ffdf7a31924f4d404f0ad87bfcebec410ec48b87fbbbdca4cc51cbca862c9509"
         },
         {
           "name": "JK-26003-提花与盘扣",
           "id": "OFZ-JK-26003-03",
-          "sha256": "e3ac604e17ef83027162d56abab41e79e613c9cbb81a5ecf14bb8f38cceed6bd"
+          "sha256": "5d870a37acd2c18f5c2039539cac47a1abcf05e2616a74f8abd9fb2614b64952"
         }
       ]
     },
@@ -69,17 +69,17 @@
         {
           "name": "JK-26004-正面",
           "id": "OFZ-JK-26004-01",
-          "sha256": "2745ba48610d74905f3628f600b86539aa545144db9c8203a627f7e17b376d06"
+          "sha256": "105b08299bc5577c1687d08fda5fe6cfb0bcc579a8c45f486dfc8687d0f32357"
         },
         {
           "name": "JK-26004-背面",
           "id": "OFZ-JK-26004-02",
-          "sha256": "6c1bb60edcd269c61fe56c5571ca8fe20437a492bc32c977e9398483fc4616f9"
+          "sha256": "043da5bc6e5b392b05e686c10b65250deb0b7c36dba4c4b7a778374264753918"
         },
         {
           "name": "JK-26004-腰带",
           "id": "OFZ-JK-26004-03",
-          "sha256": "d3857e4df4fba39f5010670297fd94268be9c1eb92aa6e2d123662ba5e784e9a"
+          "sha256": "ca7faa00dd713e2f4fcd4515ea0b239efbf7b381a754b8c81510035de2f97783"
         }
       ]
     },
@@ -89,27 +89,27 @@
         {
           "name": "JK001-正面平铺",
           "id": "OFZ-JK001-01",
-          "sha256": "be0559c6c9a25f25b0ea6d876c0a06d88d84a8d08ac4cee62dd6d8c31c139caa"
+          "sha256": "bc78be98beb4da53187c1254d28fb89fd4e1caf14891656a4e3674cf0e4492e3"
         },
         {
           "name": "JK001-人台正面",
           "id": "OFZ-JK001-02",
-          "sha256": "0ee50eb354d273d8c99978a1b994b5320d444c650ec82b1faf58e6280ffc5f3b"
+          "sha256": "5afc23b74b1b37544f582571cb13bb8a55483e105547c3aa88400aa1207acb1f"
         },
         {
           "name": "JK001-人台背面",
           "id": "OFZ-JK001-03",
-          "sha256": "a96545824f198399336027f0bfa1d2813906df54148e72d75c55cd1f7d455560"
+          "sha256": "8592ac004e17b3683e9328ff9178e3074382e39384a91be66fd9be4bbd2dae7b"
         },
         {
           "name": "JK001-前襟绳结",
           "id": "OFZ-JK001-04",
-          "sha256": "0b0be986ccd1ebae109fd1cb98064030a1108ed02876c97400a437bab7b9c65a"
+          "sha256": "f055f0e6bf60568e734325fe7f72950cddace5992313367fb9e99d7ac60142dd"
         },
         {
           "name": "JK001-斜袋与条纹",
           "id": "OFZ-JK001-05",
-          "sha256": "60d7b5f13e2801c551bc9479f95c745edcee07ea3993ae3bd323235a38652e0c"
+          "sha256": "76c844be1d55bd43069f686a15dce6de29c34756e0c503a6ab97c3b607bda8f2"
         }
       ]
     }

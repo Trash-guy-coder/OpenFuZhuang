@@ -16,8 +16,8 @@ if not project_license.strip():
 ap=argparse.ArgumentParser()
 ap.add_argument('output',type=Path,help='新的本机发布目录')
 ap.add_argument('--local-case',action='store_true',help='只在试用和品牌交图包放入本机案例。源码包只收录公开示例。')
-ap.add_argument('--github',action='store_true',help='使用 GitHub 附件名，另附可直接打开的单文件版。只接受公开示例。')
-ap.add_argument('--windows-runtime',type=Path,metavar='ZIP',help='附加 Windows x64 免安装包。只接受官方 node-v22.23.2-win-x64.zip，不能使用本机安装目录。')
+ap.add_argument('--github',action='store_true',help='使用 GitHub 附件名。只接受公开示例。')
+ap.add_argument('--windows-runtime',type=Path,metavar='ZIP',help='将浏览器工作台和离线资料合入 Windows x64 免安装包。只接受官方 node-v22.23.2-win-x64.zip，不能使用本机安装目录。')
 args=ap.parse_args()
 if args.windows_runtime and not args.github:
     ap.error('免安装版只随 --github 公开版构建。')
@@ -168,7 +168,7 @@ for task in ['数据准备/build.mjs','工作台/build.mjs']:
     flags=['--standalone','--department-kit'] if args.github and task=='工作台/build.mjs' else []
     subprocess.run(['node',task,*flags],cwd=work,check=True)
 if args.github:
-    # 单文件是独立的下载入口。源码包仍含原有两个离线网页，避免额外复制模型。
+    # 带 Windows 运行时的构建只在 app 内存放独立工作台。
     group=work/'OpenFuZhuang-Departments.zip'
     docs={'LICENSE':work/'LICENSE','00_先看这里.txt':work/'数据准备'/'部门使用说明.txt'}
     docs.update({k:work/'数据准备'/k for k in sel if k.startswith('部门清单/') or k=='服装企业取数清单.xlsx'})
@@ -179,7 +179,8 @@ if args.github:
     shutil.move(str(group),str(dest/f'OpenFuZhuang-v{version}-Departments.zip'))
     single=work/'OpenFuZhuang.html'
     assert single.stat().st_size>100_000_000
-    shutil.move(str(single),str(dest/single.name))
+    single_path=(staging_dir('ofz-studio-') if args.windows_runtime else dest)/single.name
+    shutil.move(str(single),str(single_path))
 hint=(base/'工作台'/'先读我.txt').read_text(encoding='utf-8-sig').strip()
 def checkpaths(paths):
     for path in paths:
@@ -227,7 +228,7 @@ def package(folder,kind):
     print(zname.name,len(files),zname.stat().st_size,hashlib.sha256(zname.read_bytes()).hexdigest())
 assert not (work/'工作台'/'本地案例').exists()
 if args.local_case:
-    # 公开版单文件由干净白名单目录独立重建，必须和品牌案例完全分开。
+    # 公开版工作台由干净白名单目录独立重建，必须和品牌案例完全分开。
     with zipfile.ZipFile(local/'多视角'/'原图.zip') as private,zipfile.ZipFile(work/'工作台'/'示例'/'多视角'/'原图.zip') as public:
         hashes=lambda z:{hashlib.sha256(z.read(n)).digest() for n in z.namelist()}
         assert hashes(private).isdisjoint(hashes(public))
@@ -323,7 +324,7 @@ if args.windows_runtime:
     app=portable/'app'
     shutil.copytree(office,app,ignore=shutil.ignore_patterns('openfuzhuang.cmd','先读我.txt'))
     shutil.copyfile(office/'openfuzhuang.cmd',portable/'openfuzhuang.cmd')
-    shutil.copyfile(dest/'OpenFuZhuang.html',app/'工作台.html')
+    shutil.copyfile(single_path,app/'工作台.html')
     runtime=app/'runtime'
     runtime.mkdir()
     with zipfile.ZipFile(args.windows_runtime) as upstream:
@@ -335,7 +336,6 @@ if args.windows_runtime:
     assert not any(app.rglob('*.cmd'))
     if sys.platform=='win32':
         check_office(app,str(runtime/'node.exe'))
-    package(portable,'免安装')
 slim=staging_dir('galaxy-offline-')
 shutil.copyfile(work/'LICENSE',slim/'LICENSE')
 (slim/'先读我.txt').write_text(hint+'\n',encoding='utf-8-sig',newline='\r\n')
@@ -384,15 +384,39 @@ for k in sel:
     out=slim/'数据准备'/k
     out.parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(work/'数据准备'/k,out)
-offline=staging_dir('ofz-offline-entry-')
-shutil.copytree(slim,offline/'app')
-(offline/'openfuzhuang.html').write_text("""<!doctype html>
+if args.windows_runtime:
+    # 桌面版只提供一个启动器。内嵌部门清单的工作台取代普通页面，其余离线资料原样并入。
+    for item in slim.rglob('*'):
+        if not item.is_file() or item==slim/'工作台.html':continue
+        rel=item.relative_to(slim)
+        # 配置读取只需 choose.mjs 和随包运行时，原脚本依赖系统 Node.js。
+        if rel.as_posix()=='数据准备/ReadData.cmd':continue
+        target=app/rel
+        if target.exists():
+            assert target.read_bytes()==item.read_bytes(),target.name
+            continue
+        target.parent.mkdir(parents=True,exist_ok=True)
+        if rel.as_posix() in ('index.html','数据准备/经营报表.md','数据准备/连接器说明.md'):
+            info=item.read_text(encoding='utf-8')
+            info=info.replace('在 Windows 双击本目录的','在 Windows 的 app/数据准备 文件夹打开终端，运行')
+            info=info.replace('双击 `数据准备/ReadData.cmd`','在 app/数据准备 文件夹打开终端，运行 `ReadData.cmd`')
+            info=info.replace('在「数据准备」文件夹运行','在「app/数据准备」文件夹打开终端，运行')
+            target.write_text(info.replace('ReadData.cmd','../runtime/node.exe choose.mjs'),encoding='utf-8',newline='\n')
+        else:
+            shutil.copyfile(item,target)
+    assert (app/'数据准备'/'choose.mjs').is_file()
+    assert not any(app.rglob('*.cmd'))
+    package(portable,'免安装')
+else:
+    offline=staging_dir('ofz-offline-entry-')
+    shutil.copytree(slim,offline/'app')
+    (offline/'openfuzhuang.html').write_text("""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>OpenFuZhuang</title>
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="refresh" content="0;url=./app/工作台.html">
 </head><body><p>请完整解压后<a href="./app/工作台.html">打开离线工作台</a>。</p></body></html>
-""",encoding='utf-8',newline='\n')
-package(offline,'试用')
+    """,encoding='utf-8',newline='\n')
+    package(offline,'试用')
 # 品牌仅收交图资料和项目许可。交接时不带模型、脚本或其他部门的清单。
 handoff=staging_dir('galaxy-photos-')
 shutil.copyfile(work/'LICENSE',handoff/'LICENSE')
@@ -418,15 +442,18 @@ if args.github:
         '勾选小禾和小岚，生成本机任务表。小禾分到 2 款，小岚 1 款，经理 1 款。\n'
         '点小禾的「直接打标」即可练习，无需登录或发送任务。\n\n'
         '看五个角度\n'
-        '用 Chrome 或 Edge 打开单文件离线工作台 OpenFuZhuang.html。\n'
+        '在首页点「多表整理与款式库」，也可用 Chrome 或 Edge 打开解压后的 app/工作台.html。\n'
         '点「用示例试一遍」，试着问「这款为什么没过稿」。\n'
         '也可单独导入 04_示例款图.xlsx，只查看这件细条纹夹克的五张示例图。\n\n'
-        f'桌面版与单文件工作台可从发布页下载\nhttps://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/v{version}\n\n'
+        f'工具可从发布页下载\nhttps://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/v{version}\n\n'
         '请将演示样表和企业数据分开。样表的款号、人员、尺码和业务记录均为虚构。\n'
         '17 张款图均由 AI 生成，仅供演练。\n'
         '逐款来源详见 README.md 和照片来源.json。\n',
         encoding='utf-8-sig',newline='\r\n')
     package(photos_pack,'款图样表')
 attachments=sorted(p for p in dest.iterdir() if p.suffix in ('.zip','.html'))
-assert len(attachments)==(8 if args.github else 5)+int(bool(args.windows_runtime))
+assert len(attachments)==(7 if args.windows_runtime else 8 if args.github else 5)
+if args.windows_runtime:
+    assert (dest/'openfuzhuang.zip').is_file()
+    assert not (dest/'OpenFuZhuang.html').exists() and not (dest/f'OpenFuZhuang-v{version}-Offline.zip').exists()
 (dest/('SHA256SUMS.txt' if args.github else 'SHA256.txt')).write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in attachments),encoding='utf-8',newline='\n')

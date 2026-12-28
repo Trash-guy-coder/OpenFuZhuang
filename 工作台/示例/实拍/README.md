@@ -1,6 +1,6 @@
 # 用服装样图试一次配图和打标
 
-[下载 4 份 Excel 样表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.18.2/OpenFuZhuang-v0.18.2-Photo-Examples.zip) · [Windows 桌面版 v0.18.2](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.18.2/openfuzhuang.zip) · [单文件离线工作台](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.18.2/OpenFuZhuang.html)
+[下载 4 份 Excel 样表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.18.3/OpenFuZhuang-v0.18.3-Photo-Examples.zip) · [Windows 桌面版 v0.18.3](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.18.3/openfuzhuang.zip)
 
 先解压样表，再选下面任意一种练习。**每次只打开这一步要用的文件。** AI 生成的服装样图已嵌入表格，断网也能看。示例工作室、款号、SKU、尺码、人员、标签和评审意见均为虚构，请与企业资料分开使用。
 
@@ -16,7 +16,7 @@
 
 ## 看同款的五个角度
 
-用 Chrome 或 Edge 打开 `OpenFuZhuang.html`，点「用示例试一遍」。可查看细条纹宽袖夹克的正面平铺、人台正面、人台背面、前襟绳结和斜袋。想单独导入五张图时，先退出示例，再拖入 `04_示例款图.xlsx`。
+在首页点「多表整理与款式库」，再点「用示例试一遍」。可查看细条纹宽袖夹克的正面平铺、人台正面、人台背面、前襟绳结和斜袋。想单独导入五张图时，先退出示例，再拖入 `04_示例款图.xlsx`。
 
 ## 款图来源
 

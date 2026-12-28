@@ -7211,29 +7211,29 @@
     }
   ],
   "exampleImageRights": {
-    "version": "0.18.2",
+    "version": "0.18.3",
     "uses": [
       "内部预览",
       "本机识别"
     ],
     "until": "2099-01-01",
     "files": {
-      "27526c898f35cab12da50db5dc96e7e5170766f890289cd7c951b75c2d3d4c7d": "分开交图示例/原图.zip#00127_正面平铺图.png",
-      "e28527a160c0df863d7df58142728548a5447e09ab0977015a42ae6c6ae52237": "分开交图示例/原图.zip#00127_设计细节图.png",
-      "c0c3b3f5d8661ddac6d6a0f6ebca6e68ce8aeae71bf4537cad4a77216cbf593e": "分开交图示例/原图.zip#00127_背面平铺图.png",
-      "db1004c9ba05175995a0e4fedc731499924eb072401019260b828b3c710ded1e": "分开交图示例/原图.zip#00127_模特上身正面.png",
-      "34a8cdce40aa00b6735fda755f731d0e571fa037d0f101d0c37b529067f841e2": "分开交图示例/原图.zip#00127_模特上身背面.png",
-      "2732f11f059d1c4fae892f9dc7fd36015a232bb99f31eec9084796ecfd4a1d66": "分开交图示例/原图.zip#00082_模特上身背面.png",
-      "1361c201810aa089fecff799d57e0e5bbc47c79d335a280b1c244dd988d0588f": "多视角/原图.zip#JK001_正反面平铺合图.png",
-      "38bc3c69ee6b3652c4e441b93133c8efc8a75765f6f1228f83b7cc9dc840b5ef": "多视角/原图.zip#JK001_模特上身多视角01.png",
-      "51b3e2cff021f7f0b365e985fb469e4b7c7bc3f3ffe503851d0f98c805828b5d": "多视角/原图.zip#JK001_模特上身多视角02.png",
-      "1cdf1affc5d8460bc3c57a37fe1c01f8d88dc2fb513976816b4109c37e10fc98": "多视角/原图.zip#JK001_设计细节图01.png",
-      "955c8d68bedc8965d9eb7f8a39aa9f449f13b5f31b9eda1ea526a3b9e0444219": "多视角/原图.zip#JK001_设计细节图02.png",
-      "be0559c6c9a25f25b0ea6d876c0a06d88d84a8d08ac4cee62dd6d8c31c139caa": "实拍/04_示例款图.xlsx#xl/media/image1.jpeg",
-      "0ee50eb354d273d8c99978a1b994b5320d444c650ec82b1faf58e6280ffc5f3b": "实拍/04_示例款图.xlsx#xl/media/image2.jpeg",
-      "a96545824f198399336027f0bfa1d2813906df54148e72d75c55cd1f7d455560": "实拍/04_示例款图.xlsx#xl/media/image3.jpeg",
-      "0b0be986ccd1ebae109fd1cb98064030a1108ed02876c97400a437bab7b9c65a": "实拍/04_示例款图.xlsx#xl/media/image4.jpeg",
-      "60d7b5f13e2801c551bc9479f95c745edcee07ea3993ae3bd323235a38652e0c": "实拍/04_示例款图.xlsx#xl/media/image5.jpeg"
+      "5bfe6198bcdf9dd48ddf18d4798f5045470f0750ddfe48f5bed16591c08f016b": "分开交图示例/原图.zip#00127_正面平铺图.png",
+      "c259025af200fccf63a03b24b309c828da9bec56003c011e0582c0804fe1e88d": "分开交图示例/原图.zip#00127_设计细节图.png",
+      "44ac8ba88df6ff39db3fc70171b55c37a8db4958851597ed3229bd3bb6e5beb4": "分开交图示例/原图.zip#00127_背面平铺图.png",
+      "1e201f43c63976eb65abbdddb646363ee21e88aec437b631f7048ab3cd5382e7": "分开交图示例/原图.zip#00127_模特上身正面.png",
+      "b13791056d04fcb07cc606060b2f59d338c7b6c8f37edbdd96808c6c117b440b": "分开交图示例/原图.zip#00127_模特上身背面.png",
+      "9a0ce5cf06b4a9b93cef0504631a92ec2e4b701de6cef9640d87fcf7adc3dc30": "分开交图示例/原图.zip#00082_模特上身背面.png",
+      "21ebd7f6c55c74cb9967cf092a4a47a424067b5943afd46a85bdcf4763d37f6b": "多视角/原图.zip#JK001_正反面平铺合图.png",
+      "1c142e349770c842aac015cfbf63b4dce5b16f04e55be93f6ecb41867cf8690e": "多视角/原图.zip#JK001_模特上身多视角01.png",
+      "04f5e6e07f15b1b126fe0ad87c2ceb1e28ad2fa229dfaca390432b8c7d7576cf": "多视角/原图.zip#JK001_模特上身多视角02.png",
+      "ae636c4b2270bc86da577a3e5fc1ca1ef330b94929eab09d6af48f2b7b83cf1e": "多视角/原图.zip#JK001_设计细节图01.png",
+      "ee39531af014b3d38d20615efa6dfeae07afa25e226f1d864961093cec1e5392": "多视角/原图.zip#JK001_设计细节图02.png",
+      "bc78be98beb4da53187c1254d28fb89fd4e1caf14891656a4e3674cf0e4492e3": "实拍/04_示例款图.xlsx#xl/media/image1.jpeg",
+      "5afc23b74b1b37544f582571cb13bb8a55483e105547c3aa88400aa1207acb1f": "实拍/04_示例款图.xlsx#xl/media/image2.jpeg",
+      "8592ac004e17b3683e9328ff9178e3074382e39384a91be66fd9be4bbd2dae7b": "实拍/04_示例款图.xlsx#xl/media/image3.jpeg",
+      "f055f0e6bf60568e734325fe7f72950cddace5992313367fb9e99d7ac60142dd": "实拍/04_示例款图.xlsx#xl/media/image4.jpeg",
+      "76c844be1d55bd43069f686a15dce6de29c34756e0c503a6ab97c3b607bda8f2": "实拍/04_示例款图.xlsx#xl/media/image5.jpeg"
     }
   }
 }

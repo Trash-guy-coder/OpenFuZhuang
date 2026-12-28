@@ -48,7 +48,9 @@ test('多标签独立选择，图案、结构与肌理可共存；弱证据留�
   const plain=pic('d',{基础:13});
   assert.deepEqual(guess(detail),[]);
   assert.deepEqual(guess(plain,detail),['基础款']);
-  assert.deepEqual(guess(pic('e',{基础:2,主图案:2,结构:1,质感:5})),[]);
+  const weak=vision.combine([pic('e',{基础:2,主图案:2,结构:1,质感:5})]);
+  assert.deepEqual(weak.features,[]);
+  assert.match(weak.why,/整款依据不足/);
   assert.deepEqual(guess(pic('f',{服装:-5,主图案:40})),[]);
   assert.deepEqual(guess(pic('g',{质感:10}),pic('h',{肌理:16},'设计细节图')),['质感款']);
   assert.deepEqual(guess(plain,...[1,2,3,4].map(i=>pic('m'+i,{主图案:46},'模特上身多视角'))),[]);

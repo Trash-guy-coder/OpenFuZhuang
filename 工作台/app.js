@@ -101,6 +101,9 @@ async function rpc(type,args={},text='正在整理'){
   }
 }
 async function init(){
+  // 页首先于本机处理线程渲染，避免启动期间点击菜单却没有响应。
+  const header=document.querySelector('.gxHeader');
+  header.inert=true;
   if(worker)worker.terminate();
   if(!workerSrc){
     const raw=$('engine').textContent.trim();
@@ -111,6 +114,7 @@ async function init(){
   meta=await rpc('ready');catalog=meta.catalog;zones=meta.zones;
   $('ver').textContent='v'+meta.version+'　·　取数标准 '+meta.standard;
   render();
+  header.inert=false;
 }
 async function clear(keep=false){
   close();releasePhotos();$('dialog').replaceChildren();$('folder').value='';$('photos').value='';$('files').value='';$('recipe').value='';$('progress').value='';

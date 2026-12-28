@@ -539,14 +539,14 @@ window.mountPrep=function({request,upload,returnOffice,resetPageTimer,hasLocatio
     const local=t.hasFolder&&!t.external;
     const guide=box('pPanel',el('h2','存入品牌库 · '+(t.stored?'负责人确认已存入':'待存入')),
       note(local?'本机批次　'+t.folderName:'请经办人按授权另交本批结果文件夹。回执只有计数，不能据此入库。'),
-      note('在离线工作台打开对应品牌的「款式库」，选择本批文件夹，核对表种和行数。点「预览入库变化」，逐项处理冲突，再由本人点「确认存入」。'),
+      note('在「多表整理与款式库」打开对应的品牌库，选择本批文件夹，核对表种和行数。点「预览入库变化」，逐项处理冲突，再由本人点「确认存入」。'),
       t.result.design&&note('已合并标签时，选择「设计打标」下对应的「清洗」文件夹。请核实正式款号，开发号不能代替款号。'),
       t.report==='C05'&&note('待审问题只存问题和线索，草稿留在本机核对表。'),
       note('看板无法自动核实入库。下方只记录人工确认，不写入或删除库中数据。','pFoot'));
-    const open=button('打开离线工作台 ↗',()=>run(async()=>{
+    const open=button('多表整理与款式库 ↗',()=>run(async()=>{
       const res=await request('openStudio');
       if(res.error)fail(res.error);
-      msg('已请求打开离线工作台。请先打开对应的品牌库。');
+      msg('已请求打开多表整理与款式库。请先打开对应的品牌库。');
     }),'','prepStudio');
     const confirm=button(t.stored?'撤回入库标记':'我已核对并确认已存入',()=>run(async()=>{
       await call('stored',{rev:board.rev,id:t.id,batch:t.result.batch,confirmed:!t.stored});

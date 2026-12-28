@@ -1,14 +1,16 @@
-# Windows 桌面版 v0.18.2 图解
+# Windows 桌面版 v0.18.3 图解
 
-[下载 openfuzhuang.zip](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.18.2/openfuzhuang.zip) · [版本说明与校验值](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/v0.18.2) · [回项目首页](../README.md)
+[下载 openfuzhuang.zip](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.18.3/openfuzhuang.zip) · [版本说明与校验值](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/v0.18.3) · [回项目首页](../README.md)
 
 1. 在 Windows x64 上右键 `openfuzhuang.zip`，选「全部解压」。升级时请先保存工作，点「结束本批」，将新版解压到新文件夹。
 2. 双击 **openfuzhuang**（完整文件名为 `openfuzhuang.cmd`）。不用另装 Node.js。保留旁边的 `app` 文件夹和启动窗口。
-3. 浏览器打开后，直接拖入同一品牌的一份报表。没有报表时，点「打开离线工作台」，再点「用示例试一遍」。
+3. 浏览器打开后，直接拖入同一品牌的一份报表。没有报表时，点「多表整理与款式库」，再点「用示例试一遍」。
+
+多表整理会在常用浏览器打开本地页面。请用同一浏览器的普通窗口维护款式库，升级或迁移前先另存加密备份。四份款图样表放在解压后的 `app/服装样图`。
 
 若提示找不到文件，请确认已把整个压缩包解压到本机，启动文件与 `app` 仍在同一目录。处理本机文件不需要登录。连接办公平台时还需要对应的官方工具和本人权限。源码包和轻量包使用系统安装的 Node.js 22。
 
-**[下载 4 份带图样表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.18.2/OpenFuZhuang-v0.18.2-Photo-Examples.zip)**，解压后按步骤选表。[样表中的服装图](../工作台/示例/实拍/README.md)均由 AI 生成。工作室、设计人、商品编号和业务数据均为虚构。办公平台列表与结果来自离线模拟，截图不展示真实保存位置。
+**[下载 4 份带图样表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.18.3/OpenFuZhuang-v0.18.3-Photo-Examples.zip)**，解压后按步骤选表。[样表中的服装图](../工作台/示例/实拍/README.md)均由 AI 生成。工作室、设计人、商品编号和业务数据均为虚构。办公平台列表与结果来自离线模拟，截图不展示真实保存位置。
 
 ![首页可以直接导入报表，也可以连接办公平台、打开 ERP 或进入设计打标](./images/desktop-start.png)
 
@@ -93,8 +95,8 @@
 
 ## 查看企业看板
 
-首页点「设置企业」，选择经营方式和产品来源，再核对要分给各岗位的第一份任务。负责人验收时记录脱敏答案和出处。普通资料可按「存入品牌库」引导，在离线工作台预览并确认存入，异地另交授权结果文件夹。点「开启下一轮」，按周、月或波段设置截止日，逐岗核对推荐或保留原资料，再生成任务单。点「往期记录」查看旧回执、验收和答案。点「累计资料」查看已验收过的表和最近轮次，可排除或恢复不适用项。示例工作室第 2 轮验收了 1 / 8 个岗位，商品企划与运营的待核行数从 1 降到 0。
+首页点「设置企业」，选择经营方式和产品来源，再核对要分给各岗位的第一份任务。负责人验收时记录脱敏答案和出处。普通资料可按「存入品牌库」引导，在「多表整理与款式库」预览并确认存入，异地另交授权结果文件夹。点「开启下一轮」，按周、月或波段设置截止日，逐岗核对推荐或保留原资料，再生成任务单。点「往期记录」查看旧回执、验收和答案。点「累计资料」查看已验收过的表和最近轮次，可排除或恢复不适用项。示例工作室第 2 轮验收了 1 / 8 个岗位，商品企划与运营的待核行数从 1 降到 0。
 
 ![企业准备看板显示已归档、符合标准、依据已核和经验可复用，示例有 1 个部门通过验收](./images/company-board.png)
 
-[如何设置企业、分发任务和验收](../数据准备/企业AI准备.md) · [回到桌面版下载](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/v0.18.2)
+[如何设置企业、分发任务和验收](../数据准备/企业AI准备.md) · [回到桌面版下载](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/v0.18.3)

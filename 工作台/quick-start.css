@@ -51,7 +51,7 @@
 .styleProof .story .pill{font-size:13px;padding:5px 9px}
 .styleProof #cardImages{padding:0}
 .styleProof .compareGrid.rowPlates{gap:9px;max-width:calc(var(--count)*200px)}
-.styleProof .compareGrid button.rowPlate{height:clamp(126px,13.8vw,218px);background:#f6f7f8}
+.styleProof .compareGrid button.rowPlate{height:clamp(126px,13.8vw,218px);background:white}
 .styleProof .compareGrid figcaption{font-size:12px;margin-top:7px}
 .evidence>.pile{margin-top:12px}
 .exportActions .delivery{gap:15px}
@@ -111,3 +111,47 @@
   .startMode span{padding:0;border:0}
   .intro.importBand h1{font-size:24px}
 }
+
+/* 资料整理和桌面首页共用蓝色操作、白底图卡和本机处理提示。 */
+body{--ink:#132b48;--t:#1858b6;--deep:#123e80;--soft:#52657c;--bd:#dce5ef;--mint:#eaf2ff;--shade:#f4f8fd;color:var(--ink)}
+:root{--paper-line:#dce5ef}
+.gxNotice{color:#506780;background:#f4f8fe;letter-spacing:.4px}
+.gxHeader{border-color:var(--bd)}
+.gxMark{font-size:24px;color:#132b48}
+.gxMast [aria-current=page],.gxMast #openShelf{color:var(--t)}
+.gxActions button:hover:not(:disabled),.gxPages button:hover:not(:disabled){color:#154e9c}
+button:not(.link):not(.quiet):not(.step):not(.filterKey):not(.textKey),select,input:not([type=checkbox]),textarea{border-radius:8px}
+button.primary,button.runExample.textKey{color:white;background:var(--t);border-color:var(--t)}
+button.primary:hover:not(:disabled),button.runExample.textKey:hover:not(:disabled){background:#114994;border-color:#114994;color:white}
+button.pasteKey,button.soft{border-color:#c6d6ea;background:#fff;color:#1755ac}
+button.link,button.quiet,a.quiet,.filterKey[aria-pressed=true],#steps .step.active{color:var(--t)}
+button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline-color:var(--t)}
+input[type=checkbox]{accent-color:var(--t)}
+#steps .step.active:after,button.filterKey[aria-pressed=true]:after{background:var(--t)}
+.panel,dialog,.delivery{border-radius:14px}
+.entrance #view.wide{max-width:1160px}
+.intro.importBand{margin:24px 0 10px;padding:clamp(18px,2.1vw,30px);border:1px dashed #87a7ce;border-radius:15px;background:white}
+.intro.importBand h1{font-size:clamp(24px,2.35vw,34px);color:var(--ink)}
+.intro.importBand p,.prepNotes,.caption p,.startMode span{color:var(--soft)}
+.importBand .link.pickBatch{color:var(--t)}
+.lookbook .redFlag{background:#eaf2ff;color:#1858b6;border-radius:6px;font-weight:600;letter-spacing:0;padding:2px 8px}
+.lookbook .textKey.runExample{padding:8px 15px;border-radius:8px;text-decoration:none}
+.lookbook .plate .plateImage,.lookbook .plate .plateImage:hover:not(:disabled){background:white;aspect-ratio:1;border:1px solid var(--bd);border-radius:12px}
+.lookbook .plate .plateImage:hover:not(:disabled){border-color:#81a9dd}
+.lookbook .plateImage img{object-fit:contain;object-position:center;mix-blend-mode:normal;clip-path:none}
+.plateFoot,.prepNotes,footer.wide{border-color:var(--bd)}
+@media(max-width:750px){
+ .gxMark{font-size:clamp(17px,5.6vw,24px)}
+ .intro.importBand{margin-top:16px;padding:16px 12px}
+ .lookbook .textKey.runExample{padding:7px 10px}
+ .lookbook .plate:first-child .plateImage{aspect-ratio:1.55}
+ .lookbook .plate:first-child .plateImage img{object-fit:contain}
+}
+@media(max-width:400px){.intro.importBand .importActions button{font-size:13px;padding:8px 4px}}
+
+.delivery{background:#133f78;border-color:#133f78}
+.delivery .primary:not(:disabled){background:white;color:#154e9c;border-color:white}
+.delivery .primary:hover:not(:disabled){background:#eaf2ff;color:#123e80}
+.delivery button:not(.primary){border-color:#92b4df}
+.delivery button:not(.primary):hover{background:#1a5097}
+.gxHeader[inert] button{opacity:.48}

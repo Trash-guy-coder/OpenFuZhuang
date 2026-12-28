@@ -67,6 +67,11 @@ def verify(tmp,browser):
         tab.goto(address)
         expect(tab.locator('#openStudio')).to_be_visible()
         assert '#' not in tab.url
+        for w in (320,375,768,1024,1280):
+            tab.set_viewport_size({'width':w,'height':854})
+            expect(tab.locator('#openStudio')).to_be_visible()
+            assert tab.evaluate("document.documentElement.scrollWidth<=innerWidth+1"),w
+            assert tab.locator('#openStudio').evaluate("el=>el.getBoundingClientRect().right<=innerWidth+1"),w
         second=launch(root,env)
         assert second.returncode==0 and '已请求置前' in second.stdout.decode('utf8','replace'),'重复启动失败'
         print('PASS 无系统 Node.js，中文及空格目录，双击原版 CMD 后复用同一窗口')
@@ -74,10 +79,17 @@ def verify(tmp,browser):
             tab.evaluate('document.fonts.ready')
             tab.screenshot(path=args.shot,animations='disabled',full_page=True,mask=[tab.locator('#savePath')],mask_color='#e8eef5')
         tab.locator('#openStudio').click()
-        expect(tab.locator('#notice')).to_contain_text('离线工作台')
+        expect(tab.locator('#notice')).to_contain_text('多表整理与款式库')
         studio=browser.new_page()
         studio.context.set_offline(True)
         studio.goto((app/'工作台.html').as_uri())
+        # 模拟刚打开就选部门，页首只在导入区就绪后才能点击。
+        studio.locator('[data-do=departmentSheets]:visible').first.click(timeout=65000)
+        expect(studio.locator('#dropzone')).to_be_visible()
+        expect(studio.locator('#openShelf')).to_be_visible()
+        expect(studio.locator('dialog[open] [data-do=downloadSheet]')).to_have_count(14)
+        studio.keyboard.press('Escape')
+        expect(studio.locator('dialog[open]')).to_have_count(0)
         studio.locator('[data-do="caseTry"]:visible').first.click()
         studio.locator('[data-step="4"][aria-current="step"]').wait_for(timeout=65000)
         expect(studio.locator('.delivery .headcount')).to_have_text('6')
@@ -88,17 +100,21 @@ def verify(tmp,browser):
     finally:
         if proc.poll() is None:proc.terminate()
         proc.wait(timeout=15)
-    offline=tmp/'纯网页'
-    archive,=[p for p in base.glob('OpenFuZhuang-v*-Offline.zip') if not p.name.endswith('-Source-Offline.zip')]
-    extract(archive,offline,'openfuzhuang.html')
-    page=browser.new_page()
-    page.context.set_offline(True)
-    page.goto((offline/'openfuzhuang.html').as_uri())
-    page.locator('[data-do="caseTry"]:visible').first.wait_for(timeout=60000)
-    page.locator('#guide').wait_for()
-    assert page.evaluate("document.querySelector('#guide').getAttribute('href')")=='./index.html'
-    page.close()
-    print('PASS 纯网页包顶层唯一入口，断网进入清洗工作台，保留部门清单导航')
+    assert not (base/'OpenFuZhuang.html').exists()
+    assert not [p for p in base.glob('OpenFuZhuang-v*-Offline.zip') if not p.name.endswith('-Source-Offline.zip')]
+    assert len(list((app/'服装样图').glob('*.xlsx')))==4
+    for file in ['款式打标.html','款式库上手指南.pdf','品牌交图说明.pdf','分开交图示例/原图.zip','多视角/原图.zip']:
+        assert (app/file).is_file(),file
+    assert (app/'数据准备/choose.mjs').is_file()
+    for file in ['index.html','数据准备/连接器说明.md','数据准备/经营报表.md']:
+        text=(app/file).read_text('utf8')
+        assert 'ReadData.cmd' not in text and '../runtime/node.exe choose.mjs' in text
+    guide=browser.new_page()
+    guide.context.set_offline(True)
+    guide.goto((app/'index.html').as_uri())
+    assert guide.locator('a[href="./工作台.html"]').count()
+    guide.close()
+    print('PASS 顶层唯一启动器，断网可用部门清单、款式库入口、打标、样表和图文资料')
 
 with TemporaryDirectory(prefix='ofz-portable-',ignore_cleanup_errors=True) as temp,sync_playwright() as pl:
     b=pl.chromium.launch(channel='chrome',headless=True)

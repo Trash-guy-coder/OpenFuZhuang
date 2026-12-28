@@ -198,7 +198,7 @@ if __name__=='__main__':
             detail(page,'team7')
             expect(q('#prepWorkspace')).to_contain_text('存入品牌库 · 待存入')
             click(page,'prepStudio')
-            expect(q('#prepAlert')).to_contain_text('已请求打开离线工作台')
+            expect(q('#prepAlert')).to_contain_text('已请求打开多表整理与款式库')
             verify_storage(browser,next((manager/'资料 & 任务').glob('任务_商品企划与运营_*')))
             click(page,'prepStored')
             expect(q('#prepWorkspace')).to_contain_text('负责人确认已存入')

@@ -11,7 +11,7 @@ export function masthead(page){
     <button type="button" id="clear" data-do="clear" hidden>清空批次</button>`:
     `<a href="./数据准备/服装企业取数清单.xlsx" download>下载总清单 ↓</a><a href="./数据准备/使用说明.md">使用说明</a>`;
   return `<div class="gxNotice">资料仅在本机处理<span aria-hidden="true">·</span>无需上传或登录</div>
-<header class="gxHeader"><div class="gxMast">
+<header class="gxHeader"${studio?' inert':''}><div class="gxMast">
   <nav class="gxPages" aria-label="工作区">${links}</nav>
   <div class="gxMark" aria-label="OpenFuZhuang · 灵策 Galaxy">OpenFuZhuang</div>
   <div class="gxActions">${actions}</div>

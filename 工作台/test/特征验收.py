@@ -158,14 +158,15 @@ def check(browser,root):
     assert len(done)==len(header) and not any(done[11:])
     print('PASS 19 档宽度，预选与草稿不入表，保留原建议、确认与回看、进度续接')
 
-    # 分别验证合图证据不足时的人工核对，以及首页五视图的预选和复核。
+    # 白底合图和首页五视图分别核对。只有人工确认后的特征可以写进表。
     if photo==DEFAULT_CASE.resolve():
         combined=SAMPLES/'合图与多视角案例.xlsx'
         load(combined,known)
-        state('uncertain');ready()
-        assert '整款依据不足' in L('.tgAi').inner_text() and not selected()
+        state('proposed');ready()
+        assert selected()==['图案款'] and '条格纹' in L('.tgAi').inner_text()
+        assert not extract(download(lambda:click('excel')))[1][1]
         assert L('.tgRoles button:disabled').count()==3
-        print('PASS 合图证据不足时保留人工选择，不预填特征，原表角色锁定')
+        print('PASS 白底合图只预选图案款，未经确认不入表，原表角色锁定')
     load(photo,known)
     state('proposed');ready()
     assert L('.tgRoles button:disabled').count()==3
@@ -185,7 +186,9 @@ def check(browser,root):
     draw.close()
     permit=root/'空白图授权.csv'
     permit.write_text('素材代号,授权版次,文件版本,授权依据,用途,权限范围,到期日,款号,文件摘要\nBLANK,V1,V1,SYNTH,内部预览、本机识别,内部预览、本机识别,2099-01-01,JK001,'+hashlib.sha256(blank.read_bytes()).hexdigest(),encoding='utf-8-sig')
-    load(known,blank,permit);state('uncertain');key('Space')
+    load(known,blank,permit);state('uncertain')
+    assert not selected() and '手动选择' in L('.tgAi').inner_text()
+    key('Space')
     assert L('.tgEnd h2').text_content()=='全部标完'
     key('v');state('empty')
     row=extract(download(lambda:click('excel')))[1]
