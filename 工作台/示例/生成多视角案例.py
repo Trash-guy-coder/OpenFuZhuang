@@ -1,4 +1,4 @@
-"""默认只用自绘示意图。--local 接受按约定顺序提供的五张 PNG，原样保留在本机目录。"""
+"""默认从随附的原图 ZIP 重建 AI 示例表。--local 接受按约定顺序提供的五张 PNG，原样保留在本机目录。"""
 import argparse
 from datetime import datetime
 from io import BytesIO
@@ -73,39 +73,6 @@ def make_book(target, headers, blobs=()):
     print(target.name, target.stat().st_size)
 
 
-def drawings():
-    from playwright.sync_api import sync_playwright
-    from 生成款图样例 import swatch, detail
-    # 只渲染本项目的自绘技术示意图。没有外部请求。
-    # JK001 与松绿 00127、陶红 00082 会在打标演示中同时出现，合图、上身和细节统一用雾蓝配色。
-    blue = {
-        '#83beb0':'#94b3d2', '#629c91':'#688caf', '#f1f3ee':'#f0f3f7', '#1b4444':'#203950',
-        '#99cabc':'#abc5df', '#427469':'#496891', '#93cabd':'#a3c1e0', '#548c80':'#6184a6',
-        '#275749':'#284561', '#367568':'#3f5e83', '#75a89b':'#7295bb', '#4c796f':'#486788',
-        '#3f7467':'#405d81', '#e4f2eb':'#e6eef8',
-    }
-    pair = ''.join(swatch(back)[swatch(back).index('<svg'):] for back in (False, True))
-    seam = """<svg width="480" height="600" viewBox="0 0 240 300">
-    <rect width="240" height="300" fill="#83beb0"/>
-    <path d="M0 58H240V235L120 285 0 235Z" stroke="#1b4444" stroke-width="2" fill="#99cabc"/>
-    <path d="M0 67H240M0 115H240M0 123H240M0 226L120 276 240 226" stroke="#427469" stroke-width="2"
-        stroke-dasharray="7 3" fill="none"/>
-    <circle cx="120" cy="93" r="15" fill="white" stroke="#1b4444" stroke-width="2"/>
-    <path d="M116 89L124 97M116 97L124 89" stroke="#1b4444" stroke-width="2.5"/></svg>"""
-    results = []
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel='chrome', headless=True)
-        page = browser.new_page(offline=True)
-        for i, html in enumerate([pair, swatch(False, True), swatch(True, True), detail(), seam]):
-            for original, colour in blue.items():
-                html = html.replace(original, colour)
-            page.set_viewport_size({'width': 480 if i else 960, 'height': 600})
-            page.set_content('<style>body{margin:0;display:flex}</style>' + html)
-            results.append(page.screenshot())
-        browser.close()
-    return results
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--local', type=Path, nargs=5, metavar='PNG', help='合图、两张上身图、两张细节图')
@@ -117,7 +84,8 @@ def main():
     else:
         dest = HERE
         raw = HERE / '多视角'
-        blobs = drawings()
+        with ZipFile(raw / '原图.zip') as archive:
+            blobs = [archive.read(name) for name in NAMES]
         make_book(HERE / '品牌款图模板.xlsx', template_columns())
         make_book(HERE / '合图双细节模板.xlsx', template_columns(details=2))
         make_book(HERE / '分图双细节模板.xlsx', template_columns(split=True, details=2))
@@ -127,9 +95,10 @@ def main():
     raw.mkdir(exist_ok=True, parents=True)
     make_book(dest / '合图与多视角案例.xlsx', HEAD, blobs)
     (raw / '款号清单.csv').write_bytes(('款号\r\n' + CODE + '\r\n').encode('utf-8-sig'))
-    with ZipFile(raw / '原图.zip', 'w', ZIP_STORED) as z:
-        for name, b in zip(NAMES, blobs):
-            z.writestr(ZipInfo(name, (2026, 1, 1, 0, 0, 0)), b)
+    if args.local:
+        with ZipFile(raw / '原图.zip', 'w', ZIP_STORED) as z:
+            for name, b in zip(NAMES, blobs):
+                z.writestr(ZipInfo(name, (2026, 1, 1, 0, 0, 0)), b)
 
 
 if __name__ == '__main__':

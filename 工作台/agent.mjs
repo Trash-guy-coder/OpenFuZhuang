@@ -39,7 +39,7 @@ const describe={protocol,version:st.version,standard:db.version,
     '--rules':'上次复核的同品牌列规则','--set':'例如 F01S01.店铺=Store7，需有明确依据','--decisions':'复核后的确认单.json，逐项 approved 才会应用',
     '--bare-view':'企业明确提供的仅编号图片统一类型','--require-photos':'纯色码表也核对缺图，指定 --out 时为完全缺图的款生成补图清单.xlsx','--no-model':'仅用规则和字段特征',
     '--previews':'在本机输出独立看图核对页，最多 48 张缩略图，Windows 支持系统解码 JPG 和 PNG，另可用 Python 和 Pillow','--python':'可选的本机 Python 可执行文件绝对路径',
-    '--originals':'另存原图包，需用户明确要求并有权使用','--demo':'仅使用自绘三表练习'},
+    '--originals':'另存原图包，需用户明确要求并有权使用','--demo':'仅使用随附三表练习'},
   states:{ready:0,review:2,needs_mapping:2,error:1},
   summary:{journey:'本批历程事件数、决定数、仅开发号已配条数、业务提示及本机复盘页。只在业务区展示，原话与款号不进入对话。',questions:'按已核实的来源列回答。questions.page 为本机列名确认页，选择后用 --decisions 读取结果。不可自动批准货号或同名列。',reviewGroups:'列对应通过后，普通业务区按表和原因分组，items 最多 12 组。按 first 回查原行，action 给出核对方法。原因可重叠。受限待核仅列 restrictedHold 数量。',
     todo:'styles 为待处理的不同款数，等于 roles + featureReview - both。ready 仍可能需要补标。styleTags.page 指向本机打标页。'},
@@ -55,7 +55,7 @@ async function readJson(path,limit=2*1024*1024){
   try{return JSON.parse(Buffer.from(await f.blob.arrayBuffer()).toString('utf8').replace(/^\uFEFF/,''))}
   catch{throw Error('列规则、确认单或打标结果不是有效的 JSON 文件。')}
 }
-// 仅在主动生成过本机练习的源码目录选择本机案例，公开包只带自绘演练。
+// 仅在主动生成过本机练习的源码目录选择本机案例，公开包只带虚构演练。
 async function demoFile(){
   const folder=fileURLToPath(new URL('./本地案例/',import.meta.url));
   const base=fileURLToPath(new URL('./示例/三表练习.xlsx',import.meta.url));

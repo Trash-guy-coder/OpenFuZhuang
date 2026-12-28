@@ -156,7 +156,7 @@ function makeStyleTags(exampleRights){
       map.set(h,prev===undefined||JSON.stringify(prev)===JSON.stringify(entry)?entry:null);
     }
     return (hash,style,day=today())=>{
-      // 仅随项目发布的自绘或 CC0 练习文件。逐字节匹配，用户给出的 D03 优先。
+      // 仅随项目发布的AI 生成练习文件。逐字节匹配，用户给出的 D03 优先。
       if(!map.has(hash)&&exampleRights&&Object.hasOwn(exampleRights.files,hash))
         return {status:'公开练习',uses:exampleRights.uses,from:'',until:exampleRights.until};
       const a=map.get(hash);

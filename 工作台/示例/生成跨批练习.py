@@ -41,8 +41,8 @@ def build(filename,groups):
                     fmt=labels[(i-1)%2]
                     if v.startswith('@'):
                         sh.write_blank(i,j,None,fmt)
-                        sh.insert_image(i,j,'示意.png',{'image_data':BytesIO(images[v[1:]]),'x_scale':.22,'y_scale':.22,
-                            'x_offset':12,'y_offset':9,'object_position':1,'description':'虚构服装示意图'})
+                        sh.insert_image(i,j,'示意.png',{'image_data':BytesIO(images[v[1:]]),'x_scale':120/384,'y_scale':120/384,
+                            'x_offset':9,'y_offset':16,'object_position':1,'description':'虚构服装示意图'})
                     elif v:sh.write_string(i,j,v,fmt)
                     else:sh.write_blank(i,j,None,fmt)
     with ZipFile(path) as z:assert z.testzip() is None

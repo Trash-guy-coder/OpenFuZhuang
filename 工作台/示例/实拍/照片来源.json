@@ -1,122 +1,115 @@
 {
-  "institution": "Smithsonian Institution, National Museum of African American History and Culture",
-  "license": "CC0 1.0",
-  "terms": "https://www.si.edu/openaccess/faq",
-  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "imagePattern": "https://ids.si.edu/ids/deliveryService?id={id}&max=1080",
+  "source": "AI 生成",
+  "tool": "OpenAI ImageGen",
+  "note": "为 OpenFuZhuang 演练制作。服装、编号及业务数据均为虚构，不作实物或工艺凭据。",
   "styles": {
     "JK-26001": {
-      "record": "https://nmaahc.si.edu/object/nmaahc_2007.3.899",
-      "title": "Blue denim jacket",
+      "title": "双袋牛仔夹克",
       "images": [
         {
           "name": "JK-26001-正面",
-          "id": "NMAAHC-2007_3_899_001",
-          "sha256": "bc5ac677a508ad1b5ecca2b93115f1911cfa592f28c2bd333b38927959565d85"
+          "id": "OFZ-JK-26001-01",
+          "sha256": "469c3b5ac020edbf46a2b05ef58f56a35f9e6468f55f3487488189c369e0976d"
         },
         {
           "name": "JK-26001-背面",
-          "id": "NMAAHC-2007_3_899_002",
-          "sha256": "9c9e0a93157e749622eacd305c7b8911484bbf378301c5779735eba1373b4fdd"
+          "id": "OFZ-JK-26001-02",
+          "sha256": "d4da382d240ffee23a216e78ecbac079e11e51f4020e26feb7e6225ee52af664"
         },
         {
           "name": "JK-26001-领口与胸袋",
-          "id": "NMAAHC-2007_3_899_003",
-          "sha256": "da9ad4205cbc88b0caf5e33b8232f3125bdb288c72d190686abd1fc3b0131562"
+          "id": "OFZ-JK-26001-03",
+          "sha256": "27428dde8294fb5c2227389a2027024774448fe495a5ffc7543a956be5bdb23d"
         }
       ]
     },
     "JK-26002": {
-      "record": "https://nmaahc.si.edu/object/nmaahc_2007.3.649",
-      "title": "White leather jacket by Baby Phat",
+      "title": "立领皮夹克",
       "images": [
         {
           "name": "JK-26002-正面",
-          "id": "NMAAHC-2007_3_649_001",
-          "sha256": "b03ff52a4bd6298863401906166372b6f0f6b26c1150e48dd7e3391d4bf2a011"
+          "id": "OFZ-JK-26002-01",
+          "sha256": "4343baa6087c163c2e4f736f2c858b152ac1a3e7e69aed6573a052d8cb3b2059"
         },
         {
           "name": "JK-26002-背面",
-          "id": "NMAAHC-2007_3_649_002",
-          "sha256": "359ccc6534645fa8598dbdd4468f55f8270bb77c1929e4e03c5e24ba56182e91"
+          "id": "OFZ-JK-26002-02",
+          "sha256": "e774b58695a68e7db8d9da9e9c3192686ac24fd9fd0bccdc29af24f16b4336ea"
         },
         {
           "name": "JK-26002-门襟与内里",
-          "id": "NMAAHC-2007_3_649_003",
-          "sha256": "8c1e75cf87ec8b3a54af6cae9260140e4f8c3b538989cf6d3753d4a682e3e002"
+          "id": "OFZ-JK-26002-03",
+          "sha256": "d2a1ef723441ccbdf99cf8cd55c36edc05a1f07d0964e68b6981c880155aaebf"
         }
       ]
     },
     "JK-26003": {
-      "record": "https://nmaahc.si.edu/object/nmaahc_2007.3.656",
-      "title": "Pink and silver brocade jacket with frog closures",
+      "title": "提花盘扣上衣",
       "images": [
         {
           "name": "JK-26003-正面",
-          "id": "NMAAHC-2007_3_656_001",
-          "sha256": "7d7122feb1c9c503f2d78f7ef0393856bd91f4c7d76e8d3f19da6516136ccde3"
+          "id": "OFZ-JK-26003-01",
+          "sha256": "7899ef1588ae72038c825ee2e1aca988d32a63d771a11ba34b130f93f63d620f"
         },
         {
           "name": "JK-26003-背面",
-          "id": "NMAAHC-2007_3_656_002",
-          "sha256": "8740476f1b32222a666a224a047ee7b70395b4c9d3ec367e61f23cd6093ca03e"
+          "id": "OFZ-JK-26003-02",
+          "sha256": "04e33976b0ee0975b89c37966adadfb654e74a8982dad45d699ffaa2a5b9e000"
         },
         {
           "name": "JK-26003-提花与盘扣",
-          "id": "NMAAHC-2007_3_656_003",
-          "sha256": "5c1aaa51f90353f4ba71595bb64731df1b361c2eb1e9ab487b30d8938fb5b802"
+          "id": "OFZ-JK-26003-03",
+          "sha256": "e3ac604e17ef83027162d56abab41e79e613c9cbb81a5ecf14bb8f38cceed6bd"
         }
       ]
     },
     "JK-26004": {
-      "record": "https://nmaahc.si.edu/object/nmaahc_2007.3.64ab",
-      "title": "Rose pink shirt dress and belt designed by Arthur McGee",
+      "title": "系带衬衫裙",
       "images": [
         {
           "name": "JK-26004-正面",
-          "id": "NMAAHC-2007_3_64ab_001",
-          "sha256": "284e4d64698ba97f3565dc1460b6009249a5ffdd9f580bcf537bb21d2f0d734c"
+          "id": "OFZ-JK-26004-01",
+          "sha256": "2745ba48610d74905f3628f600b86539aa545144db9c8203a627f7e17b376d06"
         },
         {
           "name": "JK-26004-背面",
-          "id": "NMAAHC-2007_3_64ab_002",
-          "sha256": "e46af3cb648a659a55fd93cd57ee6c5b93ce31bf9bf3feadbf75ee7d07fce2db"
+          "id": "OFZ-JK-26004-02",
+          "sha256": "6c1bb60edcd269c61fe56c5571ca8fe20437a492bc32c977e9398483fc4616f9"
         },
         {
           "name": "JK-26004-腰带",
-          "id": "NMAAHC-2007_3_64ab_003",
-          "sha256": "92c2dd51cb786c1863a4b1fef63a09863772c4c527f49ff80d1b2fd2e5173874"
+          "id": "OFZ-JK-26004-03",
+          "sha256": "d3857e4df4fba39f5010670297fd94268be9c1eb92aa6e2d123662ba5e784e9a"
         }
       ]
     },
     "JK001": {
-      "record": "https://nmaahc.si.edu/object/nmaahc_2007.3.67.2",
-      "title": "Grey pinstriped jacket designed by Arthur McGee",
+      "title": "细条纹宽袖夹克",
       "images": [
         {
           "name": "JK001-正面平铺",
-          "id": "NMAAHC-2007_3_67_2_008",
-          "sha256": "ef331b09d9d96892383ae8e26e948f94fdf14b957ca57477b46617cff1b1992b"
+          "id": "OFZ-JK001-01",
+          "sha256": "be0559c6c9a25f25b0ea6d876c0a06d88d84a8d08ac4cee62dd6d8c31c139caa"
         },
         {
           "name": "JK001-人台正面",
-          "id": "NMAAHC-2007_3_67_2_001",
-          "sha256": "f5b566f992dc1ecc4f762a03066148fff2324c0796e6dcd179690638ed5bf602"
+          "id": "OFZ-JK001-02",
+          "sha256": "0ee50eb354d273d8c99978a1b994b5320d444c650ec82b1faf58e6280ffc5f3b"
         },
         {
           "name": "JK001-人台背面",
-          "id": "NMAAHC-2007_3_67_2_002",
-          "sha256": "95c3fee899407386f02958f426cef74b4559b2e47456aaea011f55754500564a"
+          "id": "OFZ-JK001-03",
+          "sha256": "a96545824f198399336027f0bfa1d2813906df54148e72d75c55cd1f7d455560"
         },
         {
           "name": "JK001-前襟绳结",
-          "id": "NMAAHC-2007_3_67_2_005",
-          "sha256": "18fe142fa219255e3eefd4eca3b07a94e542944f0eb7d442fdcbe8354e501a3d"
+          "id": "OFZ-JK001-04",
+          "sha256": "0b0be986ccd1ebae109fd1cb98064030a1108ed02876c97400a437bab7b9c65a"
         },
         {
           "name": "JK001-斜袋与条纹",
-          "id": "NMAAHC-2007_3_67_2_004",
-          "sha256": "def41b323fbcf0f85a50762db4b2df7aa7b19d91d8e40eebcfd6229ef49cec36"
+          "id": "OFZ-JK001-05",
+          "sha256": "60d7b5f13e2801c551bc9479f95c745edcee07ea3993ae3bd323235a38652e0c"
         }
       ]
     }

@@ -15,25 +15,35 @@ const codes=['JK-26001','JK-26002','JK-26003','JK-26004'];
 const hashes=code=>sources.styles[code].images.map(pic=>pic.sha256);
 const clock=()=>Date.UTC(2026,11,25,4);
 
-test('实拍示例只含清单中的 17 张馆藏照片，离线五视图和原件逐一对应',async()=>{
-  assert.equal(sources.license,'CC0 1.0');
+test('示例表只含清单中的 17 张 AI 生成款图，离线五视图和原件逐一对应',async()=>{
+  assert.equal(sources.source,'AI 生成');
+  assert.ok(sources.tool);
+  const rights=JSON.parse(file('../../../数据准备/标准.json')).exampleImageRights;
   const photos=Object.values(sources.styles).flatMap(s=>s.images);
   assert.equal(photos.length,17);
   const catalog=new Map(photos.map(p=>[p.sha256,p.id]));
   assert.equal(catalog.size,17);
+  assert.equal(new Set(catalog.values()).size,17);
+  assert.deepEqual(rights.uses,['内部预览','本机识别']);
+  for(const [sha,location] of Object.entries(rights.files)){
+    const [archive,path]=location.split('#');
+    assert.equal(digest(unzip(file('../'+archive))[path]),sha,location);
+  }
+  for(const sha of hashes('JK001'))assert.ok(Object.hasOwn(rights.files,sha));
   const seen=new Set();
-  for(const name of ['01_聚水潭商品档案.xlsx','02_设计原表.xlsx','03_款号台账.xlsx','04_实拍款图.xlsx']){
+  for(const name of ['01_聚水潭商品档案.xlsx','02_设计原表.xlsx','03_款号台账.xlsx','04_示例款图.xlsx']){
     for(const [path,bytes] of Object.entries(unzip(file(name)))){
       if(path.endsWith('.rels'))assert.doesNotMatch(Buffer.from(bytes).toString(),/TargetMode="External"/);
       if(!path.startsWith('xl/media/'))continue;
       const hash=digest(bytes);
       assert.ok(catalog.has(hash));
-      assert.ok(Buffer.from(bytes).includes('si:edan:media:'+catalog.get(hash)+'"'));
+      assert.ok(Buffer.from(bytes).subarray(0,3).equals(Buffer.from([255,216,255])));
+      assert.ok(Buffer.from(unzip(file(name))['xl/drawings/drawing1.xml']).includes('AI 生成 · '+catalog.get(hash)+'"'));
       seen.add(hash);
     }
   }
   assert.equal(seen.size,17);
-  const name='04_实拍款图.xlsx';
+  const name='04_示例款图.xlsx';
   const parts=await studio.loadBatch([{name,bytes:file(name)}]);
   const {result}=await studio.organize(parts,studio.defaults(parts),{scope:'测试',day:'2026-12-25',rules:[],edits:{}});
   const pictures=result.photos.items;

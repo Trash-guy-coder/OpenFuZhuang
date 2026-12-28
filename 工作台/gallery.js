@@ -37,7 +37,7 @@ let plateIndex=0;
 function lookbook(){
   return `<section class="lookbook" aria-labelledby="lookTitle">
     <div class="lookTop">
-      <div class="lookName"><span class="redFlag">${GALAXY_CASE.local?'仅本机':'实拍示例'}</span><h2 id="lookTitle">${caseName}</h2><span class="caseCode">JK001</span></div>
+      <div class="lookName"><span class="redFlag">${GALAXY_CASE.local?'仅本机':'AI 生成'}</span><h2 id="lookTitle">${caseName}</h2><span class="caseCode">JK001</span></div>
       <div class="plateFilters" role="group" aria-label="查看案例图片">
         ${['全部',...plateTypes].map((t,i)=>btn('plateFilter',t+'<sup>'+[5,1,2,2][i]+'</sup>','filterKey',`data-i="${i-1}" aria-pressed="${!i}"`)).join('')}
       </div>
@@ -136,7 +136,7 @@ function resources(page='templates'){
   const getFile=(op,label='下载表格')=>btn(op,icon('download',15)+label,'small');
   const example=(op,downloadOp)=>`${canTry?btn(op,'试用','small'):''}${getFile(downloadOp)}`;
   modal('模板与练习',nav+(practice?`<div class="practiceList">
-    ${group(GALAXY_CASE.local?'合图与多视角':'实拍款图','JK001 · '+caseName+'，含两张细节图。',getFile('caseBook','下载案例表'))}
+    ${group(GALAXY_CASE.local?'合图与多视角':'示例款图','JK001 · '+caseName+'，含两张细节图。',getFile('caseBook','下载案例表'))}
     ${group('正背分开交图','正背分列，保留原始拍摄方向。',example('exercise','photoDemo'))}
     ${group('单款复盘','K17 · 看同款改稿、下单和两次改期。12 张虚构表，无需补图。',example('flowTry','flowBook'))}
     ${group('三表联查','对照款图，练习按 SKU 核对验货数量和评审记录。',example('demo','sample'))}

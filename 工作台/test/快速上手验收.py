@@ -1,4 +1,4 @@
-"""在离线 Chrome 验证首次使用。默认使用公开实拍示例和虚构的短表。"""
+"""在离线 Chrome 验证首次使用。默认使用AI 生成示例和虚构的短表。"""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile

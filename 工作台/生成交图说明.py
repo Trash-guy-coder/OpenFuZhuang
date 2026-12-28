@@ -1,4 +1,4 @@
-"""生成品牌交图单页。默认嵌自绘示例。--local-case 仅在本地案例文件夹写入品牌版本。"""
+"""生成品牌交图单页。默认嵌AI 生成示例。--local-case 仅在本地案例文件夹写入品牌版本。"""
 from base64 import b64encode
 from pathlib import Path
 from zipfile import ZipFile
@@ -17,8 +17,8 @@ captions = [
     ('平铺图', '正反合图'),
     ('模特上身多视角', '正面'),
     ('模特上身多视角', '侧面' if local else '背面'),
-    ('设计细节图', '白色挂钩特写' if local else '门襟与纽扣'),
-    ('设计细节图', '小狗刺绣特写' if local else '口袋明线')]
+    ('设计细节图', '白色挂钩特写' if local else '前襟绳结'),
+    ('设计细节图', '小狗刺绣特写' if local else '斜袋与条纹')]
 cards = ''.join(f'<figure><div><img alt="{a}" src="data:image/png;base64,{src}"></div>'
                 f'<figcaption>{a}<small>0{i}　{b}</small></figcaption></figure>'
                 for i, (src, (a, b)) in enumerate(zip(photos, captions), 1))
@@ -73,7 +73,7 @@ footer{position:absolute;left:42px;right:42px;bottom:24px;border-top:1px solid #
 <div class="note"><b>交付前</b>　一张也能交。请先排除个人信息，按「逐图授权」清单登记文件摘要、授权依据、用途与期限。每张不超过 32 MiB、4800 万像素。</div>
 <footer><span>GALAXY　/　v0.18.2　·　{SCOPE}</span><b>01　/　01</b></footer>
 </main></html>'''.replace('{CARDS}', cards).replace('{STYLE}', '粉色短款外套' if local else '雾蓝条纹衬衫').replace(
-    '{SCOPE}', '品牌案例仅供内部参考，转发前请确认素材授权' if local else '自绘示意图')
+    '{SCOPE}', '品牌案例仅供内部参考，转发前请确认素材授权' if local else 'AI 生成示例图')
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel='chrome', headless=True)
     page = browser.new_page(viewport={'width': 795, 'height': 1123}, offline=True)

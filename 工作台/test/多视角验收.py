@@ -27,7 +27,7 @@ def exercise(play, args, tmp):
     assert len(set(digests)) == 5
     demo, demo_labels, demo_images = book, LABELS, original
     if args.case_dir.resolve() == DEFAULT.resolve():
-        demo = DEFAULT / '实拍' / '04_实拍款图.xlsx'
+        demo = DEFAULT / '实拍' / '04_示例款图.xlsx'
         demo_labels = ['正面平铺图', *LABELS[1:]]
         with ZipFile(demo) as z:
             demo_images = [z.read(f'xl/media/image{i}.jpeg') for i in range(1, 6)]

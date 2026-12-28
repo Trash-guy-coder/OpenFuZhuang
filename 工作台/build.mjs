@@ -72,17 +72,17 @@ for(const lib of lock){
 const pics=Object.fromEntries(await Promise.all(['品牌款图模板','分图模板','合图双细节模板','分图双细节模板','款图练习'].map(async n=>[n,(await readFile(url('示例/'+n+'.xlsx'))).toString('base64')])));
 pics['04_单款复盘演练']=(await readFile(url('../数据准备/示例/部门演练/04_单款复盘演练.xlsx'))).toString('base64');
 pics['三表练习']=(await readFile(url(caseDir+'/三表练习.xlsx'))).toString('base64');
-// 公开试用只从指定的 CC0 示例表读取照片。内部品牌案例保留原来的独立目录和逐图核验。
-const caseTitle=localCase?'合图与多视角案例':'实拍款图';
-const caseBook=await readFile(url(localCase?'本地案例/合图与多视角案例.xlsx':'示例/实拍/04_实拍款图.xlsx'));
+// 公开试用只从指定的 AI 示例表读取图片。内部品牌案例保留原来的独立目录和逐图核验。
+const caseTitle=localCase?'合图与多视角案例':'示例款图';
+const caseBook=await readFile(url(localCase?'本地案例/合图与多视角案例.xlsx':'示例/实拍/04_示例款图.xlsx'));
 pics[caseTitle]=caseBook.toString('base64');
 const embedded=unzipSync(caseBook);
 const source=localCase?null:JSON.parse(await get('示例/实拍/照片来源.json'));
 const credits=source?.styles.JK001;
 if(!localCase){
-  if(source.license!=='CC0 1.0'||credits?.images?.length!==5||new Set(credits.images.map(p=>p.sha256)).size!==5)
-    throw Error('公开案例须提供 5 张不同实拍图及来源');
-  notices.push(['JK001 实拍示例',source.institution,credits.title,credits.record,source.license,source.licenseUrl,
+  if(source.source!=='AI 生成'||!source.tool||credits?.images?.length!==5||new Set(credits.images.map(p=>p.sha256)).size!==5)
+    throw Error('公开案例须提供 5 张不同示例图及来源');
+  notices.push(['JK001 '+credits.title,source.source+' · '+source.tool,source.note,
     ...credits.images.map(p=>p.name+' · '+p.id),'示例编号、色码、标签和评审内容均为虚构。'].join('\n'));
 }
 const plates=['正反面平铺合图','模特上身多视角01','模特上身多视角02','设计细节图01','设计细节图02'].map((title,i)=>{
@@ -110,7 +110,7 @@ const html=(await get('页面.html')).replace('/*THEME*/',()=>styles).replace('<
   .replace('__WORKER__',()=>Buffer.from(worker).toString('base64')).replace('/*APP*/',()=>quick+'\n'+app)
   .replace('<!--WEIGHTS-->',()=>weights.join('\n'))+'\n';
 await writeFile(url('../工作台.html'),html);
-console.log('工作台.html',Buffer.byteLength(html),'bytes',localCase?'本机品牌案例':'公开实拍案例');
+console.log('工作台.html',Buffer.byteLength(html),'bytes',localCase?'本机品牌案例':'公开 AI 示例');
 // 单文件入口内置部门表、岗位分表及总表，不依赖旁边的 index.html，也不读取网络文件。
 if(process.argv.includes('--standalone')){
   const std=JSON.parse(db);

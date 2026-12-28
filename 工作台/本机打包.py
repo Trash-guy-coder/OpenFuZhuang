@@ -26,7 +26,7 @@ if args.github and args.local_case:
 if not __debug__:
     raise SystemExit('打包检查需要启用 Python 断言。')
 version=re.search(r"const version='(\d+\.\d+\.\d+)'",(base/'工作台'/'output.js').read_text(encoding='utf8')).group(1)
-suffix={'办公取数':'Office-MCP','试用':'Offline','AI助手':'AI-Assistant','品牌交图':'Photo-Templates','实拍样表':'Photo-Examples','源码':'Source-Offline'}
+suffix={'办公取数':'Office-MCP','试用':'Offline','AI助手':'AI-Assistant','品牌交图':'Photo-Templates','款图样表':'Photo-Examples','源码':'Source-Offline'}
 # 只解出经过核对的两项。上游 https://nodejs.org/dist/v22.23.2/SHASUMS256.txt
 node_home='node-v22.23.2-win-x64'
 node_zip='1177b4137ba5adaa56354ae40f1080c7450e8ae09cecb47da459d1c52ac99f97'
@@ -119,7 +119,7 @@ studio.extend(['inference.js','understand.js','linkage.js','registry.js','metric
         'test/跨批验收.py','test/learning.test.mjs','test/vault.test.mjs','test/freeze-metrics.test.mjs','test/patch-0161.test.mjs','test/patch-0162.test.mjs','test/patch-0163.test.mjs','test/production-audit.test.mjs','test/业务对账验收.py','test/ci-regression.mjs','先读我.txt','款式库上手指南.pdf','生成款式库指南.py','示例/生成跨批练习.py',
         '模型/README.md','模型/lock.json','模型/准备参照.py'])
 studio.extend('示例/跨批练习/'+name for name in pair)
-photo_examples=['01_聚水潭商品档案.xlsx','02_设计原表.xlsx','03_款号台账.xlsx','04_实拍款图.xlsx','照片来源.json','README.md']
+photo_examples=['01_聚水潭商品档案.xlsx','02_设计原表.xlsx','03_款号台账.xlsx','04_示例款图.xlsx','照片来源.json','README.md']
 studio.extend('示例/实拍/'+name for name in photo_examples)
 studio.extend(['agent.mjs','agent-columns.mjs','agent-inference.mjs','agent-review.mjs','agent-pixels.mjs','助手预览.py','助手操作说明.md','test/agent.test.mjs','test/助手验收.py'])
 tagging=['tagging.js','tag-page.mjs','tagger.js','tagger.css','tag-relink.js','feature-vision.js','feature-stream.js','browser-model.js']
@@ -369,9 +369,9 @@ def include_optional(folder):
         shutil.copyfile(work/'工作台'/'示例'/name,extra/name)
 include_optional(slim)
 if not args.local_case:
-    (slim/'实拍示例').mkdir()
+    (slim/'服装样图').mkdir()
     for name in photo_examples:
-        shutil.copyfile(work/'工作台'/'示例'/'实拍'/name,slim/'实拍示例'/name)
+        shutil.copyfile(work/'工作台'/'示例'/'实拍'/name,slim/'服装样图'/name)
 case=local if args.local_case else work/'工作台'/'示例'
 shutil.copyfile((local if args.local_case else work/'工作台')/'品牌交图说明.pdf',slim/'品牌交图说明.pdf')
 shutil.copyfile(case/'合图与多视角案例.xlsx',slim/'合图与多视角案例.xlsx')
@@ -406,8 +406,8 @@ if args.github:
     for name in photo_examples:
         shutil.copyfile(work/'工作台'/'示例'/'实拍'/name,photos_pack/name)
     (photos_pack/'先看这里.txt').write_text(
-        f'OpenFuZhuang v{version} · 服装实拍样表\n\n'
-        '完整解压后，每次只选下面一步需要的文件。所有照片已嵌入 Excel。\n\n'
+        f'OpenFuZhuang v{version} · 服装款图样表\n\n'
+        '完整解压后，每次只选下面一步需要的文件。所有图片已嵌入 Excel。\n\n'
         '先看款式配图\n'
         '打开 Windows 桌面版，点「选择报表」，选择 01_聚水潭商品档案.xlsx。\n'
         '预期看到 4 款、12 个 SKU、36 处图片引用。点牛仔夹克的细节图可以放大。\n\n'
@@ -420,14 +420,13 @@ if args.github:
         '看五个角度\n'
         '用 Chrome 或 Edge 打开单文件离线工作台 OpenFuZhuang.html。\n'
         '点「用示例试一遍」，试着问「这款为什么没过稿」。\n'
-        '也可单独导入 04_实拍款图.xlsx，只查看这件细条纹夹克的五张照片。\n\n'
+        '也可单独导入 04_示例款图.xlsx，只查看这件细条纹夹克的五张示例图。\n\n'
         f'桌面版与单文件工作台可从发布页下载\nhttps://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/v{version}\n\n'
         '请将演示样表和企业数据分开。样表的款号、人员、尺码和业务记录均为虚构。\n'
-        '17 张实拍照片来自 Smithsonian National Museum of African American History and Culture。\n'
-        '馆方标记为 CC0 1.0，逐款来源详见 README.md 和照片来源.json。\n'
-        'https://www.si.edu/openaccess/faq\n',
+        '17 张款图均由 AI 生成，仅供演练。\n'
+        '逐款来源详见 README.md 和照片来源.json。\n',
         encoding='utf-8-sig',newline='\r\n')
-    package(photos_pack,'实拍样表')
+    package(photos_pack,'款图样表')
 attachments=sorted(p for p in dest.iterdir() if p.suffix in ('.zip','.html'))
 assert len(attachments)==(8 if args.github else 5)+int(bool(args.windows_runtime))
 (dest/('SHA256SUMS.txt' if args.github else 'SHA256.txt')).write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in attachments),encoding='utf-8',newline='\n')

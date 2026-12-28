@@ -31,9 +31,9 @@
 | 为每个岗位分派第一份任务，查看交回和验收情况 | [企业看板](#企业-ai-前置准备) · [部门清单](#按部门分工) |
 | 先用虚构资料查一款的设计改稿、工厂交期和售后反馈 | [离线试用](#先试一款) · [交给 AI 助手](#交给-ai-助手) |
 
-**拿实拍款图试一次**　[下载 4 份 Excel 样表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.18.2/OpenFuZhuang-v0.18.2-Photo-Examples.zip) · [看操作步骤和照片来源](./工作台/示例/实拍/README.md)
+**用服装样图试一次**　[下载 4 份 Excel 样表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.18.2/OpenFuZhuang-v0.18.2-Photo-Examples.zip) · [看操作步骤和图片来源](./工作台/示例/实拍/README.md)
 
-样表使用 5 款服装的 17 张馆藏实拍，来自 [Smithsonian Open Access](https://www.si.edu/openaccess/faq)。款号、尺码、人员和业务记录均为虚构。图片已嵌入文件，导入样表无需登录。
+样表内含 5 款服装的 17 张 AI 生成示例图。可以用正背面核对款号，放大细节查看领口、盘扣和腰带。款号、尺码、人员和业务记录均为虚构。图片已嵌入文件，导入样表无需登录。
 
 ## 导入 ERP 报表和款图
 
@@ -221,7 +221,7 @@
 <details>
 <summary><strong>完整离线包、款式库和大批量交图</strong></summary>
 
-需要独立打标页、款式库手册、实拍示例或原有绘图练习时，下载 [v0.18.2 完整离线包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.18.2/OpenFuZhuang-v0.18.2-Offline.zip) 并全部解压。双击最外层的 `openfuzhuang.html`。在顶部点「部门清单」查看清单和连接配置。独立打标页在 `app/款式打标.html`。
+需要独立打标页、款式库手册、示例款图或分开交图练习时，下载 [v0.18.2 完整离线包](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.18.2/OpenFuZhuang-v0.18.2-Offline.zip) 并全部解压。双击最外层的 `openfuzhuang.html`。在顶部点「部门清单」查看清单和连接配置。独立打标页在 `app/款式打标.html`。
 
 - 第一次想存历史，先新建品牌款式库。以后打开同一个库，只交新增资料。清理浏览器或换电脑前请另存加密备份，口令和原图分开保管。
 - 每款最多 6 张图，正反平铺可合可分，模特上身角度不限，细节图默认 1 张、最多 2 张。支持带图 XLSX 或商品表加图片 ZIP。
@@ -257,7 +257,7 @@ node 工作台/build.mjs --standalone
 node 自动整理.mjs --demo
 ```
 
-Windows 源码目录也可以双击 `openfuzhuang.cmd` 使用已安装的 Node.js。构建会生成 `OpenFuZhuang.html`、`工作台.html` 和 `款式打标.html`。其中 `OpenFuZhuang.html` 内置实拍示例与识别模型，可直接发给同事离线使用。助手演练另用三表样例，故意保留一条待核，退出码 2 符合预期。
+Windows 源码目录也可以双击 `openfuzhuang.cmd` 使用已安装的 Node.js。构建会生成 `OpenFuZhuang.html`、`工作台.html` 和 `款式打标.html`。其中 `OpenFuZhuang.html` 内置服装样图与识别模型，可直接发给同事离线使用。助手演练另用三表样例，故意保留一条待核，退出码 2 符合预期。
 
 维护者可用 `python 工作台/test/发布验收.py` 在本机跑回归。加 `--stress` 可覆盖 12 万行表格、4 万张小图、带图 Excel 和跨批恢复。[验收环境与步骤](./工作台/使用说明.md#维护者本机验收)
 
@@ -276,7 +276,7 @@ python 工作台/test/入口验收.py ../公开包
 
 ## 资料和许可
 
-**仅使用已授权、已去除个人信息的资料。** 单文件工作台无需联网。选择在线取数时会连接相应平台。请勿将业务原表、原图、口令、备份、核对页或打标结果提交到公开仓库、Issues 或外部模型。首页和桌面样表使用[馆方标为 CC0 的实拍照片](./工作台/示例/实拍/README.md)。分图模板、专项练习和早期版本仍有自绘示意图。
+**仅使用已授权、已去除个人信息的资料。** 单文件工作台无需联网。选择在线取数时会连接相应平台。请勿将业务原表、原图、口令、备份、核对页或打标结果提交到公开仓库、Issues 或外部模型。首页、桌面样表和交图练习使用 [AI 生成的服装示例图](./工作台/示例/实拍/README.md)。请勿用示例图核定生产工艺或材质。
 
 项目采用 [OpenFuZhuang 企业内用许可 1.0](./LICENSE)，按源码可用方式发布。企业可免费内用和二次开发，外包可按项目收实施人工费。禁止销售软件、改版、模板包或提供收费托管。NO CLAUDE 条款限制 Anthropic 为自身利益使用、抓取、训练或评测，独立用户可自选工具。该许可不属于 OSI 开源许可。[第三方组件沿用各自许可](./工作台/第三方说明.md)。
 

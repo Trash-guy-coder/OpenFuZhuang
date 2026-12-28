@@ -8,7 +8,7 @@
 
 若提示找不到文件，请确认已把整个压缩包解压到本机，启动文件与 `app` 仍在同一目录。处理本机文件不需要登录。连接办公平台时还需要对应的官方工具和本人权限。源码包和轻量包使用系统安装的 Node.js 22。
 
-**[下载 4 份实拍样表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.18.2/OpenFuZhuang-v0.18.2-Photo-Examples.zip)**，解压后按步骤选表。照片来自[史密森学会公开馆藏](../工作台/示例/实拍/README.md)。工作室、设计人、商品编号和业务数据均为虚构。办公平台列表与结果来自离线模拟，截图不展示真实保存位置。
+**[下载 4 份带图样表](https://github.com/Trash-guy-coder/OpenFuZhuang/releases/download/v0.18.2/OpenFuZhuang-v0.18.2-Photo-Examples.zip)**，解压后按步骤选表。[样表中的服装图](../工作台/示例/实拍/README.md)均由 AI 生成。工作室、设计人、商品编号和业务数据均为虚构。办公平台列表与结果来自离线模拟，截图不展示真实保存位置。
 
 ![首页可以直接导入报表，也可以连接办公平台、打开 ERP 或进入设计打标](./images/desktop-start.png)
 
