@@ -111,6 +111,21 @@ function makeMetrics(db,cat){
   }
   const productTables=new Set(['M02','sycm-M02','compass-M02']);
   // 先在整商品范围核实归属、选择观察版本，再在该版本内比较合计与每个 SKU。
+  function expectedSkus(options,style,v){
+    const expected=options.expectedSkusByStyle;
+    const list=expected instanceof Map?expected.get(style):expected?.[style];
+    return (list||[]).filter(sku=>{
+      const period=options.skuPeriods?.[sku];
+      if(period){
+        assert(validDay(period.from)&&(!period.through||validDay(period.through)&&period.through>=period.from)&&period.proof?.trim(),
+          '尺码有效期需要生效日期、有效截止日及依据。');
+        if(!period.channel||period.channel===channelOf(v,options))
+          return period.from<=v.业务日&&(!period.through||period.through>=v.业务日);
+      }
+      const seen=options.skuFirstSeen?.get(sku);
+      return !seen||seen<=v.业务日;
+    });
+  }
   function resolveObservations(rows,options={}){
     const cutoffDay=options.cutoffDay||'9999-12-31';
     assert(validDay(cutoffDay),'观察日截止日期无效。');
@@ -125,7 +140,9 @@ function makeMetrics(db,cat){
         excluded.push({id:r.id,table:r.table,businessDay:bDay||null,observationDay:oDay||null,reason:'业务日或观察日晚于统计截止日'});
         continue;
       }
-      const k=obsFactKey(r);
+      const range=r.table==='ERP-SKU'&&Object.hasOwn(options.erpRanges||{},r.id)&&options.erpRanges[r.id];
+      if(range)assert(typeof range==='string'&&range.trim()===range,'ERP 独立范围必须使用已核实的范围代号。');
+      const k=range?JSON.stringify([obsFactKey(r),range]):obsFactKey(r);
       if(!groups.has(k))groups.set(k,[]);
       groups.get(k).push(r);
     }
@@ -164,8 +181,7 @@ function makeMetrics(db,cat){
         // 只更新部分尺码时，既不借旧量补缺，也不将新版片段视为完整替代。
         const missingSkus=[...new Set(sorted.map(r=>r.values.SKU编码).filter(k=>k&&!current.has(k)))];
         const hadSummary=sorted.some(r=>!r.values.SKU编码);
-        const expected=options.expectedSkusByStyle;
-        const catalog=expected instanceof Map?expected.get(styles[0]):expected?.[styles[0]];
+        const catalog=expectedSkus(options,styles[0],v);
         if(missingSkus.length||hadSummary&&(!catalog?.length||catalog.some(k=>!current.has(k)))){
           conflict('仅分码修订，无法核实当前版本已覆盖全部尺码。',{status:'incomplete_breakdown',
             missingSkus:[...new Set([...missingSkus,...(catalog||[]).filter(k=>!current.has(k))])]});
@@ -261,6 +277,46 @@ function makeMetrics(db,cat){
     }
     return {audit,pending,ready};
   }
+  // 第二步按指标的实际发生日对齐不同导出视角。数量相同本身不能证明范围相同。
+  function reconcileErp(events,facts,discrepancies,superseded,audit){
+    const groups=new Map(),held=new Set();
+    for(const e of events){
+      const key=JSON.stringify([e.source,e.shop,e.sku,e.businessDay,e.metricKind]);
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(e);
+    }
+    for(const group of groups.values()){
+      const partitions=new Map();
+      const ambiguous=['warehouse','sourceChannel','range'].some(k=>group.some(e=>!e[k])&&group.some(e=>e[k]));
+      for(const e of group){
+        const key=ambiguous?'':JSON.stringify([e.warehouse,e.sourceChannel,e.range]);
+        if(!partitions.has(key))partitions.set(key,[]);
+        partitions.get(key).push(e);
+      }
+      for(const rows of partitions.values()){
+        const views=new Set(rows.map(e=>e.view.basis));
+        if(!ambiguous&&views.size===1){facts.push(...rows);continue}
+        rows.sort((a,b)=>b.observationDay.localeCompare(a.observationDay)||a.view.basis.localeCompare(b.view.basis));
+        const first=rows[0],rawRefs=rows.flatMap(e=>e.rawRefs).sort();
+        const evidence=rows.map(e=>e.view);
+        const proven=!ambiguous&&views.size===rows.length&&rows.every(e=>e.style===first.style&&
+          e.view.dates[e.view.basis]===e.view.day&&JSON.stringify(e.view.dates)===JSON.stringify(first.view.dates));
+        const conflict=rows.some(e=>e.observationDay===first.observationDay&&cmpDec(e.qty,first.qty)!==0);
+        const event={...first,rawRefs,evidence};
+        if(!proven||conflict){
+          const issue={...event,styles:[...new Set(rows.map(e=>e.style))],qty:null,status:'discrepancy',level:'erp_overlap',
+            reason:!proven?'ERP 日期视角或分区范围可能交叠，缺少同一业务或独立范围的证据。':'同一观察版的 ERP 指标不一致，请核对原行。'};
+          facts.push(issue);discrepancies.push(issue);
+          for(const id of rawRefs)held.add(id);
+        }else{
+          facts.push({...event,level:'erp_reconciled'});
+          for(const e of rows.slice(1))superseded.push({table:e.table,id:e.rawRefs[0],style:e.style,businessDay:e.businessDay,
+            basis:e.basis,observationDay:e.observationDay,supersededBy:first.rawRefs[0],duplicate:e.observationDay===first.observationDay});
+        }
+      }
+    }
+    audit.accepted-=held.size;audit.review+=held.size;
+  }
   function aggregateSales(rows,options={}){
     const {audit,pending,ready}=prepareErp(rows,options);
     const obs=resolveObservations(ready,options);
@@ -268,8 +324,6 @@ function makeMetrics(db,cat){
     for(const r of obs.superseded)if(r.table==='ERP-SKU')audit[r.duplicate?'duplicate':'excluded']++;
     for(const r of obs.excluded)if(r.table==='ERP-SKU')audit.excluded++;
     obs.conflicts.push(...pending);
-    const expectedMap=options.expectedSkusByStyle instanceof Map?options.expectedSkusByStyle:
-      new Map(Object.entries(options.expectedSkusByStyle||{}));
     const facts=[],discrepancies=[...obs.conflicts];
     if(options.saleReviews?.length){
       const pending=new Map(),seen=new Set();
@@ -342,7 +396,7 @@ function makeMetrics(db,cat){
         const amount=hasAmount?summaryRows[0].values.金额:null;
         const amounts=skuRows.map(r=>r.values.金额);
         const detailAmount=amounts.every(x=>x!=null)?sumDec(amounts):null;
-        const missingSkus=(expectedMap.get(style)||[]).filter(k=>!skuRows.some(r=>r.values.SKU编码===k));
+        const missingSkus=expectedSkus(options,style,v).filter(k=>!skuRows.some(r=>r.values.SKU编码===k));
         if(cmpDec(sumQty,skuSum)===0&&amount!=null&&detailAmount!=null&&cmpDec(amount,detailAmount)!==0){
           const item={...base,level:'amount_mismatch',status:'discrepancy',qty:null,amount:null,
             discrepancy:{summaryAmount:amount,detailAmount,diff:subDec(amount,detailAmount)},reason:'商品合计与分码金额不平'};
@@ -369,7 +423,7 @@ function makeMetrics(db,cat){
         const amounts=skuRows.map(r=>r.values.金额).filter(x=>x!=null&&x!=='');
         const amount=amounts.length===skuRows.length?sumDec(amounts):null;
         const observedSkus=[...new Set(skuRows.map(r=>r.values.SKU编码))];
-        const expected=style&&expectedMap.has(style)?[...expectedMap.get(style)]:[];
+        const expected=expectedSkus(options,style,v);
         const missingSkus=expected.filter(s=>!observedSkus.includes(s));
         if(options.requireCompleteSkus&&missingSkus.length){
           const item={...base,level:'incomplete_sku',status:'incomplete_breakdown',qty:null,amount:null,
@@ -391,8 +445,14 @@ function makeMetrics(db,cat){
         const r01Computed=subDec(a.销售件数,a.退货件数);
         const r01Net=a.净销售件数??r01Computed;
         const r02Net=b.净销售件数;
-        if(cmpDec(r01Computed,r01Net)!==0||cmpDec(r01Net,r02Net)!==0||
-          a.商品净销售金额!=null&&b.商品净销售金额!=null&&cmpDec(a.商品净销售金额,b.商品净销售金额)!==0){
+        const detail=all.map(r=>({ref:r.id,table:r.table,day:r.values.业务日,definition:options.returnBasis?.[r.id]||'业务日退货件数',
+          qty:r.values.退货件数??null,amount:r.values.商品净销售金额??null}));
+        const returnConflict=b.退货件数!=null&&(cmpDec(a.退货件数,b.退货件数)!==0||detail[0].definition!==detail[1].definition);
+        const amountConflict=a.商品净销售金额!=null&&b.商品净销售金额!=null&&cmpDec(a.商品净销售金额,b.商品净销售金额)!==0;
+        if(returnConflict||amountConflict)discrepancies.push({...base,table:'R01+R02',status:'discrepancy',
+          level:'store_components',detail,returnConflict,amountConflict,
+          reason:[returnConflict?'退货定义或件数不一致':'',amountConflict?'净销售金额不一致':''].filter(Boolean).join('，')+'，分项待核。'});
+        if(cmpDec(r01Computed,r01Net)!==0||cmpDec(r01Net,r02Net)!==0){
           const item={...base,table:'R01+R02',basis:'净售',metricKind:'netSales',alreadyDeducted:['退货'],
             level:'store_mismatch',status:'discrepancy',qty:null,
             discrepancy:{r01Gross:a.销售件数,r01Return:a.退货件数,r01Net,r02Net},
@@ -401,7 +461,8 @@ function makeMetrics(db,cat){
         }else{
           facts.push({...base,table:'R01+R02',basis:'净售',metricKind:'netSales',alreadyDeducted:['退货'],
             level:'store_r01_r02_deduped',status:'ok',qty:r02Net,
-            grossSales:a.销售件数,returns:a.退货件数,netSales:r02Net,amount:b.商品净销售金额??a.商品净销售金额??null,
+            grossSales:a.销售件数,returns:returnConflict?null:a.退货件数,netSales:r02Net,returnEvidence:detail,
+            amount:amountConflict?null:b.商品净销售金额??a.商品净销售金额??null,
             discrepancy:null,note:'R01 销退与 R02 净售一致，已去重仅计一次，未重复扣退货'});
         }
       }else if(r01.length){
@@ -426,6 +487,7 @@ function makeMetrics(db,cat){
           note:b.退货件数!=null?'R02 净售已扣退货，附带退货件数单独留证不再二次扣减':null});
       }
     }
+    const events=[];
     for(const r of otherRows){
       const v=r.values,style=styleOf(r);
       if(r.table==='ERP-SKU'){
@@ -433,7 +495,10 @@ function makeMetrics(db,cat){
         for(const [basis,metricKind,k,names] of erpColumns){
           const key=names.find(n=>v[n]!=null&&v[n]!=='');
           if(!key)continue;
-          facts.push({table:r.table,style,source:v.ERP来源,shop:v.店铺,sku:v.SKU编码,warehouse:v.仓代号||null,
+          const dates=Object.fromEntries(['销售日期','发货日期','支付日期','退货日期','退款日期'].map(d=>[d,eventDay(v,d)]));
+          const range=Object.hasOwn(options.erpRanges||{},r.id)?options.erpRanges[r.id]:null;
+          events.push({table:r.table,style,source:v.ERP来源,shop:v.店铺,sku:v.SKU编码,warehouse:v.仓代号||null,
+            sourceChannel:v.渠道||null,range,view:{ref:r.id,basis:v.日期口径,day:v.业务日,dates,qty:String(v[key]),observed:v.观察日},
             channel:v.渠道||v.店铺,businessDay:eventDay(v,k),observationDay:v.观察日,
             basis,metricKind,unit:'件',qty:String(v[key]),alreadyDeducted:metricKind==='netSales'?['退货']:[],
             rawRefs:[r.id],level:'erp_sku',status:'ok'});
@@ -461,6 +526,8 @@ function makeMetrics(db,cat){
           discount:v.销售折扣??null,adjustment:v.销售冲减??null,rawRefs:[r.id]});
       }
     }
+    reconcileErp(events,facts,discrepancies,obs.superseded,audit);
+    for(const issue of discrepancies)issue.refs=[...new Set([...(issue.refs||[]),...(issue.rawRefs||[]),issue.prior].filter(Boolean))];
     facts.sort((a,b)=>(a.businessDay||'').localeCompare(b.businessDay||'')||(a.table||'').localeCompare(b.table||'')||
       (a.shop||'').localeCompare(b.shop||'')||(a.productId||a.sku||'').localeCompare(b.productId||b.sku||''));
     if(audit.read)assert(audit.read===audit.accepted+audit.review+audit.duplicate+audit.excluded,'ERP 原行对账不平');
@@ -550,7 +617,11 @@ function makeMetrics(db,cat){
     }
     const conflict=actual.size>1||proofChannels.size>1;
     const d0=conflict?null:[...actual][0]||null;
-    const startConflict=conflict||!!(d0&&firstSale&&firstSale<d0);
+    const early=!!(d0&&firstSale&&firstSale<d0);
+    const proof=options.presaleProof?.[style]?.[channel];
+    const presaleVerified=!!(early&&proof?.approved===true&&proof.ref?.trim()&&validDay(proof.from)&&
+      proof.from<=firstSale&&proof.through===addDays(d0,-1));
+    const startConflict=conflict||early&&!presaleVerified;
     const incomplete=!!(d0&&coverageStart&&coverageStart>d0);
     const reason=incomplete?'报表覆盖起点晚于首次实际可售日，请补齐首段数据':conflict?'首次实际可售日不一致，请按渠道核实':d0?
       (startConflict?'存在早于实际可售日的销售记录，请核对预售与渠道范围':null):
@@ -559,7 +630,8 @@ function makeMetrics(db,cat){
       d0Source:d0?'verified_launch_record':conflict?'conflict':planned?'planned_only_proxy':'missing',
       candidateInventoryDay:inventory,presaleDay:presale,plannedLaunchDay:planned,
       launchDelayDays:planned&&d0?diffDays(planned,d0):null,proxyD0:d0?null:planned,
-      startConflict,firstObservedSaleDay:firstSale,officialSampleEligible:!!d0&&!incomplete,...(coverageStart?{coverageStart}:{}),timeZone,reason};
+      startConflict,presaleVerified,firstObservedSaleDay:firstSale,windowComputable:!!d0,
+      startVerified:!!d0&&!incomplete&&!startConflict,officialSampleEligible:false,...(coverageStart?{coverageStart}:{}),timeZone,reason};
   }
   // 首 120 天结果严格按品牌业务时区 [D0, D0+120) 计算（含 D0，不含 D0+120）。
   // 不自定旺爆、平销、滞销阈值；将未满 120 天、缺日与真实零销量分开汇报。
@@ -573,27 +645,41 @@ function makeMetrics(db,cat){
     for(const r of rows)if(allowedRow(r)&&(!businessDayOf(r)||businessDayOf(r)<=cutoffDay))
       grouped.get(styleOf(r))?.rows.push(r);
     const agg=aggregateSales(rows,{...options,cutoffDay});
+    const unassigned=new Set(agg.discrepancies.filter(x=>!(x.styles||[x.style]).some(k=>grouped.has(k))));
     for(const k of ['facts','discrepancies','superseded'])for(const item of agg[k]){
       for(const style of item.styles||[item.style])grouped.get(style)?.[k].push(item);
     }
-    return styles.map(style=>{
+    const results=styles.map(style=>{
       const group=grouped.get(style),dates=options.actualSellableDays?.[style];
       const channels=new Set(group.rows.filter(r=>r.table==='M04'&&r.values.首次实际可售日&&r.values.可售依据).map(r=>r.values.渠道).filter(Boolean));
       if(dates&&typeof dates==='object')for(const ch of Object.keys(dates))channels.add(ch);
       if(!options.channel&&channels.size){
+        const assigned=new Set();
         const byLaunchChannel=[...channels].sort().map(channel=>{
           const filtered=group.rows.filter(r=>inChannel(r,channel,options));
           const refs=new Set(filtered.map(r=>r.id));
           const slice={rows:filtered,facts:group.facts.filter(f=>f.rawRefs?.every(k=>refs.has(k))),
-            discrepancies:group.discrepancies.filter(f=>f.refs?.some(k=>refs.has(k))),
+            discrepancies:group.discrepancies.filter(f=>!f.refs.length||f.refs.some(k=>refs.has(k))),
             superseded:group.superseded.filter(f=>refs.has(f.id))};
+          for(const issue of slice.discrepancies)assigned.add(issue);
           return outcomeForStyle(style,slice,{...options,channel,multipleLaunchChannels:channels.size>1},tz,cutoffDay);
         });
+        for(const issue of group.discrepancies)if(!assigned.has(issue)){
+          unassigned.add(issue);
+          for(const outcome of byLaunchChannel)if(outcome.window&&issue.businessDay>=outcome.window.start&&issue.businessDay<outcome.window.endExclusive){
+            (outcome.unassignedDiscrepancies??=[]).push(issue);
+            outcome.eligible=outcome.launch.officialSampleEligible=false;
+            outcome.completeness.discrepanciesCleared=false;
+            outcome.exclusionReason=[outcome.exclusionReason,'差异的渠道归属待核'].filter(Boolean).join('；');
+          }
+        }
         if(byLaunchChannel.length===1)return byLaunchChannel[0];
         return {style,eligible:false,window:null,launch:{d0:null,officialSampleEligible:false,reason:'按渠道分别计算'},byLaunchChannel};
       }
       return outcomeForStyle(style,group,options,tz,cutoffDay);
     });
+    if(unassigned.size)options.onUnassigned?.([...unassigned]);
+    return results;
   }
   function compute120DayOutcome(style,rows,options={}){
     return computeOutcomes([style],rows,options)[0];
@@ -602,7 +688,7 @@ function makeMetrics(db,cat){
     const refundBackfillCutoff=options.refundBackfillCutoff||outcomeCutoffDay;
     const styleRows=group.rows;
     const launch=resolveLaunchDay(style,styleRows,{...options,timeZone:tz,cutoffDay:outcomeCutoffDay});
-    if(!launch.officialSampleEligible||!launch.d0){
+    if(!launch.d0){
       return {style,eligible:false,timeZone:tz,outcomeCutoffDay,refundBackfillCutoff,launch,
         exclusionReason:launch.reason,window:null,totalsByBasis:null,byChannel:null,completeness:null,evidence:null};
     }
@@ -624,7 +710,7 @@ function makeMetrics(db,cat){
     const channels=new Set(),salesBases=new Set();
     // 日历满窗不代表目标数据齐全。按目标口径统计，另列每个渠道、店铺和口径的覆盖。
     const target=options.targetBasis||'净售';
-    const daySums=new Map(),dailyByChannel=new Map();
+    const daySums=new Map(),dailyByChannel=new Map(),dailyShops=new Map();
     const addDay=(map,day,q)=>map.set(day,sumDec([map.get(day)||'0',q]));
     for(const f of salesFacts){
       if(f.status!=='ok'||f.qty==null)continue;
@@ -638,7 +724,11 @@ function makeMetrics(db,cat){
       channels.add(f.channel);salesBases.add(bk);
       if(!dailyByChannel.has(ck))dailyByChannel.set(ck,new Map());
       addDay(dailyByChannel.get(ck),f.businessDay,f.qty);
-      if(target==='净售'?f.metricKind==='netSales':f.basis===target||bk===target)addDay(daySums,f.businessDay,f.qty);
+      if(target==='净售'?f.metricKind==='netSales':f.basis===target||bk===target){
+        addDay(daySums,f.businessDay,f.qty);
+        if(!dailyShops.has(f.shop))dailyShops.set(f.shop,new Map());
+        addDay(dailyShops.get(f.shop),f.businessDay,f.qty);
+      }
     }
     for(const [key,map] of dailyByChannel){
       byChannel[key].reportedDaysCount=map.size;
@@ -657,32 +747,123 @@ function makeMetrics(db,cat){
       for(const [attribution,qty] of methods)afterSaleByAttribution.push({basis,attribution,qty});
       if(methods.size===1)afterSaleTotals[basis]=methods.values().next().value;
     }
-    let zeroSalesDays=0,positiveSalesDays=0,negativeNetDays=0;
-    for(const value of daySums.values()){
-      const c=cmpDec(value,'0');
+    const expected=new Map(),coverageByShop=[],partialDays=[];
+    for(const [shop,ch] of Object.entries(options.channelByShop||{})){
+      if(launch.channel&&ch!==launch.channel)continue;
+      const p=options.shopCalendar?.[shop]||{};
+      assert((!p.from||validDay(p.from))&&(!p.through||validDay(p.through))&&
+        (!p.from||!p.through||p.from<=p.through)&&(!p.closedDays||Array.isArray(p.closedDays)&&p.closedDays.every(validDay)),
+        '店铺营业日历无效。');
+      const closed=new Set(p.closedDays||[]);
+      const days=new Set(),missing=[];
+      for(let i=0;i<observedCalendarDays;i++){
+        const d=addDays(windowStart,i);
+        if(p.from&&d<p.from||p.through&&d>p.through||closed.has(d))continue;
+        days.add(d);
+        if(!dailyShops.get(shop)?.has(d))missing.push(d);
+      }
+      expected.set(shop,days);
+      coverageByShop.push({shop,expected:days.size,reported:days.size-missing.length,missing});
+    }
+    const outsideSchedule=[];
+    for(const [shop,reported] of dailyShops)for(const day of reported.keys())
+      if(!expected.get(shop)?.has(day))outsideSchedule.push({shop,day});
+    const coverageKnown=expected.size>0&&!outsideSchedule.length;
+    const expectedShopDays=coverageByShop.reduce((n,x)=>n+x.expected,0);
+    const reportedShopDays=coverageByShop.reduce((n,x)=>n+x.reported,0);
+    const missingShopDays=expectedShopDays-reportedShopDays;
+    let zeroSalesDays=0,positiveSalesDays=0,negativeNetDays=0,completeDaysCount=0,closedDaysCount=0;
+    for(let i=0;i<observedCalendarDays;i++){
+      const d=addDays(windowStart,i);
+      const due=[...expected.keys()].filter(shop=>expected.get(shop).has(d));
+      if(!due.length&&expected.size){closedDaysCount++;continue}
+      if(!coverageKnown||!due.every(shop=>dailyShops.get(shop)?.has(d))){
+        if(daySums.has(d))partialDays.push(d);
+        continue;
+      }
+      completeDaysCount++;
+      const c=cmpDec(daySums.get(d),'0');
       if(c===0)zeroSalesDays++;
       else if(c>0)positiveSalesDays++;
       else negativeNetDays++;
     }
     const reportedDays=[...daySums.keys()].sort();
-    const missingDaysCount=Math.max(0,observedCalendarDays-reportedDays.length);
-    const stockoutDays=new Set(),promoDays=new Set();
+    const missingDaysCount=expected.size?observedCalendarDays-completeDaysCount-closedDaysCount:observedCalendarDays-reportedDays.length;
+    for(const x of Object.values(byChannel)){
+      const days=expected.get(x.shop);
+      if(days){
+        x.expectedDaysCount=days.size;
+        const map=dailyByChannel.get(JSON.stringify([x.channel,x.shop,x.table+':'+x.basis]));
+        x.missingDaysCount=[...days].filter(d=>!map.has(d)).length;
+      }
+    }
+    const unknownSkus=(options.expectedSkusByStyle instanceof Map?options.expectedSkusByStyle.get(style):options.expectedSkusByStyle?.[style])?.filter(
+      sku=>!options.skuPeriods?.[sku]||options.skuPeriods[sku].channel&&options.skuPeriods[sku].channel!==launch.channel)||[];
+    const missingCatalog=options.requireCompleteSkus&&!(options.expectedSkusByStyle instanceof Map?
+      options.expectedSkusByStyle.get(style):options.expectedSkusByStyle?.[style])?.length;
+    const exclusions=[launch.reason,missingCatalog&&'缺少可核对的尺码主档',!windowComplete&&'观察窗口未满',!coverageKnown&&'店铺范围未知或存在营业日历外的记录',
+      !expectedShopDays&&'缺少应报店日',missingShopDays&&'存在未报店日',agg.discrepancies.length&&'仍有业务差异待核',
+      options.requireCompleteSkus&&unknownSkus.length&&'部分尺码生效期未知，首次见到的日期仅供诊断'].filter(Boolean);
+    const eligible=launch.startVerified&&!exclusions.length;
+    launch.officialSampleEligible=eligible;
+    const zeroDays=new Set(),inventorySignals=[],snapshots=[],promoDays=new Set();
     for(const r of inWindow){
       const v=r.values,d=businessDayOf(r);
-      if(r.table==='M01'&&sellingWarehouse(v,options)&&((v.可售量!=null&&cmpDec(v.可售量,'0')===0)||(v.可售量==null&&v.库存量!=null&&cmpDec(v.库存量,'0')<=0)))stockoutDays.add(d);
-      if(r.table==='O01'&&v.渠道可售!=null&&cmpDec(v.渠道可售,'0')<=0)stockoutDays.add(d);
+      const domestic=r.table==='M01'&&sellingWarehouse(v,options);
+      const available=domestic?v.可售量??v.库存量:r.table==='O01'?v.渠道可售:null;
+      if(domestic||r.table==='O01')snapshots.push({day:d,at:v.快照时间||null,warehouse:v.仓代号||null,
+        sku:v.SKU编码||v.渠道SKU||null,ref:r.id,available:available??null});
+      if(available!=null&&cmpDec(available,'0')<=0){
+        zeroDays.add(d);
+        inventorySignals.push({day:d,at:v.快照时间||null,warehouse:v.仓代号||null,sku:v.SKU编码||v.渠道SKU||null,
+          ref:r.id,quantity:available,scope:'snapshot_only',note:'局部零库存或断码线索，未证明全仓全码全天缺货。'});
+      }
       if(r.table==='O02'&&v.销售折扣!=null&&cmpDec(v.销售折扣,'0')!==0)promoDays.add(d);
     }
+    const inventoryDays=[];
+    const warehouses=options.fulfillmentWarehouses||[];
+    const byDay=new Map();
+    for(const x of snapshots){
+      if(!byDay.has(x.day))byDay.set(x.day,[]);
+      byDay.get(x.day).push(x);
+    }
+    for(const [day,list] of byDay){
+      if(!zeroDays.has(day))continue;
+      const v={渠道:launch.channel,业务日:day};
+      const skus=expectedSkus(options,style,v);
+      const positive=list.filter(x=>x.available!=null&&cmpDec(x.available,'0')>0);
+      const missing=[...new Set(list.filter(x=>x.available!=null&&cmpDec(x.available,'0')<=0).map(x=>x.sku).filter(Boolean))];
+      const times=new Map();
+      for(const x of list){
+        if(!x.at||!x.warehouse||!x.sku||x.available==null||cmpDec(x.available,'0')>0)continue;
+        if(!times.has(x.at))times.set(x.at,new Set());
+        times.get(x.at).add(JSON.stringify([x.sku,x.warehouse]));
+      }
+      const complete=warehouses.length&&skus.length&&!unknownSkus.length;
+      const allZeroAt=complete?[...times].filter(([at,seen])=>!positive.some(p=>p.at===at)&&
+        skus.every(k=>warehouses.every(w=>seen.has(JSON.stringify([k,w]))))).map(([at])=>at):[];
+      // 离散快照不能填补时间间隙。另有逐仓逐码全天履约记录并排除正库存反证，才确认全天。
+      const proof=options.inventoryCoverage?.[style]?.[launch.channel]?.[day];
+      const allDay=!!(allZeroAt.length&&proof?.confirmed===true&&proof.ref?.trim()&&!positive.length&&
+        list.every(x=>x.available!=null&&skus.includes(x.sku)&&warehouses.includes(x.warehouse))&&
+        skus.every(k=>warehouses.every(w=>Array.isArray(proof.zeroAllDay?.[k])&&proof.zeroAllDay[k].includes(w))));
+      inventoryDays.push({day,zeroSkus:missing,positiveSkus:[...new Set(positive.map(x=>x.sku))],allZeroAt,
+        scopeKnown:!!complete,allDayUnavailable:allDay?true:positive.length?false:null,
+        timeCoverage:allDay?'verified_day':'snapshots_only',...(allDay?{proof:proof.ref}:{})});
+    }
     return {
-      style,eligible:true,timeZone:tz,outcomeCutoffDay,refundBackfillCutoff,launch,
+      style,eligible,exclusionReason:exclusions.join('；')||null,timeZone:tz,outcomeCutoffDay,refundBackfillCutoff,launch,
       window:{start:windowStart,endInclusive:windowEndInclusive,endExclusive:windowEndExclusive,
         effectiveEnd:observedCalendarDays?effectiveEnd:null,lengthDays:120,
         observedCalendarDays,remainingWindowDays,complete:windowComplete},
       completeness:{
-        targetBasis:target,windowComplete,
+        targetBasis:target,windowComplete,discrepanciesCleared:!agg.discrepancies.length,
+        coverageComplete:!!(windowComplete&&coverageKnown&&expectedShopDays&&!missingShopDays&&(!options.requireCompleteSkus||!missingCatalog&&!unknownSkus.length)),
         maturity:windowComplete?'complete_120d':observedCalendarDays?'incomplete_window':'not_started',
         observedCalendarDays,
-        reportedDaysCount:reportedDays.length,
+        reportedDaysCount:reportedDays.length,completeDaysCount,closedDaysCount,coverageKnown,
+        expectedShopDays,reportedShopDays,missingShopDays,coverageByShop,outsideSchedule,partialDays,
+        ...(options.requireCompleteSkus?{unknownSkus}:{}),
         missingDaysCount,
         zeroSalesDaysCount:zeroSalesDays,
         positiveSalesDaysCount:positiveSalesDays,
@@ -699,7 +880,7 @@ function makeMetrics(db,cat){
         channels:[...channels].sort(),
         salesBases:[...salesBases].sort(),
         promoDays:[...promoDays].sort(),
-        stockoutDays:[...stockoutDays].sort(),
+        zeroInventoryObservedDays:[...zeroDays].sort(),inventorySignals,inventoryDays,inventorySnapshots:snapshots,
         dailyFacts:agg.facts,rawFactCount:salesFacts.length
       }
     };

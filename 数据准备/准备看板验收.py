@@ -115,6 +115,7 @@ def verify_storage(browser,folder):
         act('check');act('delivery');act('libPreview')
         expect(q('dialog')).to_contain_text('新增业务行')
         expect(q('.libNums b').first).to_have_text('2')
+        q('#verifyScope').fill('TrialBoard')
         act('libSave')
         expect(q('dialog')).to_contain_text('已存入')
         act('close');act('libEntry')

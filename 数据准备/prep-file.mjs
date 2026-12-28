@@ -86,7 +86,7 @@ export async function previewFile(t,ext,bytes,clock){
     return {choices,id,until,stamp:parts[0].hash,view:{sheets,id}};
   }catch{throw new IntakeError('这份文件无法识别，请确认有表头和数据行，或另存为 XLSX、CSV 后再选。')}
 }
-export async function processFile(t,preview,o,destination,clock,signal){
+export async function processFile(t,preview,o,destination,clock,signal,binding={}){
   check(preview&&preview.id===o.id&&clock()<preview.until&&o.confirm===true&&Number.isInteger(o.index),
     '本次核对已失效，请重新选择原表。');
   const roster=t.report===designReport;
@@ -120,7 +120,8 @@ export async function processFile(t,preview,o,destination,clock,signal){
   const r=receipt(t,'local',day,{standardRows:n.read,basicRows:0,...n},n.ok,(result.reconciliation?.total||0)+(result.rows?.filter(row=>row.productionReview&&row.values.合格入库量&&row.values.不合格入库量).length||0),0,design&&designCounts(design));
   const source={sheet:part.sheet,header:part.data[plan.header].n,sha:part.hash,...(selected.length>1?{sheets:selected.map(x=>x.part.sheet)}:{})};
   const book=st.zoneNames[zone]+'.xlsx';
-  const buf=roster?snapshotBook(design,original):st.excel(result,zone);
+  const buf=roster?snapshotBook(design,original):st.excel(result,zone,undefined,zone==='common'?{batch:r.batch,task:t.id,source:source.sha,report:t.report,day,
+    ...(binding.company?{company:binding.company,round:binding.round,dispatch:binding.dispatch}:{})}:null);
   const photos=design&&o.pictures===true?await attachLocalPictures(design,selected,signal):null;
   const output=await writeReviewResult({t,day,r,n,source,book,buf,destination,signal,design});
   if(photos)output.photos=photos;
@@ -133,7 +134,7 @@ export async function writeReviewResult({t,day,r,n,source,book,buf,destination,s
   const name='任务_'+role.name+'_'+day.replaceAll('-','')+'_'+r.batch.slice(0,10);
   const tmp=join(root,'.未完成_'+name),folder=join(root,name);
   const marker=JSON.stringify({format:'ofz-local-report/1',day,report:t.report,summary:n,
-    source,file:{name:book,sha:digest(buf)}},null,2)+'\n';
+    ...(book==='业务资料.xlsx'&&t.report!=='DStyle'&&!source.archive?{handoff:{batch:r.batch,task:t.id}}:{}),source,file:{name:book,sha:digest(buf)}},null,2)+'\n';
   signal.throwIfAborted();
   await mkdir(tmp,{mode:0o700});
   try{

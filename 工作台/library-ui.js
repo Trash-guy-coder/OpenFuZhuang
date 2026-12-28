@@ -132,13 +132,15 @@ async function previewStore(reset=false){
   roomy('存入 '+library.scope+' 前核对',`<div class="libNums"><div><b>${fmt(s.newRows)}</b><small>新增业务行</small></div>
     <div><b>${fmt(s.updates)}</b><small>更新业务行</small></div><div><b>${fmt(s.same)}</b><small>相同记录跳过</small></div><div><b>${fmt(x.pending)}</b><small>冲突待选</small></div></div>
     <p>${fmt(s.ruleChanges)} 份新列规则，${fmt(s.images)} 张新增或替换的款图索引。${s.tagChanges?fmt(s.tagChanges)+" 款标签变化。":""}${s.omitted} 条待核、排除或折叠记录及 ${s.restricted} 条受限记录不入库。</p>
+    ${x.brand?notice('原表品牌信息 · '+Object.values(x.brand).join(' / ')):''}
+    ${x.needsScope?'<div class="journal"><b>交接身份待核</b><p>旧包或缺少可比品牌依据。请核对原表品牌、编号体系和标签。无法核实时返回重交。</p><label>确认同品牌同编号体系后输入库代号 '+esc(library.scope)+'<input id="verifyScope" autocomplete="off"></label></div>':''}
     ${s.purchaseHolds?notice('采购待核 '+s.purchaseHolds+' 行。只保留单据定位，暂停该交付批的完整判断。请核实后重交原行。',true):''}
     ${s.unbound?notice('其中 '+s.unbound+' 条未配款。将保留原始业务记录，补入主表或编号对照后重新配款。',true):''}
     ${pics?`<div class="journal"><label class="toggle"><input type="checkbox" id="libIndex" ${libBuild?'checked':''}>给本批 ${fmt(pics)} 张已配原图建立看图索引</label>
       <p class="hint">在本机计算并加密保存缩略图和特征。大批量时可先在「看图找款」分段建立。未选中时只保留已建的特征。原图请另外保存。</p></div>`:''}
     ${x.total?`<div class="line"><h3>同键变化 · ${fmt(x.total)} 处</h3>${btn('libRetain','所有未选项保留库内','small')}</div>${changes}${pageBar(libPage,x.total,'libConflictPage',8)}`:''}
     ${!x.changed&&!x.pending&&!indexing?notice('与库内记录相同或没有可存入的业务变化，不会新建空批次。'):''}
-    <div class="btns end">${btn('close','返回核对')}${btn('libSave','确认存入','primary',x.pending||!x.changed&&!indexing?'disabled':'')}</div>`);
+    <div class="btns end">${btn('close','返回核对')}${btn('libSave','确认存入','primary',x.pending>Number(x.needsScope)||!x.changed&&!indexing?'disabled':'')}</div>`);
 }
 async function libChange(el){
   if(el.id==='libIndex')libBuild=el.checked;
@@ -193,6 +195,8 @@ async function libOperate(op,el){
     case 'libRetain':libChoice.retain=true;return previewStore();
     case 'libConflictPage':libPage=+page;return previewStore();
     case 'libSave':{
+      const verify=$('verifyScope'),confirmScope=verify?.value.trim();
+      if(verify&&confirmScope!==library.scope){verify.setCustomValidity('请核对原表后填写当前库代号');verify.reportValidity();verify.oninput=()=>verify.setCustomValidity('');return}
       const indexing=$('libIndex')?.checked;
       close();
       if(indexing){
@@ -202,7 +206,7 @@ async function libOperate(op,el){
         const current=await rpc('libPlan',{choice:libChoice,tags:tagFile(),offset:libPage*8});
         if(!current.changed)return previewStore();
       }
-      library=await rpc('libSave',{expected:libPinned,tags:tagFile(),choice:libChoice},'核对后加密写入款式库');
+      library=await rpc('libSave',{expected:libPinned,tags:tagFile(),choice:{...libChoice,confirmScope}},'核对后加密写入款式库');
       batch.saved=true;recordOutput('common');render();
       return modal('已存入 '+library.scope,`<p>当前有 ${fmt(library.styles)} 款，${fmt(library.count)} 条有效记录，${fmt(library.binding?.unbound||0)} 条未配款。当前批次 ${esc(library.latest)}。</p>
         <p class="hint">清理浏览器数据可能会移除本机库。请在「款式库 → 备份与管理」另存加密备份，高清原图和当批资料也要单独保存。</p>`);

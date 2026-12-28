@@ -161,8 +161,9 @@ export function progress(t){
 export function viewTask(t){
   const {role,spec}=definition(t.team,t.report);
   const state=progress(t);
-  return {...ticket(t),owner:t.owner||spec.owner,name:role.name,title:spec.title,assignee:t.owner||'',
+  return {...ticket(t),dispatch:(t.retired?.length||0)+1,submission:t.seen?.length||0,owner:t.owner||spec.owner,name:role.name,title:spec.title,assignee:t.owner||'',
     trace:!!t.trace,answer:!!t.answer,result:t.result||null,external:!!t.external,hasFolder:!!t.local,...state,
+    ...(t.versions?{versions:t.versions}:{}),...(t.replacement?{replacement:t.replacement}:{}),
     ...(t.answer?{experience:t.experience??null}:{}),
     ...(state.passed&&!spec.restricted?{stored:!!t.stored,...(t.local?{folderName:t.local.path.split(/[\\/]/).at(-1)}:{})}:{})};
 }
@@ -214,9 +215,11 @@ export function summarize(group){
   }
   const totals={total:tasks.length};
   for(const k of ['archived','qualified','trace','answer','passed'])totals[k]=tasks.filter(t=>t[k]).length;
+  totals.answer=tasks.filter(t=>t.passed&&validExperience(t.experience)).length;
+  const missingExperience=tasks.filter(t=>t.passed&&!t.experience).map(t=>t.name+' · '+t.title);
   for(const k of ['new','working','confirm','review','done'])totals[k]=tasks.filter(t=>t.status===k).length;
   const cumulative=coverage(group);
   for(const t of tasks)t.next=suggestNext(t,cumulative.items);
-  return {id:group.id,name:group.name,channels:group.channels,origins:group.origins,tasks,totals,cumulative,
+  return {id:group.id,name:group.name,channels:group.channels,origins:group.origins,tasks,totals,cumulative,missingExperience,
     number,schedule:group.schedule,compare,history:history.map(r=>r.schedule)};
 }

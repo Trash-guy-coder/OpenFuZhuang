@@ -126,6 +126,7 @@ export function reportWorkbook(result,writeChunk){
     ...pictureSummary(run),
     ...run.input.sheets.map(s=>['表 '+s.sheet+' · '+s.title,'表头第 '+s.header+' 行，'+(s.referenceRows||s.count)+' 条 · '+
       [s.platform&&'来源平台 '+s.platform,s.basis,s.expanded&&'按原尺码列展开',...s.mapping.map(f=>f.col+' 列 '+f.name+' → '+f.field)].filter(Boolean).join('，')]),
+    ...(tabs.has('C05')?[['C05 待审草稿','仅供本机审核。用离线工作台打开原表，下载普通区结果，查看「核对与标准表.xlsx」的 C05 页。审核通过后另交 C02。']]:[]),
     ['使用范围',run.usage]],[30,86]);
   mappingSheets(sheet,result);
   return writeChunk?finish():Buffer.from(finish());

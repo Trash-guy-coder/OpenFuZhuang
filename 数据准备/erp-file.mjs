@@ -232,9 +232,24 @@ export async function inspectErpFile(source,ext,bytes,clock=Date.now,signal){
     const index=multi&&/^F(\d+)/.exec(e.message)?.[1];
     throw new IntakeError((index?'文件 '+tableFiles[Number(index)-1]+' ':'')+'无法打开报表。请使用有表头和明细的 XLSX、XLS、CSV 或 TSV。');
   }
+  // 先用工作台同一套字段识别判断分区，禁止把受限表降级成商品选列。
+  if(source==='local'||source==='other'){
+    const plans=st.defaults(parts),zones=new Set();
+    for(const p of parts){
+      const plan=plans[p.id],table=st.catalog[plan?.table];
+      if(!table)continue;
+      if(['finance','staff'].includes(table.zone))zones.add(st.zoneNames[table.zone]);
+    }
+    if(zones.size)throw new IntakeError('识别到'+[...zones].join('、')+'资料。由获授权负责人用离线工作台打开原表，按受限分区单独交付。不能存入普通品牌库。');
+  }
   const sourceNames=aliases(source);
   const removed=parts.map(part=>discardPrivate(part,source,sourceNames));
-  const provider=detectErp(parts,source),profile=fileSource(provider),names=aliases(provider);
+  let provider;
+  try{provider=detectErp(parts,source)}catch(e){
+    if(source==='local'&&parts.length>1)throw new IntakeError('多个子表含不同 ERP 的编号列。多部门演练请用离线工作台打开原表，真实多家 ERP 报表请按系统分开。');
+    throw e;
+  }
+  const profile=fileSource(provider),names=aliases(provider);
   const choices=parts.map((part,i)=>{
     const discarded=removed[i];
     if(discarded<0)return errorView(multi?i+1:part.sheet,'含登录凭据列，请先移除后再选。');
@@ -323,7 +338,7 @@ export function prepareErpFile(file,selection,clock=Date.now,options={}){
     if(reports.length){
       const {folded,excluded,temporary,restricted}=result.run;
       return {...view,preview:file.preview,read,kept,held,folded,excluded,temporary,restricted,
-        reports:true,reasons:result.reasons};
+        reports:true,...(run.tables.includes("C05")?{draftGuide:true}:{}),reasons:result.reasons};
     }
     // 一行只归入一组，以免把同时缺少色码和重复编号的行重复计数。
     const groups=new Map();

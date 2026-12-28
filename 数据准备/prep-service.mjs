@@ -178,7 +178,7 @@ export async function createPreparation({root,clock,launch,selectFolder,getMesse
         }
       }
       const local=pending.archive?await resumeArchive(active.task,pending,destination,signal):
-        await processFile(active.task,pending,o,destination,clock,signal);
+        await processFile(active.task,pending,o,destination,clock,signal,active);
       local.sourceKey=sourceKey;
       await register(local.receipt,local);
       return fullView();
@@ -240,10 +240,10 @@ export async function createPreparation({root,clock,launch,selectFolder,getMesse
       board=snapshot((await ledger.exclude(o.rev,o.report,o.excluded)).state);
     }else if(is('stored','rev','id','batch','confirmed')){
       board=snapshot((await ledger.stored(o.rev,o.id,o.batch,o.confirmed)).state);
-    }else if(is('review','rev','id','batch','trace','answer','experience')){
-      const update=await ledger.review(o.rev,o.id,o.batch,o.trace,o.answer,o.experience);board=snapshot(update.state);
-    }else if(is('collect','rev','receipts')){
-      const update=await ledger.collect(o.rev,o.receipts);
+    }else if(is('review','rev','id','batch','trace','answer','experience','revision')){
+      const update=await ledger.review(o.rev,o.id,o.batch,o.trace,o.answer,o.experience,o.revision);board=snapshot(update.state);
+    }else if(is('collect','rev','receipts','replacements')){
+      const update=await ledger.collect(o.rev,o.receipts,o.replacements);
       board=snapshot(update.state);forget();
     }else throw new IntakeError(invalid);
     return fullView();

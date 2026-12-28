@@ -78,9 +78,19 @@ async function taskReceipt(selection){
       proof.size!==undefined&&proof.size!==(book.blob||book).size||
       typeof day!=='string'||!/^20\d\d-\d\d-\d\d$/.test(day)||!Number.isFinite(Date.parse(day))||
       !new Date(day).toISOString().startsWith(day))fail();
-  return {day,demo:false,task:{kind,sha:proof.sha,report:archive?'':marker.report,rows:kind==='local'?marker.summary?.ok:null}};
+  return {day,demo:false,task:{kind,sha:proof.sha,day,handoff:marker.handoff,source:marker.source?.sha,report:archive?'':marker.report,rows:kind==='local'?marker.summary?.ok:null}};
 }
 // 这里只检查文件元数据。先让用户确认范围，再把选中的 File 传给工作线程。
+async function checkOutputFolder({format,book,json,marker}){
+  let doc;
+  try{
+    const f=marker.blob||(marker.entry?await new Promise((ok,fail)=>marker.entry.file(ok,fail)):marker);
+    if(f.size>0&&f.size<=4194304)doc=JSON.parse(await f.text());
+  }catch{}
+  if(doc?.format!==format||![book,json].every(k=>/^[a-f0-9]{64}$/.test(doc.files?.[k])))
+    throw Error('清单与桌面结果类型不符。请选回原始完整结果文件夹。');
+  if(doc.run?.restricted)throw Error('投放受限资料。仅限获授权负责人在本机核对，不能导入普通品牌库。');
+}
 function planIntake(files){
   if(files.length>40036)throw Error('文件过多，请按品牌或波段分批。');
   const excluded={nested:0,json:0,convert:0,system:0,other:0};
@@ -103,7 +113,23 @@ function planIntake(files){
   inside.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
   if(inside.some(f=>f.file.name==='本批完成.json'&&f.depth>2))
     throw Error('请进入办公取数目录，只选其中一个批次文件夹。');
-  const office=taskSelection(inside)||officeSelection(inside.filter(f=>f.depth===2).map(f=>f.file));
+  const task=taskSelection(inside),top=inside.filter(f=>f.depth===2).map(f=>f.file);
+  const names=new Set(top.map(f=>f.name));
+  if(!task&&names.has('本批完成.json')){
+    if(['财务受限.xlsx','人事受限.xlsx','人事行政受限.xlsx','投放受限.xlsx'].some(n=>names.has(n)))
+      throw Error('受限分区仅供获授权的负责人核对，不能存入普通品牌库。');
+    const outputs=[
+      ['ofz-erp/1','商品色码表.xlsx','商品色码核对.json','这是商品色码导出目录。请用「选择文件」单独打开商品色码表.xlsx，核对品牌和编号体系。'],
+      ['ofz-reports/1','报表清洗结果.xlsx','报表核对.json','这是报表清洗结果。请在 Excel 打开报表清洗结果.xlsx 核对，继续整理请用离线工作台选择原表。投放受限资料仅交授权负责人。'],
+      ['ofz-style-photos/1','款式配图.xlsx','款式配图核对.json','这是款式配图索引。请在 Excel 打开款式配图.xlsx 核对，补图请在工作台选择同品牌原表和授权原图。']
+    ];
+    for(const [format,book,json,message] of outputs)if(names.has(book)&&names.has(json)){
+      const error=Error(message);
+      error.output={format,book,json,marker:top.find(f=>f.name==='本批完成.json')};
+      throw error;
+    }
+  }
+  const office=task||officeSelection(top);
   if(office){
     if(plain.length||new Set(inside.map(f=>f.path.split('/')[0])).size!==1)
       throw Error('办公取数每次只选一个批次。先整理报表，再补款图。');
@@ -151,4 +177,4 @@ function findStyleCards(cards,query,{album=false,filter=''}={}){
   const positions=exact.concat(prefix,partial);
   return {positions,target:q&&(exact.length===1||positions.length===1)?positions[0]:null};
 }
-if(typeof module!=='undefined')module.exports={planIntake,findStyleCards,officeReports,officeFilename,officeSelection,verifyOfficeBatch,taskReceipt};
+if(typeof module!=='undefined')module.exports={planIntake,checkOutputFolder,findStyleCards,officeReports,officeFilename,officeSelection,verifyOfficeBatch,taskReceipt};

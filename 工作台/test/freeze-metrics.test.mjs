@@ -289,7 +289,7 @@ test('C2+B1: 计划上新日与首次实际可售日区分、[D0,D0+120) 窗口�
   assert.doesNotMatch(JSON.stringify(withFull120.predictionInputs),/999|2026-12-29|旺爆|平销|滞销/);
 
   const k17Out=withFull120.outcomes.find(x=>x.style==='K17');
-  assert.equal(k17Out.eligible,true);
+  assert.equal(k17Out.eligible,false);assert.equal(k17Out.launch.windowComputable,true);
   assert.equal(k17Out.launch.d0,'2026-09-01');
   assert.equal(k17Out.launch.plannedLaunchDay,'2026-08-28');
   assert.equal(k17Out.launch.launchDelayDays,4);
@@ -299,10 +299,10 @@ test('C2+B1: 计划上新日与首次实际可售日区分、[D0,D0+120) 窗口�
   assert.equal(k17Out.window.complete,true);
   assert.equal(k17Out.totalsByBasis['M02:净售'].qty,'15');
   assert.equal(k17Out.completeness.reportedDaysCount,3);
-  assert.equal(k17Out.completeness.zeroSalesDaysCount,1);
-  assert.equal(k17Out.completeness.positiveSalesDaysCount,2);
+  assert.equal(k17Out.completeness.zeroSalesDaysCount,0);
+  assert.equal(k17Out.completeness.positiveSalesDaysCount,0);
   assert.equal(k17Out.completeness.missingDaysCount,117);
-  assert.deepEqual(k17Out.evidence.stockoutDays,['2026-09-03']);
+  assert.deepEqual(k17Out.evidence.zeroInventoryObservedDays,['2026-09-03']);
   assert.equal(k17Out.evidence.refundBackfillCutoff,'2027-01-05');
 
   // K18 仅有计划上新日，不静默混入正式结果样本
@@ -318,7 +318,7 @@ test('C2+B1: 计划上新日与首次实际可售日区分、[D0,D0+120) 窗口�
   assert.equal(immature.completeness.maturity,'incomplete_window');
   assert.equal(immature.window.observedCalendarDays,10);
   assert.equal(immature.window.remainingWindowDays,110);
-  assert.equal(immature.completeness.zeroSalesDaysCount,1);
+  assert.equal(immature.completeness.zeroSalesDaysCount,0);
   assert.equal(immature.completeness.missingDaysCount,8);
 
   // 导出 ZIP 严格分文件输出 预测输入.jsonl 与 事后结果.jsonl

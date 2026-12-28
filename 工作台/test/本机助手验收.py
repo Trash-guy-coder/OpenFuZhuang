@@ -100,6 +100,10 @@ def main(tab,tmp):
     assert 'openfuzhuang.cmd' in ask('如何接入企业微信智能表格')
     assert '没有执行' in ask('读取企业微信聊天记录')
     assert '每个色码' in ask('只有货号怎么办')
+    for code,title in [('C05','高频问题'),('L05','讲解要点')]:
+        q('[data-do=roleGuide][data-i="'+code+'"]').click()
+        assert title in q('#taskAnswer').inner_text()
+    assert '客服售后' in ask('我是客服，先拿哪张表')
     assert '款号或开发号' in ask('我是设计，先导什么表')
     if q('[data-do=departmentSheets]').count():
         with tab.expect_download() as out:act('taskChoice')

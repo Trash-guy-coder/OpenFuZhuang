@@ -67,14 +67,14 @@ test('N09 同行多选去重不看顺序，空白无否定含义，只有明确�
 const bom='款号,版次,用料行号,部位,料号,供料方式,单耗,单位,含损标记,用量口径,生产批次';
 const material=(q,t,b='')=>'K17,V1,1,前片,F001,自供,'+q+',米,含损,'+t+','+b;
 test('N19 计划核定实耗与多批实耗并存，更正只替代同批同口径，单位不同比较留空',async()=>{
-  const raw=[bom,material('1.3','计划'),material('1.4','核定'),material('1.6','实耗','B1'),material('2','实耗','B2').replace('米','码')].join('|');
+  const raw=[bom,material('1.3','计划'),material('1.4','核定'),material('1.6','实耗','B1'),material('2','实耗','B2').replace('米','码')].map((x,i)=>x+(i?',全款,合格成衣件数':',用料范围,分母口径')).join('|');
   const job=await batch([raw],await first());
   assert.equal(job.result.stats.ok,4);
   const b=job.save(),list=archive(replay(b),'用料核对.jsonl');
   assert.equal(list.length,2);
   assert.deepEqual([list[0].较计划增加,list[0].较计划偏差百分比,list[0].较核定增加],['0.3','23.08','0.2']);
   assert.equal(list[1].较计划增加,null);assert.match(list[1].提示,/不可比/);
-  const changed=await batch([bom+'|'+material('1.5','实耗','B1')],b);
+  const changed=await batch([bom+',用料范围,分母口径|'+material('1.5','实耗','B1')+',全款,合格成衣件数'],b);
   const conflicts=changed.build().conflicts;assert.equal(conflicts.length,1);
   const next=archive(changed.save({[conflicts[0].ref]:'new'}),'用料核对.jsonl');
   assert.equal(next[0].计划单耗,'1.3');assert.equal(next[0].实耗单耗,'1.5');assert.equal(next[1].实耗单耗,'2');
@@ -166,8 +166,8 @@ test('N25 同款两渠道各自计算 120 天，不挪用另一渠道的销售�
   const late=s.metrics.compute120DayOutcome('K17',j.result.rows,{timeZone,outcomeAsOf:day,
     actualSellableDays:{K17:'2026-09-10'},coverageStart:{天猫:'2026-09-11',抖音:'2026-09-15'}});
   const [tm,dy]=['天猫','抖音'].map(n=>late.byLaunchChannel.find(o=>o.launch.channel===n));
-  assert.equal(tm.window,null);assert.match(tm.exclusionReason,/覆盖起点/);
-  assert.equal(dy.launch.d0,'2026-09-16');assert.equal(dy.eligible,true);
+  assert.equal(tm.window.start,tm.launch.d0);assert.equal(tm.eligible,false);assert.match(tm.exclusionReason,/覆盖起点/);
+  assert.equal(dy.launch.d0,'2026-09-16');assert.equal(dy.launch.windowComputable,true);assert.equal(dy.eligible,false);
 });
 const order='采购单号,行号,交付批,供方代号,SKU编码,订量,单位,交付节点,首诺日,预计日,修订序号,修订原因,交付点代号|P1,1,B1,V4,K17M,50,件,合格入仓,2026-09-08,2026-09-12,1,等布,F2';
 const receipt='收退单号,收退行号,采购单号,行号,交付批,SKU编码,业务时间,动作,数量,单位,合格量,实到点代号|R1,1,P1,1,B1,K17M,2026-09-08 10:00:00,收货,30,件,30,F1';

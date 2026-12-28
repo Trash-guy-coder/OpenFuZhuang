@@ -316,11 +316,23 @@ window.mountPrep=function({request,upload,returnOffice,resetPageTimer,hasLocatio
     for(const item of [...t.submissions].reverse())list.append(receiptLine(item));
     return list;
   }
+  function versionList(item){
+    const list=el('details');
+    if(item.result&&item.dispatch)list.append(note('分发版本 '+item.dispatch+' · 第 '+item.submission+' 次交回 · 批次 '+item.result.batch.slice(0,10)));
+    if(item.replacement)list.append(note('替换 '+item.replacement.prior.slice(0,10)+' · '+item.replacement.reason));
+    for(const v of [...item.versions||[]].reverse()){
+      list.append(note('第 '+v.version+' 版 · '+v.actor+' · '+v.at+' · '+v.reason+(v.stored?' · 当时已声明入库':'')));
+      if(v.answer)list.append(experience(v));
+    }
+    if(!list.childElementCount)return false;
+    list.prepend(el('summary','查看验收版本与替换记录'));
+    return list;
+  }
   function receiptLine(item){
     const r=item.result;
     return box('pReceiptRow',note(r.day+' · '+sourceNames[r.origin]+' · 读入 '+r.read+' 行，待核 '+r.held+' 行'),
       note(item.answer?'已验收'+(item.stored?' · 负责人确认已存入':''):item.trace?'依据已核':'未验收'),
-      button('保存回执',()=>saveReceipt(r),'pLink'),item.answer&&experience(item));
+      button('保存回执',()=>saveReceipt(r),'pLink'),item.answer&&experience(item),versionList(item));
   }
   function history(number){
     run(async()=>{
@@ -368,6 +380,7 @@ window.mountPrep=function({request,upload,returnOffice,resetPageTimer,hasLocatio
       stat.dataset.metric=key;kpis.append(stat);
     }
     body.append(kpis);
+    if(g.missingExperience.length)body.append(note('已通过，待补录答案和出处 · '+g.missingExperience.join('、')));
     if(g.history.length){
       const {matched,now,before}=g.compare,diff=now-before;
       const change=diff===0?'与上轮持平':(diff<0?'比上轮少 ':'比上轮多 ')+Math.abs(diff)+' 行';
@@ -438,11 +451,20 @@ window.mountPrep=function({request,upload,returnOffice,resetPageTimer,hasLocatio
       page('返回看板',dashboard);
       heading('核对待导入的回执','确认来自对应经办人。导入后按最新回执重新验收，之前的回执和验收结果仍可查阅。');
       const panel=box('pList');
-      for(const {t,r} of incoming){
+      for(const entry of incoming){
+        const {t,r}=entry;
         panel.append(box('pReceiptRow',el('strong',t.name+' · '+t.title),note(String(r.day).slice(0,10)+'　读入 '+Number(r.read)+' 行，本任务可用 '+Number(r.target)+' 行'),el('span',t.result?'更新已有结果':'首次交回')));
+        if(t.result){
+          const why=r.day<t.result.day?'迟到的旧回执':r.day===t.result.day?'同日重发':'替换已有回执';
+          panel.append(note(why+' · '+t.owner+' · 现有 '+t.result.day+' / '+t.result.batch.slice(0,10)+' → 新交 '+r.day+' / '+String(r.batch).slice(0,10)+
+            (t.passed?'。现有结果已通过，替换后需重新验收。':'。替换后需重新核对。')));
+          entry.reason=field('替换原因','','确认是修订后填写原因，最多 80 字',80);
+          panel.append(entry.reason);
+        }
       }
       body.append(panel,box('pBottom',button('取消',dashboard,'pLink'),button('确认导入 '+incoming.length+' 份回执',()=>run(async()=>{
-        await call('collect',{rev:board.rev,receipts:incoming.map(x=>x.r)});
+        await call('collect',{rev:board.rev,receipts:incoming.map(x=>x.r),
+          replacements:incoming.filter(x=>x.reason).map(x=>({prior:x.t.result.batch,batch:x.r.batch,reason:x.reason.value.trim()}))});
         filter='all';owner='';dashboard();msg('已更新 '+incoming.length+' 项部门任务。请查看需处理和待验收事项。');
       }),'pMain','prepImportConfirm')));
     }));
@@ -537,11 +559,15 @@ window.mountPrep=function({request,upload,returnOffice,resetPageTimer,hasLocatio
     l2.append(answer,el('span','已请接手人从现有资料回答上面的问题，并能说明依据和适用条件。'));
     const text=field('一句答案',t.experience?.text,'一句答案，最多 160 字',160);
     const source=field('答案出处',t.experience?.source,'出处，如表名、原行、日期或版本，最多 80 字',80);
+    const reason=field('修订原因','','修改或撤回时填写原因，最多 80 字',80);
+    const recheck=el('input');recheck.type='checkbox';
+    const revised=el('label');revised.append(recheck,el('span','已重新核对原依据，确认修订。原入库声明将保留在旧版，当前版本需重新确认。'));
     text.id='prepText';source.id='prepSource';
     const fields=box('pExperience',note('经验可复用 · 仅写脱敏结论和出处，不填个人资料、凭据、链接或受限明细。'),text,source);
     const submit=button('',()=>run(async()=>{
       const pass=trace.checked&&answer.checked;
       await call('review',{rev:board.rev,id:t.id,batch:t.result.batch,trace:trace.checked,answer:answer.checked,
+        ...(t.experience?{revision:{reason:reason.value.trim(),verified:recheck.checked}}:{}),
         ...(pass?{experience:{text:text.value.trim(),source:source.value.trim()}}:{})});
       filter='all';dashboard();msg(t.name+(pass?'已验收。':'的核对进度已保存。'));
     }),'pMain','prepReview');
@@ -550,11 +576,13 @@ window.mountPrep=function({request,upload,returnOffice,resetPageTimer,hasLocatio
       answer.disabled=!trace.checked;fields.hidden=!answer.checked;
       const changed=text.value.trim()!==t.experience?.text||source.value.trim()!==t.experience?.source;
       submit.disabled=answer.checked?(!text.value.trim()||!source.value.trim()||t.passed&&!changed):trace.checked===t.trace&&!t.answer;
+      if(t.experience&&(!answer.checked||changed)&&(!reason.value.trim()||!recheck.checked))submit.disabled=true;
       submit.textContent=answer.checked?'确认验收通过':t.passed?'撤回验收':'保存核对进度';
     }
-    trace.onchange=answer.onchange=text.oninput=source.oninput=change;change();
+    recheck.onchange=reason.oninput=change;
+    trace.onchange=answer.onchange=text.oninput=source.oninput=()=>{recheck.checked=false;change()};change();
     body.append(box('pPanel pReview',el('h2','负责人验收'),el('strong',spec.question),note(spec.check),l1,l2,
-      t.answer&&!t.experience&&experience(t),fields,box('pBetween',note('仅留在本机看板，不写进回执。'),submit)));
+      t.answer&&!t.experience&&experience(t),fields,t.experience&&reason,t.experience&&revised,versionList(t),box('pBetween',note('仅留在本机看板，不写进回执。'),submit)));
   }
   async function startTask(t){
     if(!binding||binding.id!==t.id)await call('start',{rev:board.rev,id:t.id});

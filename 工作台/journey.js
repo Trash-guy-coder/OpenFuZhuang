@@ -279,6 +279,8 @@ function makeJourney(){
       for(const [type,base] of [['计划',plan],['核定',approved]]){
         const b=base?.values;
         if(!comparable||b?.单耗==null||q.实耗单耗==null)continue;
+        const missing=['料号','部位','单位','含损标记','用料范围','分母口径'].filter(k=>!b[k]||!v[k]);
+        if(missing.length){notes.push(type+'口径不可比，缺少'+missing.join('、'));continue}
         if(['料号','部位','单位','含损标记','色号','用料范围','分母口径'].some(k=>(b[k]||'')!==(v[k]||''))){
           notes.push(type+'口径不可比');continue;
         }

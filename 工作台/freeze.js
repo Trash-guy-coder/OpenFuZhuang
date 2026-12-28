@@ -7,7 +7,11 @@ function makeFreeze(db,cat,engine,registry,metrics,{fflate,sha}){
   const ISO_OFFSET=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
   function parseInstant(value,label){
     assert(typeof value==='string'&&ISO_OFFSET.test(value.trim()),label+' 须为带时区偏移或 Z 的完整 ISO 时刻。');
-    const ms=Date.parse(value.trim());
+    const iso=value.trim(),day=iso.slice(0,10),local=Date.parse(day+'T00:00:00Z');
+    const offset=iso.match(/[+-](\d\d):(\d\d)$/);
+    assert(Number.isFinite(local)&&new Date(local).toISOString().slice(0,10)===day&&+iso.slice(11,13)<24&&
+      (!offset||+offset[2]<60&&+offset[1]*60+ +offset[2]<=840),label+' 本地日期、时钟或时区偏移无效。');
+    const ms=Date.parse(iso);
     assert(Number.isFinite(ms),label+' 时间戳无效：'+value);
     return ms;
   }
@@ -237,7 +241,7 @@ function makeFreeze(db,cat,engine,registry,metrics,{fflate,sha}){
     };
     const contentHash=await sha(new TextEncoder().encode(JSON.stringify(canonicalPayload)));
     const auditHash=await sha(new TextEncoder().encode(JSON.stringify({contentHash,excludedBatches,exclusions})));
-    let outcomes=null,outcomesHash=null;
+    let outcomes=null,outcomesHash=null,outcomeRules=null,unassignedDiscrepancies=[];
     if(spec.outcomeAsOf){
       const outMs=parseInstant(spec.outcomeAsOf,'事后观察截止时刻 outcomeAsOf');
       assert(outMs>=asOfMs,'事后观察截止时刻不能早于预测时刻。');
@@ -245,7 +249,14 @@ function makeFreeze(db,cat,engine,registry,metrics,{fflate,sha}){
       const outStamp=metrics.instantToStamp(outMs,timeZone);
       const outExcl=[],outVis=[],outExBat=[];
       const outcomeBook=buildVisibleBook(book,outMs,outDay,outStamp,outExcl,outVis,outExBat);
-      const expectedSkusByStyle=new Map();
+      const expectedSkusByStyle=new Map(),skuFirstSeen=new Map();
+      for(const [key,r] of outcomeBook.rows)if(r.table==='B02'){
+        const at=outcomeBook.firstSeen.get(key)?.at;
+        if(at)skuFirstSeen.set(r.values.SKU编码,metrics.instantToDay(Date.parse(at),timeZone));
+      }
+      outcomeRules=structuredClone(Object.fromEntries(['targetBasis','channel','channelByShop','shopCalendar','skuPeriods','erpRanges',
+        'returnBasis','inventoryCoverage','presaleProof','actualSellableDays','plannedLaunchDays','coverageStart','requireCompleteSkus',
+        'fulfillmentWarehouses','refundBackfillCutoff'].filter(k=>spec[k]!=null).map(k=>[k,spec[k]])));
       for(const c of outcomeBook.cards.values())expectedSkusByStyle.set(c.no,c.skus.map(r=>r.values.SKU编码));
       let allOutcomeRows=[...outcomeBook.rows.values()];
       const refundDay=spec.refundBackfillCutoff;
@@ -256,24 +267,19 @@ function makeFreeze(db,cat,engine,registry,metrics,{fflate,sha}){
           .concat([...earlier.rows.values()].filter(r=>r.table==='C01'));
       }
       outcomes=metrics.computeOutcomes(inputs.map(s=>s.style),allOutcomeRows,{
-        targetBasis:spec.targetBasis,channel:spec.channel,channelByShop:spec.channelByShop,
-        fulfillmentWarehouses:spec.fulfillmentWarehouses,coverageStart:spec.coverageStart,
+        ...outcomeRules,skuFirstSeen,onUnassigned:items=>{unassignedDiscrepancies=items},
         saleReviews:outcomeBook.events.flatMap(e=>(e.saleReviews||[]).map(r=>({...r,batch:e.id}))),
         timeZone,outcomeAsOf:spec.outcomeAsOf,
-        actualSellableDays:spec.actualSellableDays,
-        plannedLaunchDays:spec.plannedLaunchDays,
-        refundBackfillCutoff:spec.refundBackfillCutoff,
-        expectedSkusByStyle,
-        requireCompleteSkus:!!spec.requireCompleteSkus
+        expectedSkusByStyle
       });
-      outcomesHash=await sha(new TextEncoder().encode(JSON.stringify({scope,asOf,outcomeAsOf:spec.outcomeAsOf,timeZone,outcomes})));
+      outcomesHash=await sha(new TextEncoder().encode(JSON.stringify({scope,asOf,outcomeAsOf:spec.outcomeAsOf,timeZone,outcomeRules,unassignedDiscrepancies,outcomes})));
     }
     const manifest={
       format:'openfuzhuang-frozen-dataset/1',
       snapshotKey:JSON.stringify([scope,asOf,timeZone,ruleVersion]),
       scope,asOf,asOfDay,timeZone,ruleVersion,
       contentHash,auditHash,
-      ...(outcomesHash?{outcomeAsOf:spec.outcomeAsOf,outcomesHash}:{}),
+      ...(outcomesHash?{outcomeAsOf:spec.outcomeAsOf,outcomesHash,outcomeRules,unassignedDiscrepancies}:{}),
       exportAt,
       visibleBatches,
       excludedBatches,
@@ -342,6 +348,14 @@ function makeFreeze(db,cat,engine,registry,metrics,{fflate,sha}){
       has(key){return snapshots.has(key)},
       get(key){return snapshots.has(key)?structuredClone(snapshots.get(key)):null},
       list(){return [...snapshots.keys()]},
+      appendOutcomes(snapshot){
+        const base=snapshot?.manifest?.snapshotKey,old=snapshots.get(base);
+        assert(old&&old.contentHash===snapshot.contentHash&&snapshot.outcomesHash&&snapshot.outcomes,
+          '事后版本必须关联已冻结且未改变的预测输入。');
+        assert(old.outcomesHash!==snapshot.outcomesHash,'该事后版本已存在。');
+        const snapshotKey=JSON.stringify([base,snapshot.outcomesHash]);
+        return this.commit({...snapshot,manifest:{...snapshot.manifest,snapshotKey,baseSnapshotKey:base}});
+      },
       commit(snapshot){
         assert(snapshot?.manifest?.snapshotKey&&snapshot.contentHash,'无效的冻结快照。');
         const k=snapshot.manifest.snapshotKey;

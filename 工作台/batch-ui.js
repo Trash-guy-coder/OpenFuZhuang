@@ -155,7 +155,11 @@ function canAddPictures(){
 async function receiveFiles(files){
   if(!files.length)return;
   if(batch.demo)return toast('请先退出示例，再导入自己的资料。');
-  const plan=planIntake(files);
+  let plan;
+  try{plan=planIntake(files)}catch(e){
+    if(e.output)await checkOutputFolder(e.output);
+    throw e;
+  }
   if(plan.office&&hasInput())return toast('一份办公取数批次需要单独打开，请先保存并结束当前批次。');
   const supplement=!!batch.result;
   if(supplement){

@@ -174,6 +174,22 @@ function makeIntake(db,kit,cat,deps,streams,xlsxReader){
     const archive=task.kind==='archive',roster=task.report==='DStyle';
     const ordinary=id=>db.sources.some(s=>s.id===id)&&catalog[id].zone==='common';
     assert(archive||roster||ordinary(task.report),'受限资料按授权分区保管，不能导入普通款式库。');
+    const proof=parts.filter(p=>p.sheetLabel==='交接凭据');
+    let evidence=null;
+    if(proof.length||task.handoff){
+      const row=proof[0]?.data[1]?.c;
+      assert(proof.length===1&&row?.[0]==='ofz-handoff/1','交接凭据缺失或版本不符，须重新整理原表。');
+      evidence=JSON.parse(row[1]);
+      const h=task.handoff;
+      const allowed=['day','office','identity','source','task','report','batch','company','round','dispatch'];
+      assert(evidence&&Object.keys(evidence).every(k=>allowed.includes(k))&&
+        (!evidence.company||/^[a-f0-9]{24}$/.test(evidence.company)&&Number.isSafeInteger(evidence.round)&&
+          evidence.round>0&&Number.isSafeInteger(evidence.dispatch)&&evidence.dispatch>0),'部门交接范围无法核对。');
+      assert(evidence.day===task.day&&evidence.identity&&
+        (archive&&evidence.office===true||!archive&&h&&evidence.task===h.task&&evidence.batch===h.batch&&
+          [h.task,h.batch].every(x=>/^[a-f0-9]{24}$/.test(x))&&evidence.source===task.source&&evidence.report===task.report),
+        '部门交接凭据与清单不一致，请重新选择完整批次。');
+    }
     const found=[];
     for(const part of parts){
       const name=part.sheetLabel,headers=part.data[0].c;
@@ -186,6 +202,7 @@ function makeIntake(db,kit,cat,deps,streams,xlsxReader){
         assert(headers[0]==='证据'&&catalog[name].fields.every((k,i)=>headers[i+1]===k),'标准明细列已变，请选回本批结果。');
         part.locked=name;
       }
+      part.handoff={kind:task.kind,sha:digest,evidence};
       found.push(part);
     }
     assert(found.length&&(archive||found.length===1),'未找到对应的普通业务明细，请核对表种及批次。');

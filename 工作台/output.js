@@ -1,7 +1,7 @@
 'use strict';
 function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkbook,notify}){
   const {assert,own,catalog,zoneNames,unsafeValue}=cat;
-  const version='0.18.0';
+  const version='0.18.1';
   const utf=s=>new TextEncoder().encode(s);
   const json=x=>JSON.stringify(x,null,2)+'\n';
   const lines=rows=>rows.length?rows.map(x=>JSON.stringify(x)).join('\n')+'\n':'';
@@ -165,7 +165,7 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
     for(const item of list)item.action??=nextAction(item.state,item.issue,item.frozen,item.table);
     return list.sort((a,b)=>a.state===b.state?b.count-a.count:a.state==='待核'?-1:1);
   }
-  function excel(result,zone,pack){
+  function excel(result,zone,pack,transfer){
     const {rows,stats,tables,profiles}=pack||shape(result,zone);
     const {sheet,finish}=createReviewWorkbook(fflate,notify);
     const guide=receipt(result,zone,stats,tables);
@@ -188,6 +188,7 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
     if(zone==='common'&&result.erpSales)section.add('销售事件');
     if(flow?.materials.length)section.add('用料核对');
     if(flow?.delivery.length)section.add('交期核对');
+    if(transfer){section.add('交接凭据');guide.push(['交接凭据','部门交接批次和品牌证明。入库前核对品牌、编号体系和标签。'])}
     const links=guide.flatMap(([name],i)=>{
       const target=name.startsWith('明细表 ')?name.slice(4):name;
       return section.has(target)||tables.has(target)?[{row:i+1,target}]:[];
@@ -220,8 +221,8 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
     if(zone==='common'&&result.erpSales){
       const {audit:a,facts}=result.erpSales;
       sheet('销售事件',[['读取行',a.read,'接收行',a.accepted,'待核行',a.review,'重复行',a.duplicate,'排除或旧版行',a.excluded],
-        ['来源','店铺','渠道','款号','SKU','业务日','事件','件数','观察日','证据'],
-        ...facts.map(f=>[f.source,f.shop,f.channel,f.style,f.sku,f.businessDay,f.basis,f.qty,f.observationDay,f.rawRefs.join('、')])]);
+        ['来源','店铺','渠道','款号','SKU','业务日','事件','件数','观察日','证据','核对结果'],
+        ...facts.map(f=>[f.source,f.shop,f.channel,f.style,f.sku,f.businessDay,f.basis,f.qty,f.observationDay,f.rawRefs.join('、'),f.reason||(f.evidence?'同一事件仅计一次':'已核')])]);
     }
     if(flow?.materials.length){
       const fields=Object.keys(flow.materials[0]);
@@ -237,9 +238,20 @@ function makeOutput(db,cat,engine,{Papa,fflate,sha,photoSchema,createReviewWorkb
         ...tables.get('D01').map(r=>[r.id,r.values.波段||'',r.values.款号||'',r.values.开发号||'',r.values.版次,r.values.评审时间,r.values.结果,r.values.原因||'',r.link?'已配款':r.values.款号?'本批未配款':'仅开发号',r.link?.款号,r.values.评审阶段,r.values.评审岗位,r.values.原因类型,r.values.评审事件号,r.link?.对照])],
         [20,14,16,16,12,24,17,46,20,18,18,18,16,18,22]);
     }
+    // 只随普通区交接已识别的标签。异常值用待核标记代替，避免抄出原备注。
+    const identity=result[Symbol.for('ofz.brandIdentity')]||{},input=result[Symbol.for('ofz.tagInputs')];
+    if(transfer)sheet('交接凭据',[['版本','交接信息'],['ofz-handoff/1',JSON.stringify({...transfer,identity})]],[20,90]);
     for(const [id,list] of tables){
       const keys=catalog[id].fields;
-      sheet(id,[['证据',...keys],...list.map(r=>[r.id,...keys.map(k=>(id==='C05'&&k==='草拟答复'?r.draft:r.values[k])??'')])]);
+      const names=transfer?Object.keys(identity):[];
+      const tags=transfer&&input&&list.some(r=>input.has(r.id));
+      const extra=[...names.map(k=>k==='name'?'品牌':k==='system'?'编号体系':'品牌编码'),...(tags?['款式角色','款式特征']:[])];
+      sheet(id,[['证据',...keys,...extra],...list.map(r=>{
+        const t=tags&&input.get(r.id);
+        return [r.id,...keys.map(k=>(id==='C05'&&k==='草拟答复'?r.draft:r.values[k])??''),
+          ...names.map(k=>identity[k]),...(tags?[[...(t?.roles||[]),...(t?.invalid?['原值待核']:[])].join('、'),
+            [...(t?.features||[]),...(t?.unknownFeature?['原值待核']:[])].join('、')]:[])];
+      })]);
     }
     return finish();
   }

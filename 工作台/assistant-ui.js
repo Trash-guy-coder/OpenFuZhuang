@@ -14,6 +14,7 @@ function askForm(home=false){
         placeholder="${esc(placeholder)}" data-hint="${esc(placeholder)}" value="${esc(taskDraft)}" aria-label="告诉本机助手要做什么" aria-controls="taskAnswer">
       ${btn('askTask',icon('arrow',19),'sendTask','aria-label="提交要求" title="按回车提交"')}
     </div>
+    ${home?'<div class="taskActions">'+btn('roleGuide','客服高频问题','small','data-i="C05"')+btn('roleGuide','直播讲解要点','small','data-i="L05"')+'</div>':''}
     <div id="taskAnswer" role="status" aria-live="polite" hidden></div>
   </div>`;
 }

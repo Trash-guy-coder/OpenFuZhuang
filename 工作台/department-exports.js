@@ -193,6 +193,12 @@ function makeDepartmentChecks(add,note){
         if(due(v.实际完工日,v.计划完工日)||!v.实际完工日&&due(v.快照日||ctx.day,v.计划完工日)&&greater(v.计划生产数量,v.完工数量))warn('已过计划完工日，请核对进度');
         break;
       case 'Q02':
+        const counts=['检验数量','合格数','不合格数','样本量','样本不合格数'];
+        if(counts.some(k=>v[k]!=null&&greater('0',v[k])))message('质检和抽检数量不能为负。');
+        if((/^(件|件数|条|个|套|双|只|包|箱|匹|卷|pcs?)$/i.test(v.单位)||!v.单位&&/成品/.test(v.检验环节))&&
+          counts.some(k=>v[k]!=null&&!/^\d+(?:\.0+)?$/.test(v[k])))message('按件或个数检验时，全检和抽检数量均须为整数。');
+        if(v.样本量&&equal([v.样本量],[v.检验数量])&&v.样本不合格数!=null&&v.不合格数!=null&&
+          !equal([v.样本不合格数],[v.不合格数]))message('全量抽检与检验不合格数不一致，请核对全检和抽检口径。');
         if(!equal([v.合格数,v.不合格数],[v.检验数量]))message('检验量与合格、不合格之和不符');
         if(greater(v.样本量,v.检验数量)||greater(v.样本不合格数,v.样本量)||v.样本不合格数&&!v.样本量)message('抽检样本量或样本不合格数异常');
         if(greater(v.不合格数,'0'))warn('检验含不合格项，保留原结论');

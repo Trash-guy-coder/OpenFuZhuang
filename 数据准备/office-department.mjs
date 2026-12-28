@@ -135,7 +135,7 @@ export async function cleanDepartment(tmp,tables,scope,id,signal,designers=new M
     for(const t of tables)if(t.cleaning.part)t.cleaning.stats=result.sources.find(s=>s.part===t.cleaning.part)?.stats;
     for(const zone of Object.keys(result.zones)){
       check(Object.hasOwn(st.zoneNames,zone),'清洗结果分区无法核实。');
-      await save(st.zoneNames[zone]+'.xlsx',st.excel(result,zone));
+      await save(st.zoneNames[zone]+'.xlsx',st.excel(result,zone,undefined,zone==='common'?{day,office:true}:null));
     }
   }
   const design=makeDesignData(designParts);

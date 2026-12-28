@@ -188,6 +188,14 @@ function makeCleaner(db,kit,cat) {
       case 'L05':
         if(!['待复核','已复核','待审','已审'].includes(v.复核状态))add(r,'复核状态请填待复核或已复核');
         if(!/^(?:\d{1,3}:)?[0-5]?\d:[0-5]\d$/.test(v.来源时间点||''))add(r,'请用时:分:秒或分:秒标明来源时间点');
+        else{
+          const raw=v.来源时间点,parts=raw.split(':').map(Number);
+          if(parts.length===2)parts.unshift(0);
+          const seconds=parts[0]*3600+parts[1]*60+parts[2];
+          r.liveTime={raw,seconds};
+          v.来源时间点=parts.map(n=>String(n).padStart(2,'0')).join(':');
+          note(r,'原时间点 '+raw+'，距开播 '+seconds+' 秒。');
+        }
         note(r,'只记录讲解内容，不推断成交原因。');
         break;
       case 'C03':
@@ -482,6 +490,7 @@ function makeCleaner(db,kit,cat) {
       const brandCols=labels.flatMap((v,i)=>{
         const k=cat.fold(v);
         if(/^(品牌|品牌名|品牌名称|brand|brandname|brand_name)$/.test(k))return [[i,'name']];
+        if(/^(编号体系|款号体系|商品编号体系|编码体系|编码体系代号)$/.test(k))return [[i,'system']];
         if(/^(品牌代号|品牌编码|品牌编号|品牌代码|brandcode|brand_no|brand_code|brandid|brand_id)$/.test(k))return [[i,'code']];
         return [];
       });

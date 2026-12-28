@@ -10,7 +10,7 @@ import sys
 ROOT=Path(__file__).resolve().parents[2]
 samples=[
     '款号,版次,用料行号,部位,料号,供料方式,单耗,单位,含损标记,用量口径,生产批次|K17,V1,1,前片,F01,自供,1.3,米,含损,计划,|K17,V1,1,前片,F01,自供,1.6,米,含损,实耗,B1',
-    'ERP来源,店铺,SKU编码,业务日,日期口径,净销售件数,发货总量,销售日期,观察日,单位,销售口径确认|wdt,S,K17M,2026-09-12,发货日期,17,20,2026-09-11,2026-09-13,件,已核实',
+    'ERP来源,店铺,SKU编码,业务日,日期口径,净销售件数,发货总量,销售日期,发货日期,观察日,单位,销售口径确认|wdt,S,K17M,2026-09-12,发货日期,17,20,2026-09-11,2026-09-12,2026-09-13,件,已核实|wdt,S,K17M,2026-09-11,销售日期,17,20,2026-09-11,2026-09-12,2026-09-13,件,已核实',
     '款号,SKU编码,颜色,尺码,款式特征,款式角色|K17,K17M,黑,M,基础款,利润款',
     '采购单号,行号,交付批,供方代号,SKU编码,订量,单位,交付节点,首诺日,预计日,修订序号,修订原因|P1,1,B1,V4,K17M,50,件,合格入仓,2026-09-08,2026-09-12,1,等布',
     '收退单号,收退行号,采购单号,行号,交付批,SKU编码,业务时间,动作,数量,单位,合格量|R1,1,P1,1,B1,K17M,2026-09-08 10:00:00,收货,30,件,30|R2,1,P1,1,B1,K17M,2026-09-08 12:00:00,收货,20,件,21',
@@ -42,6 +42,9 @@ def trial(folder):
     assert valid.returncode==0 and '结构通过，业务待核 1 组' in valid.stdout and '差 1 件' in valid.stdout,valid.stderr
     with ZipFile(files[0]) as z:
         original={n:z.read(n) for n in z.namelist()}
+    facts=json.loads(original['销售事件.json'])['facts']
+    assert [f['qty'] for f in facts]==['17','20'] and all(len(f['rawRefs'])==2 for f in facts)
+    assert json.loads(original['用料核对.jsonl'])['较计划偏差百分比'] is None
     def encode(data):
         return (json.dumps(data,ensure_ascii=False)+'\n').encode('utf-8')
     for i,(name,table,field,value,reason) in enumerate([

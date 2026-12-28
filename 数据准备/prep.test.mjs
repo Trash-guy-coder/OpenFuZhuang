@@ -23,6 +23,7 @@ const profile=(assignments=recommend(modes.channels,modes.origins))=>({...modes,
 const csv=Buffer.from('款号,SKU编码,颜色,尺码\nA001,A0001,蓝色,M\nA001,A0002,蓝色,L');
 const fresh=t=>receipt(t,'local','2026-12-24',{standardRows:2,basicRows:0,ok:2,hold:0,skip:0,dupe:0},2,0,0,
   t.report==='DStyle'?{total:2,done:2,existing:2,pending:0,noCode:0}:undefined);
+const replaceReceipt=(board,r)=>({rev:board.rev,receipts:[r],replacements:[{prior:task(board).result.batch,batch:r.batch,reason:'核实原表修订'}]});
 const taskFor=(report='B02')=>({team:roles.find(r=>r.choices.some(c=>c.id===report)).team,report,id:key()});
 const clock=()=>Date.UTC(2026,11,23,17);
 async function temporary(t){
@@ -135,7 +136,7 @@ test('验收答案和出处限长脱敏，人工入库绑定交回批次，重�
   assert.equal(task(b.board).stored,true);
   assert.deepEqual(task(b.board).result,r);
   assert.throws(()=>checkReceipt({...r,experience},r));
-  const again=await w.run('collect',{rev:b.board.rev,receipts:[fresh(task(b.board))]});
+  const again=await w.run('collect',replaceReceipt(b.board,fresh(task(b.board))));
   const x=task(again.board);
   assert.equal(x.external,true);assert.equal(x.hasFolder,false);
   const replaced=again.board.company.cumulative.items.find(i=>i.report===x.report);
@@ -164,11 +165,12 @@ test('v2 备份写入失败或回读不符均保留原文件，成功升级后�
   const {board}=await w.config(),r=fresh(task(board));
   const a=await w.run('collect',{rev:board.rev,receipts:[r]});
   const b=await w.run('review',{rev:a.board.rev,id:r.id,batch:r.batch,trace:true,answer:true,experience});
-  const c=await w.run('collect',{rev:b.board.rev,receipts:[fresh(task(b.board))]});
+  const c=await w.run('collect',replaceReceipt(b.board,fresh(task(b.board))));
   await w.run('nextRound',{rev:c.board.rev,cycle:'week',due:'2027-01-10'});
   const raw=JSON.parse(await readFile(file,'utf8'));
   raw.format='ofz-board/2';
-  delete raw.groups[0].history[0].tasks[0].submissions[0].experience;
+  const previous=raw.groups[0].history[0].tasks[0];
+  delete previous.replacement;delete previous.submissions[0].versions;delete previous.submissions[0].experience;
   const bytes=Buffer.from(JSON.stringify(raw,null,2)+'\r\n');
   await writeFile(file,bytes);
   const ledger=createLedger(w.root,new AbortController().signal);
@@ -187,7 +189,7 @@ test('v2 备份写入失败或回读不符均保留原文件，成功升级后�
     assert.deepEqual(await readFile(file),bytes);
   }
   const done=await ledger.read();
-  assert.equal(done.format,'ofz-board/3');
+  assert.equal(done.format,'ofz-board/4');
   const item=done.groups[0].history[0].tasks[0].submissions[0];
   assert.equal(item.answer,true);assert.equal(item.experience,null);assert.deepEqual(item.result,r);
   const backups=(await readdir(w.root)).filter(n=>n.startsWith('AI准备.local.v2-'));
@@ -223,7 +225,7 @@ test('本机验收结果按摘要和可用数重读，只取普通标准明细�
   const sheet=file('业务资料.xlsx',await readFile(join(folder,'业务资料.xlsx')));
   const marker=file('本批完成.json',await readFile(join(folder,'本批完成.json')));
   const restricted=file('财务受限.xlsx','不可导入');
-  const open=async files=>{
+  const open=async (files,choice={})=>{
     const plan=planIntake(files);
     assert.equal(plan.tables.length,1);
     const {task,day}=await taskReceipt(plan.office);
@@ -231,18 +233,25 @@ test('本机验收结果按摘要和可用数重读，只取普通标准明细�
     assert.deepEqual(parts.map(p=>p.locked),['B02']);
     const plans=studio.defaults(parts);
     const {result}=await studio.organize(parts,plans,{scope:book.scope,day,book});
-    return studio.registry.buildEvent(book,result,parts,plans);
+    return studio.registry.buildEvent(book,result,parts,plans,new Map(),choice);
   };
   const preview=await open([sheet,marker,restricted,file('无关.xlsx','无关')]);
   assert.equal(book.rows.size,0);assert.equal(preview.rows.length,2);
-  studio.registry.replay(book,preview);studio.registry.rebuild(book);
+  assert.equal(preview.pending,1);
+  assert.throws(()=>studio.registry.replay(book,preview));
+  studio.registry.replay(book,await open([sheet,marker],{confirmScope:book.scope}));studio.registry.rebuild(book);
   assert.equal(book.cards.size,1);
   assert.equal((await open([sheet,marker])).changed,false);
+  const legacyParts=await studio.loadBatch([{name:'旧.csv',bytes:csv}]);
+  const legacyResult=studio.clean(legacyParts,studio.defaults(legacyParts),{scope:'BrandA',day:'2026-12-24'});
+  const legacyBytes=Buffer.from(studio.excel(legacyResult,'common')),oldMarker=file('本批完成.json',JSON.stringify({
+    format:'ofz-local-report/1',day:'2026-12-24',report:'B02',summary:{ok:2},file:{name:'业务资料.xlsx',sha:await sha(legacyBytes)}}));
+  assert.equal((await open([file('业务资料.xlsx',legacyBytes),oldMarker])).pending,1);
   const bytes=await sheet.blob.arrayBuffer();
   const proof={sha:await sha(Buffer.from(bytes)),size:bytes.byteLength};
   const archive=file('本批完成.json',JSON.stringify({format:'ofz-archive/1',demo:false,day:'2026-12-24',
     filesIndex:{'部门清洗/业务资料.xlsx':proof}}));
-  assert.equal((await open([file('部门清洗/业务资料.xlsx',bytes),archive,restricted])).changed,false);
+  await assert.rejects(open([file('部门清洗/业务资料.xlsx',bytes),archive,restricted]),/交接凭据/);
   assert.throws(()=>planIntake([marker,restricted]));
   await assert.rejects(open([marker,file('业务资料.xlsx',Buffer.concat([Buffer.from(bytes),Buffer.from('x')]))]),/清单不符/);
   for(const change of [{report:'M03'},{summary:{ok:15}}]){
@@ -397,7 +406,7 @@ test('岗位分工变更保留同一任务的进度，停用项暂停统计，�
   const small=await config({...update,assignments:update.assignments.slice(1)});
   assert.equal(small.board.company.totals.archived,0);
   await assert.rejects(run('start',{file:ticket(task(p.board))}));
-  assert.equal(task((await config(update)).board).id,id);
+  assert.notEqual(task(revised.board).id,id);assert.equal(task((await config(update)).board).id,task(revised.board).id);
   const next=await config({...profile(),name:'第二品牌'});
   assert.notEqual(task(next.board).id,id);assert.equal(next.board.company.totals.archived,0);
   await assert.rejects(run('start',{file:ticket(task(p.board))}),/切换/);
@@ -427,7 +436,7 @@ test('异地仅生成无原表的计数回执，不把任务写进其他企业�
   assert.equal(accepted.board.company.totals.confirm,2);assert.equal(accepted.board.company.totals.passed,0);
   assert.equal(task(accepted.board).hasFolder,false);assert.equal(task(accepted.board).external,true);
   await assert.rejects(receive([r],accepted.board.rev),/已经登记/);
-  const second=await receive([fresh(original)],accepted.board.rev);
+  const second=await boss.run('collect',replaceReceipt(accepted.board,fresh(original)));
   await assert.rejects(receive([r],second.board.rev),/已经登记/);
   await assert.rejects(boss.run('openResult',{id:original.id,batch:r.batch}));
 });
@@ -584,7 +593,7 @@ test('v1 看板原样备份后升级，保留本机结果、验收、旧卡和�
   await w.run('review',{rev:submitted.board.rev,id:r.id,batch:r.batch,trace:true,answer:true,experience});
   const v1=JSON.parse(await readFile(path,'utf8'));
   v1.format='ofz-board/1';
-  for(const g of v1.groups){delete g.history;delete g.schedule;for(const t of g.tasks)delete t.experience}
+  for(const g of v1.groups){delete g.history;delete g.schedule;for(const t of g.tasks){delete t.experience;delete t.versions}}
   const bytes=Buffer.from(JSON.stringify(v1,null,2)+'\r\n');
   await writeFile(path,bytes);
   const {run,opened}=await prepare(t,{root:w.root});
@@ -592,7 +601,7 @@ test('v1 看板原样备份后升级，保留本机结果、验收、旧卡和�
   assert.equal((await backups()).length,1);
   assert.deepEqual(await readFile(join(w.root,(await backups())[0])),bytes);
   const upgraded=JSON.parse(await readFile(path,'utf8'));
-  assert.equal(upgraded.format,'ofz-board/3');
+  assert.equal(upgraded.format,'ofz-board/4');
   v1.groups[0].tasks.find(t=>t.id===r.id).experience=null;
   assert.deepEqual(upgraded.groups[0].tasks,v1.groups[0].tasks);
   assert.equal((await run('start',{file:old})).active.guest,false);
@@ -602,7 +611,7 @@ test('v1 看板原样备份后升级，保留本机结果、验收、旧卡和�
   assert.deepEqual(opened,[folder]);
   await assert.rejects(run('collect',{rev:board.rev,receipts:[r]}),/已经登记/);
   const next=fresh(old);
-  const updated=await run('collect',{rev:board.rev,receipts:[next]});
+  const updated=await run('collect',replaceReceipt(board,next));
   assert.equal(task(updated.board).passed,false);
   assert.deepEqual(task(updated.board).submissions,[{trace:true,answer:true,external:false,result:r,experience:null}]);
   await prepare(t,{root:w.root});assert.equal((await backups()).length,1);
@@ -641,4 +650,83 @@ test('周、月、波段逐轮独立，过期任务与旧回执整批拦截，�
   assert.deepEqual((await detail(2)).round.tasks[0].result,nr);
   assert.equal((await detail(3)).round.schedule.cycle,'month');
   await assert.rejects(detail(4));
+});
+
+test('A01 部门交接保留品牌、编码及标注，双向错库、同款异牌、换凭据均拒绝',async t=>{
+  async function send(name,code,style,sku,system='主档甲'){
+    const w=await prepare(t);
+    const csv='品牌,品牌编码,编号体系,款号,SKU编码,颜色,尺码,款式特征,款式角色\n'+[name,code,system,style,sku,'黑','M','基础款','利润款'].join(',');
+    const {delivery}=await submit(w,(await w.config()).board,'team7',Buffer.from(csv));
+    const files=await Promise.all(['本批完成.json','业务资料.xlsx'].map(async name=>({name,path:'本批/'+name,blob:new Blob([await readFile(join(delivery.folder,name))])})));
+    const plan=planIntake(files),{task,day}=await taskReceipt(plan.office);
+    return async(book,bad=false)=>{
+      const parts=await studio.loadBatch(plan.tables,[],{book,task:bad?{...task,handoff:{...task.handoff,batch:key()}}:task});
+      const plans=studio.defaults(parts),{result}=await studio.organize(parts,plans,{book,scope:book.scope,day});
+      return studio.registry.buildEvent(book,result,parts,plans);
+    };
+  }
+  const a=await send('甲牌','AC','A1','A01'),b=await send('乙牌','BC','B2','B02'),c=await send('乙牌','BC','A1','B01');
+  const empty=()=>studio.registry.empty('Trial');
+  const eventA=await a(empty()),eventB=await b(empty());
+  const A=studio.registry.stage(empty(),eventA),B=studio.registry.stage(empty(),eventB);
+  assert.deepEqual(A.brandIdentity,{name:'甲牌',code:'AC',system:'主档甲'});assert.equal(eventA.meta.handoffs[0].evidence.round,1);assert.equal(A.styleTags.size,1);
+  assert.equal(B.styleTags.size,1);
+  for(const [incoming,book] of [[b,A],[a,B],[c,A],[await send('甲牌','BC','A1','A02'),A],[await send('甲牌','AC','A1','A02','主档乙'),A]]){
+    await assert.rejects(incoming(book),/品牌/);assert.equal(book.rows.size,1);
+  }
+  assert.throws(()=>studio.registry.stage(A,{...eventB,meta:{...eventB.meta,id:'B00002'}}),/品牌/);
+  await assert.rejects(a(empty(),true),/凭据/);
+});
+test('B09 换人后旧单失效，迟到及同日回执须指明原批次及原因',async t=>{
+  const w=await prepare(t),p=profile([{team:'team7',report:'B02',owner:'甲岗'}]);
+  let {board}=await w.config(p);
+  const r=fresh(task(board));
+  ({board}=await w.run('collect',{rev:board.rev,receipts:[r]}));
+  ({board}=await w.run('review',{rev:board.rev,id:r.id,batch:r.batch,trace:true,answer:true,experience}));
+  const newer=fresh(task(board));
+  for(const day of [r.day,'2026-12-23']){
+    await assert.rejects(w.run('collect',{rev:board.rev,receipts:[{...newer,day}]}),/迟到|同日/);
+    assert.equal(task((await w.run('board')).board).passed,true);
+  }
+  const changed=await w.config({...p,id:board.company.id,assignments:[{...p.assignments[0],owner:'乙岗'}]});
+  board=changed.board;
+  await assert.rejects(w.run('collect',{rev:board.rev,receipts:[newer]}),/负责人/);
+  await assert.rejects(w.run('start',{file:ticket(newer)}),/负责人/);
+  const replacement=replaceReceipt(board,fresh(task(board)));
+  await assert.rejects(w.run('collect',{...replacement,replacements:[{...replacement.replacements[0],prior:key()}]}));
+  ({board}=await w.run('collect',replacement));
+  assert.equal(task(board).replacement.prior,r.batch);assert.equal(task(board).submissions[0].answer,true);
+  assert.equal(task(board).passed,false);
+});
+test('B10 同批修改两次，重新核实后保留三个版本及原入库声明',async t=>{
+  const w=await prepare(t),p=await submit(w,(await w.config()).board),r=p.delivery.receipt;
+  let board=p.board;
+  const update=(i,revision)=>w.run('review',{rev:board.rev,id:r.id,batch:r.batch,trace:true,answer:true,
+    experience:{text:'核对结果'+i,source:'依据'+i},revision});
+  ({board}=await update(1));
+  ({board}=await w.run('stored',{rev:board.rev,id:r.id,batch:r.batch,confirmed:true}));
+  for(const i of [2,3]){
+    await assert.rejects(update(i),/重新核对/);
+    ({board}=await update(i,{reason:'修订原表',verified:true}));
+  }
+  const saved=task((await (await prepare(t,{root:w.root})).run('board')).board);
+  assert.deepEqual(saved.versions.map(v=>[v.version,v.experience.text,v.experience.source,v.stored]),
+    [1,2,3].map(i=>[i,'核对结果'+i,'依据'+i,i===1]));
+  assert.ok(saved.versions.every(v=>v.batch===r.batch));assert.equal(saved.stored,false);
+});
+test('C02 旧看板通过数与有答案出处的可复用数分开，三版升级不覆盖经验',async t=>{
+  for(const version of [2,3]){
+    const w=await prepare(t),p=await submit(w,(await w.config()).board),r=p.delivery.receipt;
+    await w.run('review',{rev:p.board.rev,id:r.id,batch:r.batch,trace:true,answer:true,experience});
+    const path=join(w.root,'AI准备.local.json'),old=JSON.parse(await readFile(path,'utf8'));
+    old.format='ofz-board/'+version;
+    const item=old.groups[0].tasks.find(x=>x.id===r.id);
+    delete item.versions;if(version===2)delete item.experience;
+    await writeFile(path,JSON.stringify(old));
+    let {board}=await w.run('board');
+    assert.equal(board.company.totals.passed,1);
+    assert.equal(board.company.totals.answer,version===3?1:0);
+    if(version===2)({board}=await w.run('review',{rev:board.rev,id:r.id,batch:r.batch,trace:true,answer:true,experience}));
+    assert.equal(board.company.totals.answer,1);assert.deepEqual(task(board).experience,experience);
+  }
 });

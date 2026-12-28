@@ -720,6 +720,10 @@ async function operate(el){
   }
   if(busy)return;
   if(op==='askTask')return askTask();
+  if(op==='roleGuide'&&['C05','L05'].includes(i)){
+    queuedTask=null;
+    return departmentTask({dept:i==='C05'?'客服售后':'直播投放',report:i});
+  }
   if(op==='dismissTask'){queuedTask=null;return dismissAnswer()}
   if(op==='taskChoice'){
     if(!taskGuard())return;

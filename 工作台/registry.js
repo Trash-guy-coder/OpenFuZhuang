@@ -139,6 +139,7 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     if(r.chosen)assert(safe(r.chosen.style)&&r.chosen.style,'无效的人工配款。');
   }
   const rowRecord=(r,id)=>({id:id+'/'+r.id,table:r.table,values:r.values,status:'ok',zone:'common',tags:r.tags||{},
+    ...(r.table==='L05'&&r.liveTime?{liveTime:r.liveTime}:{}),
     ...(r.firstMatch?{firstMatch:r.firstMatch}:{}),...(r.originalResult?{originalResult:r.originalResult}:{}),...(r.chosen?{chosen:r.chosen}:{}),...(r.action?{action:r.action}:{})});
   const diff=(a,b)=>{
     const data=catalog[a.table].fields.filter(k=>(a.values[k]??null)!==(b.values[k]??null)).map(k=>[k,a.values[k],b.values[k]]);
@@ -184,9 +185,14 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     }
     return reviews;
   }
+  function comparableIdentity(book,identity={}){
+    if(book.brandIdentity.system&&!identity.system)return false;
+    return ['name','code'].some(k=>identity[k]&&(!book.rows.size&&!Object.keys(book.brandIdentity).length||
+      book.brandIdentity[k]===identity[k]));
+  }
   function checkBrand(book,brand={}){
     for(const [k,v] of Object.entries(brand))
-      assert(['name','code'].includes(k)&&typeof v==='string'&&v.trim()&&(!book.brandIdentity[k]||book.brandIdentity[k]===v),
+      assert(['name','code','system'].includes(k)&&typeof v==='string'&&v.trim()&&(!book.brandIdentity[k]||book.brandIdentity[k]===v),
         '原表品牌与已保存的品牌库不符，请核对品牌后重新选择库。');
   }
   const {purchaseKey,cancelled,liveIndex,liveReview}=engine.journey;
@@ -220,7 +226,23 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     assert(typeof at==='string'&&!Number.isNaN(Date.parse(at)),'批次写入时间无效。');
     const brand=result[Symbol.for('ofz.brandIdentity')];
     checkBrand(book,brand);
+    const handoffs=parts.filter(p=>p.handoff).map(p=>p.handoff);
+    for(const h of handoffs)if(h.evidence){
+      const identity=h.evidence.identity;
+      checkBrand(book,identity);
+      assert(Object.keys(identity).every(k=>brand?.[k]===identity[k]),'交接中的品牌证据不一致，请核对原表。');
+    }
+    const needsScope=handoffs.some(h=>!comparableIdentity(book,h.evidence?.identity));
+    const unconfirmed=needsScope&&choice.confirmScope!==book.scope;
     const rows=[],photos=[],conflicts=[],rules=auditRules(parts,plans,book);
+    // 旧库可能保留未补零的直播时点。不能把同一时点变成又一条独立卖点。
+    const legacyTimes=new Map();
+    if(result.rows.some(r=>r.table==='L05'))for(const r of book.rows.values())if(r.table==='L05'){
+      const parts=r.values.来源时间点.split(':').map(Number);
+      if(parts.length===2)parts.unshift(0);
+      const normalized=parts.map(n=>String(n).padStart(2,'0')).join(':');
+      if(normalized!==r.values.来源时间点)legacyTimes.set(rowKey({...r,values:{...r.values,来源时间点:normalized}}),r);
+    }
     const stats={newRows:0,same:0,updates:0,rejected:0,omitted:0,restricted:0,unbound:0,images:0,vectors:0,ruleChanges:rules.length};
     const choose=(item,stop=false)=>{
       const action=own(choice,item.ref)?choice[item.ref]:choice.retain?'old':'';
@@ -238,6 +260,13 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
       if(r.status!=='ok'){stats.omitted++;continue}
       validate(r);
       const k=rowKey(r),old=book.rows.get(k);
+      if(r.table==='L05'&&legacyTimes.has(k)){
+        const prior=legacyTimes.get(k);
+        if(!old&&catalog.L05.fields.every(field=>field==='来源时间点'||prior.values[field]===r.values[field])){stats.same++;continue}
+        choose({ref:r.id,table:r.table,prior:prior.id,fields:diff(prior,r),
+          reason:'旧库同一讲解时点仍有原记录，请回到场次素材和实物依据核对，不能重复存入。'},true);
+        continue;
+      }
       if(r.table==='D01'&&!old){
         const previous=days.get(reviewDay(r.values));
         if(previous&&(previous.values.评审时间.length===10||r.values.评审时间.length===10)){
@@ -321,17 +350,18 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
     }
     const marks=labelChanges(book,result,rows,conflicts,choose,projected);
     if(marks.length)stats.tagChanges=marks.length;
-    const pending=conflicts.filter(x=>!['new','old'].includes(x.action)).length;
+    const pending=Number(unconfirmed)+conflicts.filter(x=>!['new','old'].includes(x.action)).length;
     const sources=result.sources.filter(s=>s.zone==='common').map(s=>({part:s.part,sha256:s.sha256,table:s.table,sheet:s.sheet,header:s.header,map:s.map,
       ...(s.recognition?{recognition:s.recognition}:{}),...(s.layout?{layout:s.layout}:{}),...(s.split?{split:s.split}:{})}));
     const reviews=saleReviews(book,result.rows);
     const exceptions=purchaseExceptions(result.rows,id);
     if(exceptions.length)stats.purchaseHolds=exceptions.length;
     const meta={id,day:result.day,scope:book.scope,at,version:db.version,photoPolicy:3,stats,sources,
+      ...(handoffs.length?{handoffs,...(needsScope&&!unconfirmed?{confirmedScope:book.scope}:{})}:{}),
       ...(exceptions.length?{purchaseHolds:exceptions}:{}),
       ...(brand&&(rows.length||stats.same||exceptions.length)?{brand}:{}),...(reviews.length?{saleReviews:reviews}:{}),
       ...(options?.timeZone?{timeZone:options.timeZone}:{}),...(options?.ruleVersion?{ruleVersion:options.ruleVersion}:{})};
-    return {meta,rows,photos,rules,marks,conflicts,pending,changed:!!(exceptions.length||rows.length||photos.length||rules.length||marks.length||
+    return {meta,rows,photos,rules,marks,conflicts,pending,needsScope,changed:!!(exceptions.length||rows.length||photos.length||rules.length||marks.length||
         meta.brand&&Object.keys(meta.brand).some(k=>!book.brandIdentity[k]))};
   }
   function replay(book,event,options={}){
@@ -341,6 +371,13 @@ function makeRegistry(db,cat,engine,learned,{fflate,createReviewWorkbook,notify=
       (options.freezeReplay||+meta.id.slice(1).split('-')[0]===book.events.length+1),'款式库版本、品牌或批次顺序不匹配。');
     assert(Array.isArray(rows)&&Array.isArray(rules)&&Array.isArray(photos)&&!event.pending,'仍有冲突，请明确选择保留或采用。');
     checkBrand(book,meta.brand);
+    for(const h of meta.handoffs||[]){
+      const identity=h.evidence?.identity||{};
+      checkBrand(book,identity);
+      assert(Object.keys(identity).every(k=>identity[k]===meta.brand?.[k])&&
+        (meta.confirmedScope===book.scope||comparableIdentity(book,identity)),
+        '交接品牌或编号体系待核，请逐批确认目标品牌库。');
+    }
     if(meta.saleReviews)assert(Array.isArray(meta.saleReviews)&&meta.saleReviews.every(r=>plain(r)&&safe(r.prior)&&
       /^\d{4}-\d\d-\d\d$/.test(r.day)),'待核销售版本的行定位或日期无效。');
     Object.assign(book.brandIdentity,meta.brand);

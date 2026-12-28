@@ -142,7 +142,7 @@ function makeWorkspace(registry,vault,vision,linker,learned,cat){
         const available=vision.entries(book(),session,memo);
         const can=vision.licensed(book(),session);
         const pendingImages=libraryImages(x).filter(p=>!available.has(p.SHA256)&&!memo.has(p.SHA256)&&can(p.SHA256,p.款号)).length;
-        return {stats:x.meta.stats,pending:x.pending,total:x.conflicts.length,changed:x.changed,
+        return {needsScope:x.needsScope,brand:x.meta.brand,stats:x.meta.stats,pending:x.pending,total:x.conflicts.length,changed:x.changed,
           conflicts:x.conflicts.slice(msg.offset||0,(msg.offset||0)+8),current:info(),pendingImages};
       }
       case 'libSave':{

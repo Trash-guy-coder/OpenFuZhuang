@@ -7,7 +7,7 @@ import {check,IntakeError} from './transport.mjs';
 import {isKey,key,shortLabel,recommend,definition,ticket,checkTicket,sameTask,checkReceipt,progress,summarize,viewTask,roles,validExperience} from './prep-model.mjs';
 
 const storeName='AI准备.local.json';
-const legacy='ofz-board/1',v2='ofz-board/2',format='ofz-board/3';
+const legacy='ofz-board/1',v2='ofz-board/2',v3='ofz-board/3',format='ofz-board/4';
 const materials=new Set(roles.flatMap(r=>r.choices.map(x=>x.id)));
 const maxBytes=16*1024*1024;
 const initial=()=>({cycle:'first',due:''});
@@ -33,7 +33,7 @@ const validName=x=>shortLabel(x)&&!!x.trim()&&x.trim()===x;
 function validate(s){
   const old=s.format===legacy;
   const ids=new Set();
-  const current=s.format===format;
+  const current=s.format===format||s.format===v3;
   check(only(s,['format','rev','current','groups'])&&(old||current||s.format===v2)&&isKey(s.rev)&&isKey(s.current)&&
     Array.isArray(s.groups)&&s.groups.length>0&&s.groups.length<=24&&groupOf(s),invalid);
   for(const g of s.groups){
@@ -50,38 +50,59 @@ function validate(s){
       for(const round of g.history){
         check(only(round,['schedule','tasks']),invalid);
         validateSchedule(round.schedule);
-        validateTasks(round.tasks,ids,false,current);
+        validateTasks(round.tasks,ids,false,current,s.format===format);
       }
     }
-    validateTasks(g.tasks,ids,old,current);
+    validateTasks(g.tasks,ids,old,current,s.format===format);
   }
   return s;
 }
-function validateTasks(tasks,ids,old,current){
-  const extra=current?['experience','stored']:[];
+const reasonOK=reason=>validExperience({text:reason,source:'看板'})&&reason.length<=80;
+function validateTasks(tasks,ids,old,current,latest){
+  const extra=current?['experience','stored',...(latest?['versions','replacement']:[])]:[];
   check(Array.isArray(tasks)&&tasks.length<=roles.reduce((n,r)=>n+r.choices.length,0)&&tasks.some(t=>t.enabled),invalid);
   const used=new Set();
   for(const t of tasks){
-    check(only(t,old?taskProps:[...taskProps,'submissions',...extra])&&isKey(t.id)&&!ids.has(t.id)&&shortLabel(t.owner,16)&&
+    check(only(t,old?taskProps:[...taskProps,'submissions',...extra,...(latest?['retired']:[])])&&isKey(t.id)&&!ids.has(t.id)&&shortLabel(t.owner,16)&&
       ['enabled','started','trace','answer','external'].every(k=>typeof t[k]==='boolean')&&
       Array.isArray(t.seen)&&t.seen.length<=2048&&t.seen.every(isKey)&&(!t.enabled||!used.has(t.team)),invalid);
     ids.add(t.id);
     const {spec}=definition(t.team,t.report);
+    if(t.retired!==undefined){
+      check(Array.isArray(t.retired),invalid);
+      for(const entry of t.retired){
+        check(only(entry,['id','owner'])&&isKey(entry.id)&&!ids.has(entry.id)&&shortLabel(entry.owner,16),invalid);
+        ids.add(entry.id);
+      }
+    }
+    const originalTask=r=>t.retired?.some(e=>e.id===r.id)?{...t,id:r.id}:t;
     const validateReview=item=>{
+      if(item.replacement!==undefined){
+        const m=item.replacement;
+        check(only(m,['prior','batch','reason','at'])&&m.batch===item.result?.batch&&t.seen.includes(m.prior)&&
+          reasonOK(m.reason)&&Number.isFinite(Date.parse(m.at)),invalid);
+      }
+      if(item.versions!==undefined){
+        check(Array.isArray(item.versions)&&item.result,invalid);
+        for(const [i,v] of item.versions.entries())check(only(v,['version','batch','actor','at','reason','experience','stored','answer'])&&
+          v.version===i+1&&v.batch===item.result.batch&&shortLabel(v.actor,16)&&v.actor&&Number.isFinite(Date.parse(v.at))&&
+          reasonOK(v.reason)&&typeof v.answer==='boolean'&&typeof v.stored==='boolean'&&
+          (!v.stored||v.answer&&!spec.restricted)&&(v.experience===null||v.answer&&validExperience(v.experience)),invalid);
+      }
       if(current&&item.answer)check(item.experience===null||validExperience(item.experience),invalid);
       else check(item.experience===undefined,invalid);
       if(item.stored!==undefined)check(item.stored===true&&item.answer&&!spec.restricted,invalid);
     };
     validateReview(t);
     if(t.enabled)used.add(t.team);
-    if(t.result!==null){checkReceipt(t.result,t);check(t.started&&t.seen.includes(t.result.batch),invalid)}
+    if(t.result!==null){checkReceipt(t.result,originalTask(t.result));check(t.started&&t.seen.includes(t.result.batch),invalid)}
     if(t.submissions!==undefined){
       check(t.result&&Array.isArray(t.submissions)&&t.submissions.length<t.seen.length,invalid);
       const batches=new Set([t.result.batch]);
       for(const item of t.submissions){
         check(only(item,['result','external','trace','answer',...extra])&&['external','trace','answer'].every(k=>typeof item[k]==='boolean'),invalid);
         validateReview(item);
-        const {batch}=checkReceipt(item.result,t);
+        const {batch}=checkReceipt(item.result,originalTask(item.result));
         check(t.seen.includes(batch)&&!batches.has(batch)&&(!item.answer||item.trace)&&(!item.trace||progress(item).qualified),invalid);
         batches.add(batch);
       }
@@ -121,13 +142,13 @@ async function load(root,locked=false){
   for(const g of state.groups){
     if(state.format===legacy)Object.assign(g,{schedule:initial(),history:[]});
     for(const round of [...g.history,g])for(const t of round.tasks)
-      for(const item of [t,...t.submissions||[]])if(item.answer)item.experience=null;
+      for(const item of [t,...t.submissions||[]])if(item.answer&&state.format!==v3)item.experience=null;
   }
   state.format=format;
   return validate(state);
 }
 function archived(s,id){
-  return s.groups.some(g=>g.history.some(r=>r.tasks.some(t=>t.id===id)));
+  return s.groups.some(g=>g.history.some(r=>r.tasks.some(t=>t.id===id||t.retired?.some(e=>e.id===id))));
 }
 const closedRound='这是已归档轮次的任务，请使用本轮任务单。';
 export function nextRound(s,options){
@@ -187,6 +208,10 @@ export function configure(s,o){
       t={id:key(),team:a.team,report:a.report,started:false,trace:false,answer:false,external:false,result:null,seen:[]};
       g.tasks.push(t);
     }
+    if(t.owner!==undefined&&t.owner!==a.owner.trim()){
+      (t.retired??=[]).push({id:t.id,owner:t.owner});
+      t.id=key();
+    }
     t.enabled=true;t.owner=a.owner.trim();
   }
   return g.tasks.filter(t=>t.enabled).map(t=>({...t,schedule:g.schedule,number:g.history.length+1}));
@@ -194,13 +219,16 @@ export function configure(s,o){
 function resetReview(t){
   t.trace=false;t.answer=false;delete t.experience;delete t.stored;
 }
-function applyReceipt(t,r,external){
+function applyReceipt(t,r,external,replacement){
   checkReceipt(r,t);
   check(!t.seen.includes(r.batch),'这份回执已经登记过，请勿重复导入。');
   if(t.result){
     const {result,trace,answer,external}=t;
-    (t.submissions??=[]).push({result,trace,answer,external,...(answer?{experience:t.experience}:{}),...(t.stored?{stored:true}:{})});
+    (t.submissions??=[]).push({result,trace,answer,external,
+      ...(t.versions?{versions:t.versions}:{}),...(t.replacement?{replacement:t.replacement}:{}),...(answer?{experience:t.experience}:{}),...(t.stored?{stored:true}:{})});
   }
+  delete t.versions;delete t.replacement;
+  if(replacement||t.result)t.replacement={...(replacement||{prior:t.result.batch,batch:r.batch,reason:'本机按当前任务重新提交'}),at:new Date().toISOString()};
   t.seen.push(r.batch);
   t.started=true;resetReview(t);
   t.external=external;t.result=r;delete t.local;
@@ -277,17 +305,18 @@ export function createLedger(root,signal){
       let t;
       if(request.file){
         const card=checkTicket(request.file);
-        const local=s.groups.find(g=>g.tasks.some(t=>t.id===card.id));
+        const local=s.groups.find(g=>g.tasks.some(t=>t.id===card.id||t.retired?.some(e=>e.id===card.id)));
         check(local||!archived(s,card.id),closedRound);
         if(!local)return {task:ticket(card),guest:true,prior:''};
         check(local.id===s.current,'这是本机另一家企业的任务，请先切换企业。');
+        check(!local.tasks.some(t=>t.retired?.some(e=>e.id===card.id)),'负责人已经变更，请使用新任务单。');
         t=findTask(s,card.id);check(t&&sameTask(t,card),stale);
       }else{
         check(rev===s.rev,stale);t=findTask(s,request.id);
       }
       check(t,missing);
       if(!t.started)await change(s.rev,d=>{findTask(d,t.id).started=true});
-      return {task:ticket(t),guest:false,company:s.current,prior:t.result?.batch||''};
+      return {task:ticket(t),guest:false,company:s.current,round:groupOf(s).history.length+1,dispatch:(t.retired?.length||0)+1,prior:t.result?.batch||''};
     },
     async record(binding,r,local){
       checkReceipt(r,binding.task);
@@ -337,30 +366,55 @@ export function createLedger(root,signal){
         const t=findTask(s,id);
         check(t&&progress(t).passed&&t.result.batch===batch&&typeof confirmed==='boolean'&&!definition(t.team,t.report).spec.restricted,stale);
         if(confirmed)t.stored=true;else delete t.stored;
+        if(t.versions?.length)t.versions.at(-1).stored=confirmed;
       });
     },
-    async review(rev,id,batch,trace,answer,experience){
+    async review(rev,id,batch,trace,answer,experience,revision){
       check(typeof trace==='boolean'&&typeof answer==='boolean'&&(!answer||trace),'请先核对原始依据。');
       return change(rev,s=>{
         const t=findTask(s,id);
         check(t&&progress(t).qualified&&t.result.batch===batch,'本批还没有达到验收条件。');
+        const editing=t.answer&&t.experience&&(!answer||experience?.text!==t.experience.text||experience?.source!==t.experience.source);
+        if(editing){
+          check(only(revision,['reason','verified'])&&revision.verified===true&&reasonOK(revision.reason),
+            '请重新核对依据并填写修改或撤回原因。');
+        }
+        const priorStored=t.stored;
+        if(!answer)delete t.stored;
         if(answer){
           check(validExperience(experience),'请填写一句答案（160 字内）和出处（80 字内），不要写个人资料、凭据或链接。');
+          if(editing)delete t.stored;
+        }
+        if(answer||t.answer){
+          const versions=t.versions??=[];
+          const append=(reason,pass,value,stored)=>versions.push({version:versions.length+1,batch,actor:t.owner||'负责人',
+            at:new Date().toISOString(),reason,answer:pass,experience:value,stored:!!stored});
+          if(!versions.length&&t.answer)append('旧版验收记录，时间为迁移登记时间',true,t.experience,priorStored);
+          if(!t.answer||editing||!t.experience)append(editing?revision.reason:t.answer?'补录出处和答案':'验收通过',answer,answer?experience:null,t.stored);
+        }
+        if(answer){
           t.experience=experience;
         }else resetReview(t);
         t.trace=trace;t.answer=answer;
       });
     },
-    async collect(rev,receipts){
+    async collect(rev,receipts,replacements=[]){
+      check(Array.isArray(replacements)&&replacements.length<=15,stale);
       check(Array.isArray(receipts)&&receipts.length>0&&receipts.length<=15,'一次可选 1 至 15 份部门回执。');
       return change(rev,s=>{
         const used=new Set();
         for(const r of receipts){
+          check(!groupOf(s)?.tasks.some(t=>t.retired?.some(e=>e.id===r?.id)),'负责人已经变更，旧任务回执不能覆盖新分工。');
           const t=findTask(s,r?.id);check(t||!archived(s,r?.id),closedRound);check(t,missing);
           check(!used.has(t.id),'一个部门每次只能交一份回执，请选择最新的一份。');
           used.add(t.id);
           check(!r.design?.pending,'设计打标尚未完成，请先完成打标，再导入最新回执。');
-          applyReceipt(t,r,true);
+          checkReceipt(r,t);
+          check(!t.seen.includes(r.batch),'这份回执已经登记过，请勿重复导入。');
+          const replace=replacements.find(x=>x?.batch===r.batch);
+          if(t.result)check(only(replace,['batch','prior','reason'])&&replace.prior===t.result.batch&&reasonOK(replace.reason),
+            (r.day<t.result.day?'迟到的旧回执':r.day===t.result.day?'同日重发':'替换已有回执')+'，须核对当前批次和负责人，再填写替换原因。');
+          applyReceipt(t,r,true,t.result?replace:undefined);
         }
       });
     }

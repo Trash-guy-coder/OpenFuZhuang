@@ -183,7 +183,7 @@ test('T05 N04 售后回补按首次可用日和观察日双重截断，归因不
 test('T06 N29 N37 退款不补净售日，事后结果保留可逐日复核的量',async()=>{
   const date=i=>new Date(Date.UTC(2026,8,8+i)).toISOString().slice(0,10);
   const days=Array.from({length:120},(_,i)=>['S1',date(i),'G1',i?'退款':'净售',i?'1':'0','K17','',date(i),''].join(','));
-  const [o]=await outcomes((await batch([table(...days,sale(2).replace('净售','退款'))],await foundation(),'2027-01-06')).save());
+  const [o]=await outcomes((await batch([table(...days,sale(2).replace('净售','退款'))],await foundation(),'2027-01-06')).save(),{channelByShop:{S1:'天猫'}});
   assert.equal(o.window.complete,true);
   const q=o.completeness;
   assert.deepEqual([q.reportedDaysCount,q.missingDaysCount,q.zeroSalesDaysCount,q.positiveSalesDaysCount],[1,119,1,0]);

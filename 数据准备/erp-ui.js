@@ -629,6 +629,7 @@ window.mountErp=function({request,upload,providers,imports,workbook,hasLocation,
       const extras=batchNotes(data);
       if(extras)summary.firstChild.after(extras);
       if(data.reports)panel.append(note('只核对本批，不合计不同来源或不同统计口径的数据。'));
+      if(data.draftGuide)summary.append(el('p','C05 待审草稿仅供本机审核。请在离线工作台打开原表，下载普通区结果，查看「核对与标准表.xlsx」的 C05 页。审核通过后另交 C02。','erpWarn'));
       if(data.restricted)summary.append(el('p','投放受限资料。请核对保存位置，仅交给有权限的负责人。','erpWarn'));
       if(held){
         const reasons=el('details','','erpReasons');
