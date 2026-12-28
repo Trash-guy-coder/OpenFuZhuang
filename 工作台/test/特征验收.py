@@ -17,7 +17,9 @@ ap = argparse.ArgumentParser()
 ap.add_argument('--tags',type=Path,default=ROOT/'款式打标.html')
 ap.add_argument('--app',type=Path,default=ROOT/'工作台.html')
 ap.add_argument('--agent',type=Path,default=ROOT)
-ap.add_argument('--case',type=Path,default=ROOT/'工作台'/'示例'/'合图与多视角案例.xlsx')
+SAMPLES=ROOT/'工作台'/'示例'
+DEFAULT_CASE=SAMPLES/'实拍'/'04_示例款图.xlsx'
+ap.add_argument('--case',type=Path,default=DEFAULT_CASE)
 ap.add_argument('--shots',type=Path)
 ap.add_argument('--pink',action='store_true',help='解压出的私用粉色示例，仅用于验证该示例')
 ap.add_argument('--python',type=Path,help='带 Pillow 的本机 Python，不填则优先用系统解码')
@@ -116,7 +118,7 @@ def check(browser,root):
           !document.querySelector(".tgContext").textContent.includes("演示批次")''')
     def sheet(name,feature=''):
         path=root/(name+'.csv')
-        color='粉色' if local else '雾蓝'
+        color='粉色' if local else '炭灰'
         path.write_text('款号,SKU编码,颜色,尺码,款名,款式角色,款式特征\n'+
                         f'JK001,0001,{color},S,示例款,利润款,{feature}\nJK001,0002,{color},M,示例款,利润款,{feature}',encoding='utf-8-sig')
         return path
@@ -156,6 +158,14 @@ def check(browser,root):
     assert len(done)==len(header) and not any(done[11:])
     print('PASS 19 档宽度，预选与草稿不入表，保留原建议、确认与回看、进度续接')
 
+    # 分别验证合图证据不足时的人工核对，以及首页五视图的预选和复核。
+    if photo==DEFAULT_CASE.resolve():
+        combined=SAMPLES/'合图与多视角案例.xlsx'
+        load(combined,known)
+        state('uncertain');ready()
+        assert '整款依据不足' in L('.tgAi').inner_text() and not selected()
+        assert L('.tgRoles button:disabled').count()==3
+        print('PASS 合图证据不足时保留人工选择，不预填特征，原表角色锁定')
     load(photo,known)
     state('proposed');ready()
     assert L('.tgRoles button:disabled').count()==3
