@@ -525,7 +525,7 @@ for(const source of ['feishu','dingtalk','wecom'])test(source+' 模拟同名不�
   await act(source==='feishu'?'connectFeishuUser':'connect',{source});await wait('idle');
   const {picker}=await act('pickDepartment',{department:designDepartment});
   const pane=(action,data={})=>act('picker',{id:picker.id,command:{action,...data}});
-  const list=await pane('list',{mode:'recent'}),found=await pane('choose',{id:list.files[0].id});
+  const list=await pane('list',{mode:source==='dingtalk'?'documents':'recent'}),found=await pane('choose',{id:list.files[0].id});
   assert.equal(found.tables.length,3);
   await pane('confirm',{id:found.id,download:false});
   const {preparation}=await wait('done');

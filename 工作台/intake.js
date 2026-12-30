@@ -291,7 +291,7 @@ function makeIntake(db,kit,cat,deps,streams,xlsxReader){
     skipped.push('仅使用已核对的商品色码表，图片按原行与摘要回连。原批待核 '+main.productProof.priorHeld+' 行请回原簿核对。');
     return [main];
   }
-  async function loadBatch(files,prior=[],{book,cellLinks,task}={}){
+  async function loadBatch(files,prior=[],{book,cellLinks,task,onMissingRows}={}){
     assert(Array.isArray(files)&&files.length&&files.length<=limits.files+limits.images,'请选报表和对应款图。');
     if(task)assert(!prior.length&&files.length===1&&kind(files[0].name)==='xlsx','每次只选一份部门结果。');
     const all=[...prior],old=prior.media;
@@ -335,8 +335,13 @@ function makeIntake(db,kit,cat,deps,streams,xlsxReader){
         assert(blob.size&&blob.size<=limits.bytes,'单文件不超过 8 GiB，不接受空文件。');
         if(['csv','tsv','xlsx'].includes(ext)){
           digest=await streams.digest(blob,code);
-          if(ext==='xlsx')({parts,skipped}=await readXlsx(blob,code,cellLinks));
-          else parts=[await streams.delimited(blob,ext,code)];
+          const reportShort=files.length===1&&!prior.length&&!task?onMissingRows:undefined;
+          if(ext==='xlsx')({parts,skipped}=await readXlsx(blob,code,cellLinks,reportShort));
+          else{
+            parts=[await streams.delimited(blob,ext,code)];
+            const rows=parts[0].data;
+            if(reportShort&&rows.length===1)reportShort({sheets:1,rows:1,cells:rows[0].c.filter(v=>v.trim()).length});
+          }
         }else if(ext==='xls'||ext==='json'){
           assert(blob.size<=limits[ext],ext==='xls'?'旧版 XLS 上限 24 MiB，请另存 XLSX。':'取数 JSON 上限 32 MiB，请分批。');
           const bytes=new Uint8Array(await blob.arrayBuffer());

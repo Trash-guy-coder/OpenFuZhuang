@@ -277,6 +277,15 @@ dialog.resourceModal{width:min(616px,calc(100% - 32px))}
 #sheetImages .compareGrid{max-width:calc(var(--count)*165px);gap:10px}
 #sheetImages figcaption{font-size:12px}
 img[data-compare]:not([src]){visibility:hidden}
+/* 保留位置列和原有表宽。标题在列表最多显示两行，右侧按原行显示全文。 */
+.records .rowTitle{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere;line-height:1.5}
+.records .rowTitle+small{font-size:11px;display:flex;flex-wrap:wrap;column-gap:4px}
+.records .rowSource{font-family:system-ui,sans-serif}
+.sameStyle{padding:9px 12px;background:var(--active,#f1f6ff);border-radius:7px;gap:8px;flex-wrap:wrap}
+.sameStyle strong{font-size:13px}
+.selectedRow .productTitle{display:grid;gap:3px;min-width:0}
+.productTitle strong{font-size:15px;line-height:1.55;overflow-wrap:anywhere;white-space:pre-wrap}
+@media(max-width:1200px){.records .rowSource{display:none}}
 .records .withPhotos th:first-child{width:68px}
 .records .withPhotos th:nth-child(2){width:24%}
 .records .withPhotos th:nth-child(3){width:22%}
@@ -309,3 +318,21 @@ img[data-compare]:not([src]){visibility:hidden}
   #sheetImages button.rowPlate,.compareGrid button.rowPlate{height:clamp(92px,26vw,135px)}
   #sheetImages figcaption{font-size:11px}
 }
+
+.tagActions,.teamTools,.teamLead,.teamLine{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.tagEntry .tagActions{flex:none}
+.designTasks{display:grid;gap:12px;min-width:0}
+.designTasks p{font-size:13px;line-height:1.65;margin:0}
+.teamLead,.teamLine{justify-content:space-between}
+.teamLead{padding:12px 15px;background:#f2f6fc;color:var(--ink);border-radius:10px;font-size:15px}
+.teamList{max-height:42dvh;overflow:auto;overscroll-behavior:contain;border-block:1px solid var(--rule)}
+.teamLine{padding:14px 4px}
+.teamLine+.teamLine{border-top:1px solid #e2e9f3}
+.teamLine>div:first-child{flex:1 1 150px;min-width:0;overflow-wrap:anywhere}
+.teamLine h3{font-size:15px;margin:0 0 4px}
+.teamLine.forManager h3{color:#164fa3}
+.teamLine.forManager .hint{color:#955010}
+#rowImages .compareGrid.rowPlates:has(>:nth-child(4)){grid-template-columns:repeat(3,minmax(0,1fr))}
+#rowImages .sampleNav{margin-top:9px;justify-content:center}
+@media(max-width:860px){.tagEntry{flex-wrap:wrap}.tagEntry .tagActions{flex:auto}}
+@media(max-width:520px){.teamLine .tagActions{width:100%}.teamLine .tagActions button{flex:1 1 auto}}

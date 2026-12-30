@@ -1,6 +1,6 @@
 'use strict';
 // 同一窗口内的企业设置、任务单与验收。网页只提交用户主动选中的文件。
-window.mountPrep=function({request,upload,returnOffice,resetPageTimer,hasLocation,moveLocation,notice,workbook}){
+window.mountPrep=function({request,upload,returnOffice,showStudio,resetPageTimer,hasLocation,moveLocation,notice,workbook}){
   const $=id=>document.getElementById(id);
   const work=$('prepWorkspace'),body=$('prepBody'),toolbar=$('prepToolbar');
   const statuses={new:'待开始',working:'整理中',review:'需处理',confirm:'待验收',done:'已验收'};
@@ -543,10 +543,10 @@ window.mountPrep=function({request,upload,returnOffice,resetPageTimer,hasLocatio
       t.result.design&&note('已合并标签时，选择「设计打标」下对应的「清洗」文件夹。请核实正式款号，开发号不能代替款号。'),
       t.report==='C05'&&note('待审问题只存问题和线索，草稿留在本机核对表。'),
       note('看板无法自动核实入库。下方只记录人工确认，不写入或删除库中数据。','pFoot'));
-    const open=button('多表整理与款式库 ↗',()=>run(async()=>{
+    const open=button('多表整理与款式库',()=>run(async()=>{
       const res=await request('openStudio');
       if(res.error)fail(res.error);
-      msg('已请求打开多表整理与款式库。请先打开对应的品牌库。');
+      showStudio('返回看板');
     }),'','prepStudio');
     const confirm=button(t.stored?'撤回入库标记':'我已核对并确认已存入',()=>run(async()=>{
       await call('stored',{rev:board.rev,id:t.id,batch:t.result.batch,confirmed:!t.stored});
@@ -621,10 +621,10 @@ window.mountPrep=function({request,upload,returnOffice,resetPageTimer,hasLocatio
       prepared=view;resetPageTimer();fileScope(t,f.name);
     },'正在本机核对原表的列名和可用工作表…');
   }
-  function fileScope(t,name){
+  function fileScope(t,name,ding=false){
     const back=t.standalone?()=>design.home(true):()=>run(async()=>{await call('discard');detail(taskFromBinding())});
     page(t.standalone?'返回设计打标':'返回任务',back);
-    heading('核对本机原表',t.name+' · '+t.title+'　/　'+name);
+    heading(ding?'核对钉钉表格':'核对本机原表',t.name+' · '+t.title+'　/　'+name);
     const list=box('pList pSheets');
     const ok=prepared.sheets.filter(s=>!s.why||s.linkable);
     const roster=t.report==='DStyle',all=roster&&ok.length>1;
@@ -722,6 +722,9 @@ window.mountPrep=function({request,upload,returnOffice,resetPageTimer,hasLocatio
   }
   $('prepGo').onclick=begin;$('prepInbox').onclick=importTask;$('prepAgain').onclick=exit;
   return {
+    dingWorkbook:r=>run(async()=>{
+      await call('board');prepared=r.view;fileScope(taskFromBinding(),r.title,true);
+    }),
     onStage,assignment:d=>!$('prepSync').hidden&&$('syncTasks').checked&&summary?.company?.tasks.find(t=>t.team===d.id),
     open:begin,
     destroy(){ended=true;design.destroy();moveLocation(null);binding=delivery=prepared=summary=board=null;work.hidden=true;body.replaceChildren();toolbar.replaceChildren();

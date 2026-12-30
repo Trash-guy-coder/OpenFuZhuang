@@ -53,12 +53,12 @@ function inspect(part,report,allowKeys=false){
   }
   return {part,plan};
 }
-export async function previewFile(t,ext,bytes,clock){
+export async function previewFile(t,ext,bytes,clock,onMissingRows){
   definition(t.team,t.report);
   const design=t.team===designDepartment,blob=workbookBlob(ext,bytes,design);
   check(blob,'请选择一份原表。'+(design?designHint:fileHint));
   try{
-    const parts=await st.loadBatch([{name:'原表.'+ext,blob}]);
+    const parts=await st.loadBatch([{name:'原表.'+ext,blob}],[],{onMissingRows});
     const choices=parts.map(part=>inspect(part,t.report,true));
     if(t.report===designReport&&parts.length>1){
       // 仅凭 SKU 的附表须和本文件已有的款号台账确实存在交集，避免把无关报表一起分派。

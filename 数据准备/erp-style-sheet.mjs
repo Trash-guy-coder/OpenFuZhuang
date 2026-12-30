@@ -60,11 +60,11 @@ export function inspectStyleSheet(part){
   }));
   // 原始商品导出可核对图片位置。货号与款号混用时只返回位置、计数和原因，不跨品牌建款或下载。
   if(archiveOnly){
-    let reason='「货号/款号」尚未确认是整款编号，请使用含明确款号的商品主表。';
-    try{brandScope(part,h)}catch{reason='品牌不一致且「货号/款号」含义待核，请按品牌分开，使用有明确款号的商品主表。'}
+    let confirmStyle=true,reason='「货号/款号」尚未确认是整款编号，请使用含明确款号的商品主表。';
+    try{brandScope(part,h)}catch{confirmStyle=false;reason='品牌不一致且「货号/款号」含义待核，请按品牌分开，使用有明确款号的商品主表。'}
     const styleRows=rows.map(r=>({ref:'表 '+part.sheet+' · 原行 '+r.n,reason}));
     return {styleRows,view:{sheet:part.sheet,header:header.n,title:'图片位置核对',table:'ERP-STYLES',
-      mapping,count:rows.length,archiveOnly:true,basis:reason}};
+      mapping,count:rows.length,archiveOnly:true,confirmStyle,basis:reason}};
   }
   let brand={};
   try{

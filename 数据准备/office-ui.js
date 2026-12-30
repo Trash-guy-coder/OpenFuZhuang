@@ -393,6 +393,74 @@ async function changeFolder(action){
     $('selectFolder').disabled=$('resetFolder').disabled=false;
   }
 }
+let studioFrame,studioReady,studioPing=0;
+const studioDialog=$('studioDialog');
+function studioActivity(event){
+  if(!ticket||!studioDialog.open||!event.isTrusted||Date.now()-studioPing<15000)return;
+  studioPing=Date.now();
+  request('studioActive').then(r=>{
+    if(r.ok)resetPageTimer();
+    else finish('本次确认已结束，请重新打开免安装版。');
+  }).catch(()=>finish('本机工作台已断开，请重新打开免安装版。'));
+}
+function showStudio(label='返回首页'){
+  resetPageTimer();
+  $('studioAlert').hidden=true;
+  $('studioBack').textContent='← '+label;
+  if(!studioFrame){
+    const frame=studioFrame=document.createElement('iframe');
+    frame.id='studioFrame';frame.title='工作台';frame.src='/studio';
+    studioReady=new Promise(resolve=>frame.addEventListener('load',()=>{
+      if(frame!==studioFrame)return;
+      for(const name of ['pointerdown','keydown','wheel','drop','change'])
+        frame.contentWindow.addEventListener(name,studioActivity,{capture:true,passive:true});
+      $('studioStatus').hidden=true;
+      resolve();
+    },{once:true}));
+    $('studioHost').append(frame);
+  }
+  studioDialog.showModal();
+}
+// 沿用用户当次点选或拖入的 File，不在两个页面之间复制原表内容或传递磁盘路径。
+async function localStudio(files){
+  const r=await request('openStudio');
+  if(!ticket||!r.opened)throw {safe:r.error||'本机工作台暂时无法打开。'};
+  showStudio('返回导入');
+  if(!files?.length)return;
+  const frame=studioFrame;
+  $('studioBack').disabled=true;
+  try{
+    await studioReady;
+    if(!ticket||frame!==studioFrame||!studioDialog.open)return;
+    const accept=frame.contentWindow.acceptLocalBatch;
+    if(typeof accept!=='function')throw Error();
+    if(await accept(files)==='retained'){
+      $('studioAlert').textContent='已保留当前工作，没有加入新文件。请先保存并清空当前批次，或锁定已打开的款式库，再返回导入。';
+      $('studioAlert').hidden=false;
+    }
+  }catch{
+    studioDialog.close();
+    throw {safe:'无法交给工作台核对，请确认已完整解压新版。'};
+  }finally{$('studioBack').disabled=false}
+}
+$('studioBack').onclick=e=>{
+  studioActivity(e);studioDialog.close();
+  if($('openStudio'))$('openStudio').textContent='继续整理或查看款式库';
+};
+studioDialog.addEventListener('cancel',e=>{e.preventDefault()});
+window.addEventListener('message',async event=>{
+  const port=event.ports[0],body=event.data?.shelf;
+  if(!ticket||!studioFrame||event.source!==studioFrame.contentWindow||event.origin!==location.origin||
+     !port||!(body instanceof Blob)||body.type!=='application/octet-stream')return;
+  try{
+    const res=await fetch('/studio-shelf',{method:'POST',headers:{'X-Office-Session':ticket},body});
+    if(res.ok&&res.headers.get('Content-Type')==='application/octet-stream'){
+      const value=new Uint8Array(await res.arrayBuffer());
+      port.postMessage({value},[value.buffer]);
+    }else port.postMessage(await res.json());
+  }catch{port.postMessage({error:'无法连接本机款式库，请重新打开免安装版后核实保存状态。'})}
+  finally{port.close()}
+});
 function resetPageTimer(){
   if(!ticket||!settings)return;
   clearTimeout(idleTimer);
@@ -425,6 +493,16 @@ function showPicker(selection){
   message('正在获取表格列表','只显示你有权查看的表格。');
   unmountPicker=window.mountOfficePicker(root,{
     message,hasLocation,
+    // 使用已有的单文件核对入口。绑定部门任务或已有输入时，不切换范围或替换草稿。
+    onManual:source==='dingtalk'&&!$('manual').hidden&&!draft.some(t=>t.address||t.sheet||t.saved)?async()=>{
+      if(waiting||!ticket||id!==pickerId||state!=='picking')return;
+      await send('cancelPicker');
+      if(!ticket||state!=='idle'||$('teams').hidden||$('manual').hidden)return;
+      archive=true;allSheets=true;manual=true;
+      draft=[{source,report:'auto'}];draw();
+      await send('edit');
+      $('brand').focus();
+    }:null,
     request:async(action,params={})=>{
       if(!ticket||id!==pickerId||state!=='picking')throw Error();
       const r=await request('picker',{id,command:{action,...params}});
@@ -432,6 +510,14 @@ function showPicker(selection){
       return r;
     },
     onScope:confirm=>{if(id===pickerId)setFlowStep(confirm?2:1)},
+    onWorkbook:async r=>{
+      if(id!==pickerId||!ticket)return;
+      choosing=true;manual=false;
+      await send('state');
+      if(!ticket||state!=='idle')return;
+      if(r.task)await prep.dingWorkbook(r);
+      else erp.dingWorkbook(r);
+    },
     onRead:()=>{if(id===pickerId)send('state')}
   });
 }
@@ -546,6 +632,7 @@ function showDone(r){
   if(r.remembered===false)notice('本批已完成，选表范围未保存。',true);
 }
 function finish(message){
+  studioDialog.close();studioFrame?.remove();studioFrame=null;
   clearTimeout(timer);clearTimeout(idleTimer);ticket='';
   try{sessionStorage.removeItem('office')}catch{}
   for(const n of ['teams','picking','pick','confirm','busy','done','connect','switch','steps','privacyFooter','close','notice','intro'])$(n).hidden=true;
@@ -685,7 +772,7 @@ function paint(r,retyped){
     if(settings.full){
       $('personalNote').textContent='飞书个人授权用于搜索表格、核对知识库节点、列出子表、读表和文档、下载所选附件，含持续访问以自动续期。';
       $('scopeNote').textContent='已有账号可能具备编辑权限。工作台只读取你确认的资料，图片和附件由你决定是否下载。';
-      $('connect-dingtalk').querySelector('small').textContent='AI 表格 · 文档';
+      $('connect-dingtalk').querySelector('small').textContent=settings.desktop?'表格 · AI 表格 · 文档':'AI 表格 · 文档';
       $('connect-wecom').querySelector('small').textContent='智能表格 · 文档';
     }
     $('feishuMode').textContent=ownUser?'个人授权 · 可续期':'多维表格';
@@ -693,11 +780,9 @@ function paint(r,retyped){
     else $('connect-feishu').removeAttribute('aria-describedby');
     heading.textContent=erpHome?'选择数据来源':'连接办公平台';
     intro.textContent=erpHome?'有报表就直接拖入，也可以选择下方的软件。':settings.full?'选择资料所在的平台。已有授权会直接进入部门选择，首次连接请按提示授权。':'选择表格所在的平台。飞书、钉钉在客户端确认，企业微信用手机扫码。';
-    $('openStudio').hidden=!(erpHome&&settings.offlineStudio);
-    $('openStudio').onclick=()=>send('openStudio');
   }else if(teams){
     heading.textContent='选择部门';
-    intro.textContent='点选部门后，在这里选择一份'+sourceName(r.selected)+'。核对后一次读取全部子表并清洗。';
+    intro.textContent=r.selected==='dingtalk'?'点选部门后，从钉钉「我的文档」选择一份表格或文档。':'点选部门后，在这里选择一份'+sourceName(r.selected)+'。核对后一次读取全部子表并清洗。';
     const granted=r.selected!=='feishu'||r.capabilities?.browse&&r.capabilities.table&&r.capabilities.directory;
     const optional=[!r.capabilities?.wiki&&'选择知识库里的表格',!r.capabilities?.media&&'保存图片和附件原件'].filter(Boolean);
     $('needBrowse').hidden=r.selected!=='feishu'||!!granted&&!optional.length;
@@ -797,7 +882,7 @@ async function send(action,data={}){
     if(r.opened){
       resetPageTimer();
       if(action==='openStudio'){
-        notice('已打开「多表整理与款式库」。首次使用可点「用示例试一遍」。请在常用浏览器中管理款式库。');
+        showStudio();
         return;
       }
       if(action==='folder'){
@@ -834,7 +919,7 @@ async function send(action,data={}){
           const res=await fetch('/prep-file/'+ext,{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Office-Session':ticket},body:file});
           return res.json();
       };
-      if(r.erp)erp=window.mountErp({request,upload,providers:r.erp,imports:r.imports,workbook:r.workbook,hasLocation,resetPageTimer,
+      if(r.erp)erp=window.mountErp({request,upload,localStudio:r.offlineStudio?localStudio:null,providers:r.erp,imports:r.imports,workbook:r.workbook,hasLocation,resetPageTimer,
         canOpen:()=>!!ticket&&!waiting&&!selectingFolder&&!$('connect').hidden,
         moveLocation:holder=>{
           const slot=$('saveLocation');slot.hidden=!holder||!settings?.saveLocation;
@@ -843,7 +928,7 @@ async function send(action,data={}){
         returnHome:()=>{choosing=true;$('top').hidden=false;send('state')}
       });
       if(r.preparation)prep=window.mountPrep({
-        request,notice,resetPageTimer,hasLocation,workbook:r.workbook,upload,
+        request,notice,showStudio,resetPageTimer,hasLocation,workbook:r.workbook,upload,
         moveLocation:holder=>{
           const slot=$('saveLocation');
           slot.hidden=!holder||!settings?.saveLocation;

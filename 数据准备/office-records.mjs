@@ -7,7 +7,7 @@ import {makeCatalog} from '../工作台/catalog.js';
 import {officeReports} from '../工作台/batch-tools.js';
 import {target as baseTarget} from './feishu.mjs';
 import {validate,reviewRows} from './collect.mjs';
-import {check,IntakeError} from './transport.mjs';
+import {check,IntakeError,officeReadReply} from './transport.mjs';
 import {platforms} from './office-cli.mjs';
 
 const db=JSON.parse(readFileSync(new URL('./标准.json',import.meta.url),'utf8'));
@@ -77,6 +77,7 @@ function args(t,isFields,cursor,selection){
     ...(isFields?{}:{field_titles:selection.map(x=>x.name)})})];
 }
 function unpack(s,r,meta,previousTotal,directoryTotal,received){
+  r=officeReadReply(s,r);
   const complete=x=>plain(x)&&!x.error&&x.success!==false&&x.ok!==false&&!x.partial_success&&!x.partialSuccess&&!x.partial&&!x.truncated&&
     (!x.outcome||['success','ok'].includes(x.outcome))&&[x.errcode,x.code].every(c=>c==null||[0,'0','OK','Success'].includes(c));
   check(complete(r),mismatch);

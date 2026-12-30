@@ -194,7 +194,7 @@ def run(pw, tmp):
         import_files(wb)
         loaded('#sheetImages img',1)
         loc('#sheetImages figcaption small').wait_for()
-        assert '建议' in loc('#sheetImages figcaption').inner_text() and loc('[data-angle="1"]').input_value()==''
+        assert '建议' in loc('#sheetImages figcaption').inner_text() and loc('[data-angle],#extraImageCol,#extraImageType').count()==0
         shot('suggest')
         check()
         loaded('#rowImages img',1)

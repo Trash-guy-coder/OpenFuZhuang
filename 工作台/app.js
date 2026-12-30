@@ -27,6 +27,12 @@ const selected=(id)=>batch.plans[id];
 const today=()=>new Date(Date.now()+28800000).toISOString().slice(0,10);
 const fresh=()=>({step:1,tagEdits:new Map(),tagCursor:'',demo:false,info:[],plans:{},scope:'本地批次',day:today(),part:null,edits:{},rules:[],result:null,attach:{},links:{},saved:false,kept:new Set(),
   media:{count:0,placements:0,bytes:0},photoChoices:[],bareView:'',requirePhotos:true,photoSearch:'',photoFilter:'',undo:[],redo:[],tab:'hold',filter:'',q:'',page:0,active:null,zone:null,card:0});
+const desktopStudio=window.parent!==window&&location.protocol==='http:'&&location.pathname==='/studio';
+if(desktopStudio){
+  document.querySelector('.gxNotice')?.remove();
+  const loading=document.querySelector('#view .notice');
+  if(loading)loading.textContent='正在加载本机工作台和内置示例…';
+}
 let batch=fresh(),catalog={},zones={},meta,worker,workerSrc,busy=false,timer,waitTimer,draft=[],dirty=false;
 // 只记住本次打开页面时的选择，离开页面不留品牌或表头信息。
 let inspectFirst=false;
@@ -79,12 +85,19 @@ async function rpc(type,args={},text='正在整理'){
     return await new Promise((resolve,reject)=>{
       abortJob=()=>reject(Object.assign(new Error('已取消'),{cancelled:true}));
       worker.onmessage=({data})=>{
+        if(desktopStudio&&data.shelf){
+          window.parent.postMessage({shelf:data.shelf},location.origin,[data.port]);return;
+        }
         if(data.weight)return supply(data.weight);
         if(data.tagPhoto||data.tagFeature)return;
         if(data.compare)return onCompare(data);
         if(data.thumb)return onThumb(data);
         if(data.progress){
           const {title,n,total}=data.progress,percent=total?Math.floor(n/total*100):0;
+          if(type==='tagExcel'||type==='tagWeb'){
+            const status=$('tagExportStatus')||document.querySelector('#tagRoom .tgMessage');
+            if(status){status.hidden=false;status.textContent=title+(total?'　'+fmt(n)+' / '+fmt(total):'')}
+          }
           $('waiting').textContent=title+(total?'　'+percent+'%':'');
           $('bar').hidden=!total;
           if(total){$('bar').max=total;$('bar').value=n}
@@ -110,7 +123,7 @@ async function init(){
     const data=Uint8Array.fromBase64?Uint8Array.fromBase64(raw):Uint8Array.from(atob(raw),s=>s.charCodeAt(0));
     workerSrc=URL.createObjectURL(new Blob([data],{type:'text/javascript'}));
   }
-  worker=new Worker(workerSrc);
+  worker=new Worker(workerSrc,{name:desktopStudio?'ofz-desktop':''});
   meta=await rpc('ready');catalog=meta.catalog;zones=meta.zones;
   $('ver').textContent='v'+meta.version+'　·　取数标准 '+meta.standard;
   render();
@@ -209,10 +222,11 @@ function help(){
   <details><summary>下批还要用这批的款号</summary><p>先打开对应品牌的款式库，再导入新增资料。检查后预览入库变化，确认存入并另存加密备份。受限资料分开交付。</p></details>
   <div class="btns end">${btn('licenses','项目与第三方许可','link')}</div>`);
 }
+const blockedSheet=i=>(i.errors.length&&!i.missing?.length)||i.scope&&i.scope!==batch.scope;
 function validBatch(){
   if(batch.media.only)return !!library?.styles&&!!batch.media.count;
   const chosen=batch.info.filter(i=>selected(i.id).use);
-  return chosen.length>0&&chosen.every(i=>!i.errors.length&&(!i.scope||i.scope===batch.scope));
+  return chosen.length>0&&chosen.every(i=>!blockedSheet(i));
 }
 function summaryName(id){
   return catalog[id]?catalog[id].title:'请选择资料类型';
@@ -222,13 +236,13 @@ function mapping(){
   const {info,result,part:id}=batch;
   const current=info.find(x=>x.id===id),plan=selected(id),s=catalog[plan.table];
   const chosen=info.filter(i=>selected(i.id).use);
-  const issues=chosen.filter(i=>i.errors.length||i.scope&&i.scope!==batch.scope);
+  const issues=chosen.filter(blockedSheet),partial=chosen.filter(i=>i.missing?.length);
   const layout=current.layout,wide=layout?.type==='sizes';
   const fixed=!!result,readOnly=fixed||!!current.locked,freeze=readOnly?'disabled':'';
-  const check=btn(result?'backResults':'check',result?'回到结果 '+icon('arrow'):issues.length?'定位待核字段 '+icon('arrow'):!chosen.length?'选择工作表':'开始清洗 '+icon('arrow'),'primary big');
+  const check=btn(result?'backResults':'check',result?'回到结果 '+icon('arrow'):issues.length?'定位待核字段 '+icon('arrow'):!chosen.length?'选择工作表':partial.length?'用已有资料继续 '+icon('arrow'):'开始清洗 '+icon('arrow'),'primary big');
   const groups={};
   for(const item of Object.values(catalog))(groups[item.dept]??=[]).push(item);
-  const title=`<div class="title mapTitle"><div><h1>${issues.length?'还有 '+issues.length+' 张表要确认':'核对字段'}</h1><p>已选 ${chosen.length} 张表，共 ${fmt(chosen.reduce((n,x)=>n+x.rows,0))} 条。${issues.length?'请核对高亮处。拿不准时可以取消「本批使用」。':fixed?'已整理过这批资料。如需改列名对应或补表，先点「调整字段」。':'请看原表示例，未选中的列不会进入标准表。'}</p></div>
+  const title=`<div class="title mapTitle"><div><h1>${issues.length?'还有 '+issues.length+' 张表要确认':'核对字段'}</h1><p>已选 ${chosen.length} 张表，共 ${fmt(chosen.reduce((n,x)=>n+x.rows,0))} 条。${issues.length?'请核对高亮处。拿不准时可以取消「本批使用」。':partial.length?'缺列可以继续，缺资料的记录会单独列为待核。':fixed?'已整理过这批资料。如需改列名对应或补表，先点「调整字段」。':'请看原表示例，未选中的列不会进入标准表。'}</p></div>
   <div class="btns">${fixed?btn('unlock','调整字段'):btn('apply',icon('tune')+'读取列规则')+(!batch.demo?btn('pick',icon('plus')+'添加文件'):'')}${check}</div></div>`;
   const navigation=`<aside class="sides${info.length===1?' singleSheet':''}">${info.length>1?`<section class="panel sources"><h3>工作表 · ${info.length}</h3>
   ${info.map(i=>{
@@ -270,15 +284,16 @@ function mapping(){
   if(s&&s.zone!=='common')cautions.push('仅在已经获得授权时使用这张表，结果单独交付。');
   if(current.format==='XLS')cautions.push('旧版 XLS 仅读单元格文字，含图请另存为 XLSX 或单独提供图片。');
   if(current.pictures&&!['B02','D05'].includes(s?.id))cautions.push('检测到 '+current.pictures+' 处图片。非主表图片不自动归档，业务行可在确认后使用主图查找相似款。');
+  if(current.missing?.length)cautions.push('原表未提供「'+current.missing.join('、')+'」，可以留空。请勿用其他编号代填。');
   const splitRef=current.derived;
-  const problems=current.errors.filter(x=>!x.startsWith('请确认建议')&&!(confirmGoods&&x==='待选 · 款号'));
+  const problems=current.missing?.length?[]:current.errors.filter(x=>!x.startsWith('请确认建议')&&!(confirmGoods&&x==='待选 · 款号'));
   const fromSpec=splitRef&&(plan.map.颜色===splitRef.at||plan.map.尺码===splitRef.at+1);
   if(current.tagColumns?.length)cautions.push('已识别款式标签列 '+current.tagColumns.map(x=>colName(x.i+1+current.offset)+' · '+x.field).join('、')+'，按款号汇总。');
   const ignored=current.labels.map((label,i)=>(current.tagColumns?.some(x=>x.i===i)||Object.values(plan.map).includes(i)||plan.photos?.[i]||plan.map.原因===-1&&current.pair?.includes(i)||splitRef&&i>=splitRef.at||fromSpec&&i===splitRef.from)?null:colName(i+1+current.offset)+' · '+(label||'已隔离或未命名')).filter(Boolean);
   const detail=!plan.use?notice('本表已跳过，勾选“本批使用”可恢复。'):`<div>${fields}${s?`<p class="hint">${esc(s.grain)}　·　${esc(s.check)}</p>`:''}</div>
   ${suggest}${explanation?notice(explanation):''}${cautions.length?notice(cautions.join(' '),true):''}
   ${problems.length?notice(problems.join('　/　'),true):''}
-  ${s?`<div class="line"><div class="group">${badge(zones[s.zone],s.zone==='common'?'':'warn')}<span class="tiny">＊ 为必取列${s.either.length?'，'+esc(s.either.join('、'))+'至少选一项':''}</span></div>${readOnly?'':btn('guess','重新识别','link')}</div>
+  ${s?`<div class="line"><div class="group">${badge(zones[s.zone],s.zone==='common'?'':'warn')}<span class="tiny">${current.missing?.length?'＊ 为正式使用所需，可先留空':'＊ 为必取列'}${s.either.length?'，'+esc(s.either.join('、'))+'至少选一项':''}</span></div>${readOnly?'':btn('guess','重新识别','link')}</div>
   <div class="tablewrap mapping"><table><thead><tr><th>标准字段</th><th>原表列名</th><th id="exampleHeader">首个非空示例</th></tr></thead><tbody>
   ${s.fields.map(k=>{
     const j=plan.map[k],f=plan.fixed[k],has=f!==undefined,req=s.req.includes(k),constant=s.basis&&k==='统计口径';
@@ -287,14 +302,16 @@ function mapping(){
       layout.sizes.map(x=>colName(x.column)).join('、')+' 列 · '+(k==='尺码'?'列标题':'对应数量')):'';
     const lockField=wide&&!fixed&&j===undefined&&s.defaults.includes(k)?'':freeze;
     const col=wide&&label?'<span class="hint">'+esc(label)+'</span>':constant?`<span class="hint">${esc(s.basis)}</span>`:`<select aria-label="${esc(k)} 来源列" data-map="${esc(k)}" ${lockField}>
-      ${opt('',req?'请选择列':'暂不使用',has?'fixed':j??'')}
+      ${opt('',req?(current.missing?.length?'未提供，先留空':'请选择列'):'暂不使用',has?'fixed':j??'')}
       ${current.pair&&s.id==='D01'&&k==='原因'?opt(-1,'通过和未过分列 · 合并读取',j):''}
       ${s.defaults.includes(k)?opt('fixed','整表填同一个值',has?'fixed':j):''}
       ${wide?'':current.labels.map((name,i)=>opt(i,(split&&i>=split.at?'拆分自 '+colName(split.from+current.offset+1):colName(i+current.offset+1))+'　'+(name||'已隔离或空列'),has?'fixed':j,!name||!!(split&&i>=split.at&&name!==k))).join('')}</select>
       ${has?`<input class="smallLine" data-fixed="${esc(k)}" value="${esc(f)}" maxlength="64" placeholder="${s.source?'如 Store01':'整表固定值'}" aria-label="${esc(k)} 固定值" ${lockField}>`:''}`;
     return `<tr class="${missing?'miss':''}"><td>${esc(k)}${req?'<span class="req">＊</span>':''}${s.either.includes(k)?'<small> 至少一项</small>':''}</td><td>${col}</td><td${!constant&&!has&&j>=0?' data-example="'+j+'"':''}>${esc(constant?'按平台保留':j===-1?'按行核对两列':has?f||'待填写':current.examples[j]||'—')}</td></tr>`;
-  }).join('')}</tbody></table></div>${photoMapping(current,plan,freeze)}${ignored.length?`<details><summary>忽略 ${ignored.length} 列 · 展开核对</summary><p>${esc(ignored.join('　 / 　'))}</p></details>`:''}`:''}`;
-  const setup=photoImport(fixed)+`<div class="split">${navigation}<section class="pile"><article class="panel pad pile">${header}${detail}</article>${warning}</section></div>`;
+  }).join('')}</tbody></table></div>${ignored.length?`<details><summary>忽略 ${ignored.length} 列 · 展开核对</summary><p>${esc(ignored.join('　 / 　'))}</p></details>`:''}`:''}`;
+  const candidate=styleCandidate();
+  const simple=(!inspectFirst||desktopStudio)&&!fixed&&info.length===1&&!issues.length&&partial.length&&!fieldQuestion();
+  const setup=(candidate||simple?'':photoImport(fixed))+`<div class="split">${navigation}<section class="pile"><article class="panel pad pile">${header}${detail}</article>${warning}</section></div>`;
   if(oneGoodsQuestion()){
     return `<section class="quickGoods"><div class="title"><div><h1>只需确认「货号」</h1>
       <p>${esc(current.sheetLabel||current.label)}　·　${fmt(current.rows)} 条。已识别 SKU、颜色和尺码，确认后继续整理。</p>
@@ -303,11 +320,29 @@ function mapping(){
       <details id="mapOptions"><summary>批次、图片与更多设置</summary>
       <div class="btns">${btn('apply',icon('tune')+'读取列规则')}${btn('pick',icon('plus')+'添加文件')}</div>${setup}</details>`;
   }
+  if(candidate){
+    const field=colName(candidate.index+current.offset+1);
+    return `<section class="quickGoods"><div class="title"><div><h1>已识别为商品报表</h1><p>${esc(current.sheetLabel||current.label)} · ${fmt(current.rows)} 行</p></div></div>
+      <section class="fieldQuestion"><div><strong>同一款换颜色或尺码，${field} 列「货号/款号」还一样吗？</strong>
+      <p>原表没有明确的 SKU，不用补选。确认同款共用编号后可按款整理。拿不准时可以先看原表，销售和价格不会一起导入。</p></div>
+      <div class="btns">${btn('useStyleNumber','一样，用它整理款图','primary','data-part="'+id+'"')}
+      ${simple?btn('check','先看原表和图片'):''}</div></section></section>
+      ${photoImport(fixed)}
+      <details id="mapOptions"><summary>调整识别结果或清洗其他资料</summary>${title}${setup}</details>`;
+  }
+  if(simple){
+    return `<section class="quickGoods"><div class="title"><div><h1>已识别为${esc(s.title)}</h1>
+      <p>${fmt(current.rows)} 行 · 缺少${esc(current.missing.join('、'))}。无需补选，缺资料的记录先留在待核区。</p></div>${check}</div></section>
+      ${photoImport(fixed)}
+      <details id="mapOptions"><summary>调整识别结果或清洗其他资料</summary>${title}${setup}</details>`;
+  }
   return title+questionPanel()+setup;
 }
 async function updatePlan(id,args){
+  const stayOpen=$('mapOptions')?.open;
   const x=await rpc('plan',{id,...args});
   batch.plans[id]=x.plan;batch.info=batch.info.map(i=>i.id===id?x.row:i);render();
+  if(stayOpen&&$('mapOptions'))$('mapOptions').open=true;
 }
 async function load(files,demo=false,example='',office=null){
   if((batch.demo||demo||example)&&hasInput())return toast('请先退出当前批次。示例和自己的资料需要分开整理。');
@@ -342,6 +377,14 @@ async function load(files,demo=false,example='',office=null){
     batch.requirePhotos=false;
   const confirmedOffice=office&&!office.legacy&&batch.info.length===files.length&&batch.info.every(i=>
     i.locked&&i.scope===batch.scope&&selected(i.id)?.use&&selected(i.id).table===i.locked&&catalog[i.locked]?.zone==='common');
+  // 首页单张商品列表有明确款号时直接查看。只有「货号/款号」时仍需核实含义。
+  const product=data.info.length===1&&selected(batch.part)?.localProduct;
+  if(product&&!add&&!demo&&!example&&!office&&!library&&(desktopStudio||!inspectFirst)&&
+    !data.info[0].errors.length&&!data.info[0].skipped?.length&&!data.info[0].merges&&validBatch()){
+    close();
+    try{return await check()}
+    catch(err){if(!err?.cancelled){batch.result=null;render()}throw err}
+  }
   const quick=!add&&!inspectFirst&&!library&&!demo&&(!example||example==='DEMO-JK001'||example==='DEMO-K17')&&
     validBatch()&&(example==='DEMO-K17'||confirmedOffice||canPreviewDirectly(batch.info,batch.plans,catalog,batch.media));
   if(quick){
@@ -355,7 +398,7 @@ async function load(files,demo=false,example='',office=null){
   }
   close();render();window.scrollTo(0,0);
 }
-function options(extra={}){return {scope:batch.scope,day:batch.day,edits:batch.edits,rules:batch.rules,attach:batch.attach,links:batch.links,photoChoices:batch.photoChoices,bareView:batch.bareView,requirePhotos:batch.requirePhotos,...extra}}
+function options(extra={}){return {reviewMissing:true,scope:batch.scope,day:batch.day,edits:batch.edits,rules:batch.rules,attach:batch.attach,links:batch.links,photoChoices:batch.photoChoices,bareView:batch.bareView,requirePhotos:batch.requirePhotos,...extra}}
 function locateField(){
   if($('mapOptions'))$('mapOptions').open=true;
   const p=selected(batch.part);
@@ -370,13 +413,13 @@ function locateField(){
 async function check(instant=false){
   if(!validBatch()){
     if($('mapOptions'))return locateField();
-    const first=batch.info.find(i=>selected(i.id).use&&(i.errors.length||i.scope&&i.scope!==batch.scope));
+    const first=batch.info.find(i=>selected(i.id).use&&blockedSheet(i));
     if(first){batch.part=first.id;render();window.scrollTo(0,0)}
     locateField();
     return toast(first?'请核对这张表的列名和示例。':'请勾选至少一张表的「本批使用」。');
   }
   batch.result=await rpc('check',{options:options()},'正在核对编号、口径和重复行');
-  batch.tab=batch.result.stats.hold?'hold':batch.result.binding.unbound&&!batch.demo?'unbound':'all';batch.page=0;batch.filter='';batch.q='';batch.active=null;
+  batch.tab=batch.result.stats.hold?'hold':batch.result.binding.unbound&&!batch.demo?'unbound':styleMerges().only?'ok':'all';batch.page=0;batch.filter='';batch.q='';batch.active=null;
   batch.zone=Object.keys(batch.result.zones).includes('common')?'common':Object.keys(batch.result.zones)[0];
   dirty=false;batch.card=0;batch.instant=instant;batch.receipt=null;
   go(instant?nextPreviewStep(batch.result):3);
@@ -478,33 +521,76 @@ function reconciliationNotice(result){
     x.amountDiff&&x.amountDiff!=='0'?'金额不平':'',x.scopeConflict?'归属冲突':''].filter(Boolean);
   return notice('业务对账仍有 '+a.total+' 组待核。首组'+details.join('、')+'。请商品运营核对 '+x.refs.slice(0,2).join(' 与 ')+'，完整来源见 Excel「业务对账」。',true);
 }
+// 只复用清洗已确认的归并关系。每次重算更换结果对象，原行修正、排除或撤销后不沿用旧分组。
+const mergeCache=new WeakMap();
+function styleMerges(){
+  const result=batch.result;
+  if(mergeCache.has(result))return mergeCache.get(result);
+  const groups=new Map();
+  let count=0;
+  if(result.stats.dupe){
+    for(const r of result.rows){
+      if(r.table!=='D05'||r.status!=='dupe'||!r.duplicateOf)continue;
+      if(!groups.has(r.duplicateOf))groups.set(r.duplicateOf,[r.duplicateOf]);
+      groups.get(r.duplicateOf).push(r.id);count++;
+    }
+  }
+  const view={groups,count,only:count>0&&result.sources.every(x=>x.table==='D05')};
+  mergeCache.set(result,view);
+  return view;
+}
+function styleSourceBar(r){
+  const ids=styleMerges().groups.get(r.duplicateOf||r.id);
+  if(!ids)return '';
+  const i=ids.indexOf(r.id);
+  const turn=(label,j)=>btn('styleSource',label,'small',ids[j]?'data-row="'+ids[j]+'"':'disabled');
+  return `<div class="line sameStyle"><strong>同款原行　${fmt(i+1)} / ${fmt(ids.length)}</strong>
+    <div class="group">${turn('上一条',i-1)}${turn('下一条',i+1)}</div></div>`;
+}
 function review(){
   if(batch.media.only)return libraryPhotos(true);
   const stats=batch.result.stats;
   const left=batch.result.binding.unbound;
-  return `<div class="title"><div><h1>${stats.hold?fmt(stats.hold)+' 条记录需要核对':left?fmt(left)+' 条还没配上款':'检查整理结果'}</h1><p>${stats.hold?'选中一行，对照原表后保存修正。也可以先下载可用记录。':left?'缺少对应关系时可以先留空。确认款号后，再点「找款并确认」。':'可以点开记录核对来源，再下载结果。'}</p></div><div class="btns">
+  const merge=styleMerges();
+  const tabLabels=merge.only?{...types,all:'全部原行',ok:'可用款',dupe:'已合并'}:types;
+  const incomplete=batch.info.filter(i=>selected(i.id).use&&i.missing?.length);
+  const onlyMissing=incomplete.length===1&&batch.result.sources.length===1&&stats.hold===stats.read;
+  return `<div class="title"><div><h1>${merge.only&&!stats.hold?'已按款号整理为 '+fmt(stats.ok)+' 款':onlyMissing?'已读取 '+fmt(stats.read)+' 行原表':stats.hold?fmt(stats.hold)+' 条记录需要核对':left?fmt(left)+' 条还没配上款':'检查整理结果'}</h1><p>${merge.only&&!stats.hold?'原表 '+fmt(stats.read)+' 行，'+fmt(merge.groups.size)+' 个款号有多条记录，已自动合并。可在右侧切换同款原行。':onlyMissing?'可以直接查看已有内容，无需逐行补填。补齐原表后重新导入即可。':stats.hold?'选中一行，对照原表后保存修正。也可以先下载可用记录。':left?'缺少对应关系时可以先留空。确认款号后，再点「找款并确认」。':'可以点开记录核对来源，再下载结果。'}</p></div><div class="btns">
     ${btn('profile',icon('table')+'字段概况')}${batch.rules.length||batch.result.sources.some(x=>meta.lexicon[x.table])?btn('dict',icon('swap')+'批量对照'):''}${btn('delivery','查看交付 '+icon('arrow'),'primary big')}</div></div>
+    ${merge.count&&(!merge.only||stats.hold)?notice('已自动合并 '+fmt(merge.groups.size)+' 个款号下的同款记录，原行仍可查看。'):''}
+    ${incomplete.map(i=>notice(summaryName(selected(i.id).table)+' · 还缺少或未确认'+i.missing.join('、')+'。缺项可以留空，待核行不计入可用记录。')).join('')}
     ${reconciliationNotice(batch.result)}${tagEntry()}${bindingPanel()}${photoStrip()}
-    <div class="stats">${['all','hold','ok','dupe','skip'].map(t=>btn('tab',`<b>${t==='hold'&&batch.result.reconciliation?.total?'逐行待核':types[t]}</b><strong>${fmt(t==='all'?stats.read:stats[t])}</strong>`,'stat '+(t==='hold'&&stats.hold?'attn ':'')+(batch.tab===t?'on':''),`data-tab="${t}"`)).join('')}</div>
+    <div class="stats">${['all','hold','ok','dupe','skip'].map(t=>btn('tab',`<b>${t==='hold'&&batch.result.reconciliation?.total?'逐行待核':tabLabels[t]}</b><strong>${fmt(t==='all'?stats.read:stats[t])}</strong>`,'stat '+(t==='hold'&&stats.hold?'attn ':'')+(batch.tab===t?'on':''),`data-tab="${t}"`)).join('')}</div>
     <div class="strip">${stats.notes?btn('notes','含提示 '+stats.notes+' 条',batch.tab==='notes'?'soft small':'link'):''}${stats.edited?btn('changes','人工处理 '+stats.edited+' 条',batch.tab==='edited'?'soft small':'link'):''}
     <span class="spacer"></span>${btn('progress',icon('clock',15)+'核对进度','small')}${batch.undo.length?btn('undo',icon('undo',15)+'撤销','small'):''}${batch.redo.length?btn('redo',icon('redo',15)+'恢复','small'):''}</div>
     ${batch.scope==='DEMO-A'&&batch.demo&&stats.hold?`<div class="smallLine">${notice('练习提示　验货原单已确认实检 4 件，其中 3 件可复架。试着把可复架量改成 3，再保存修正。')}</div>`:''}
     <div class="work"><section class="panel">
       <div class="filters"><select id="which" ${batch.result.sources.length===1?'hidden':''} aria-label="筛选资料表">${opt('','全部资料表',batch.filter)}${batch.result.sources.map(src=>opt(src.part,src.part+' · '+summaryName(src.table),batch.filter)).join('')}</select>
-      <input type="search" id="search" value="${esc(batch.q)}" aria-label="查找记录" placeholder="搜款号、SKU 或问题"></div>
+      <input type="search" id="search" value="${esc(batch.q)}" aria-label="查找记录" placeholder="搜商品标题、款号、SKU 或问题"></div>
       <div id="issuePick">${issuePick()}</div><div class="records" id="records"></div><div id="pager" class="line pager"></div></section>
       <aside class="panel pad pile selectedRow" id="detail"></aside></div>`;
 }
+const rowTitle=r=>batch.result.reviewTitles?.get(r.id)||'';
 function filtered(){
   const q=batch.q.trim().toLowerCase();
-  return batch.result.rows.filter(r=>(!batch.ordinary||r.zone==='common')&&(!batch.filter||r.part===batch.filter)&&
-    (batch.tab==='all'||batch.tab==='unbound'&&r.unbound||batch.tab==='bound'&&r.link||batch.tab==='chosen'&&r.chosen||batch.tab==='edited'&&r.action||batch.tab==='notes'&&r.status==='ok'&&r.notes.length||r.status===batch.tab)&&
+  const byStyle=batch.tab==='ok'&&styleMerges().only;
+  const matches=batch.result.rows.filter(r=>(!batch.ordinary||r.zone==='common')&&(!batch.filter||r.part===batch.filter)&&
+    (batch.tab==='all'||batch.tab==='unbound'&&r.unbound||batch.tab==='bound'&&r.link||batch.tab==='chosen'&&r.chosen||batch.tab==='edited'&&r.action||batch.tab==='notes'&&r.status==='ok'&&r.notes.length||r.status===batch.tab||byStyle&&r.status==='dupe')&&
     (!batch.issue||(batch.tab==='unbound'?r.unbound===batch.issue:batch.tab==='hold'?r.errors.includes(batch.issue):r.notes.includes(batch.issue)))&&
-    (!q||[r.id,r.table,r.link?.款号,...Object.values(r.values),...r.errors,...r.notes].join(' ').toLowerCase().includes(q)));
+    (!q||[r.id,r.table,rowTitle(r),r.link?.款号,...Object.values(r.values),...r.errors,...r.notes].join(' ').toLowerCase().includes(q)));
+  if(!byStyle)return matches;
+  // 搜索所有商品标题。命中合并行时显示命中原行，同一款仍只占一个位置。
+  const styles=new Map();
+  for(const r of matches){
+    const id=r.duplicateOf||r.id;
+    if(!styles.has(id)||r.id===batch.active)styles.set(id,r);
+  }
+  return [...styles.values()];
 }
 function drawRows(){
   if(!queuedTask)dismissAnswer();
   clearRowPictures();
+  const merge=styleMerges();
   const found=filtered(),total=found.length, pages=Math.max(1,Math.ceil(total/pageSize));
   batch.page=Math.max(0,Math.min(batch.page,pages-1));
   const start=batch.page*pageSize;
@@ -513,18 +599,20 @@ function drawRows(){
   const current=page.find(r=>r.id===batch.active)||page[0];
   batch.active=current?.id||null;
   if(current&&current.zone!=='common'){lastTopic=null;dismissAnswer()}
-  $('records').innerHTML=page.length?`<table class="${withPhotos?'withPhotos':''}"><thead><tr>${withPhotos?'<th class="coverCell">款图</th>':''}<th>资料 / 位置</th><th>原始编号</th><th>核对事项</th><th>状态</th></tr></thead><tbody>${page.map(r=>{
-    const key=catalog[r.table].keys;
+  $('records').innerHTML=page.length?`<table class="${withPhotos?'withPhotos':''}"><thead><tr>${withPhotos?'<th class="coverCell">款图</th>':''}<th>${page.some(rowTitle)?'商品标题 / 位置':'资料 / 位置'}</th><th>原始编号</th><th>核对事项</th><th>状态</th></tr></thead><tbody>${page.map(r=>{
+    const key=catalog[r.table].keys,title=rowTitle(r);
     const identifiers=r.redacted||r.upstream?[]:[r.values.款号||r.values.开发号,r.values.SKU编码,...key.map(k=>r.values[k])].filter(Boolean);
-    const cue=r.errors.join(' · ')||r.unbound||r.notes.join(' · ')||r.action||r.steps.join(' · ')||(r.duplicateOf?'保留 '+r.duplicateOf:'已通过规则');
+    const same=merge.groups.get(r.duplicateOf||r.id);
+    const cue=same?fmt(same.length)+' 条原行合为 1 款':r.errors.join(' · ')||r.unbound||r.notes.join(' · ')||r.action||r.steps.join(' · ')||(r.duplicateOf?'保留 '+r.duplicateOf:'已通过规则');
     return `<tr data-do="select" data-row="${r.id}" tabindex="0" class="${r===current?'active':''}" aria-selected="${r===current}">
       ${withPhotos?`<td class="coverCell"><span data-cover="${r.id}">—</span></td>`:''}
-      <td><strong>${esc(summaryName(r.table))}</strong><small class="mono">${r.id}</small></td>
+      <td>${title?`<strong class="rowTitle" title="${esc(title)}">${esc(title)}</strong>`:`<strong>${esc(summaryName(r.table))}</strong>`}
+        <small class="mono">${title?`<span class="rowSource">${esc(summaryName(r.table))} · </span>`:''}${r.id}</small></td>
       <td>${esc([...new Set(identifiers)].slice(0,2).join(' / ').slice(0,60)||'—')}</td><td>${esc(cue.slice(0,55))}</td>
-      <td>${r.unbound?badge(r.blocked?'归属冲突':'未配款','warn'):badge(types[r.status],r.status==='ok'?'':r.status==='hold'?'warn':'gray')}</td></tr>`;
+      <td>${r.unbound?badge(r.blocked?'归属冲突':'未配款','warn'):badge(same&&r.status==='dupe'?(merge.only&&batch.tab==='ok'?'可用':'已合并'):types[r.status],r.status==='ok'?'':r.status==='hold'?'warn':'gray')}</td></tr>`;
   }).join('')}</tbody></table>`:empty(batch.tab==='hold'&&!batch.result.stats.hold?'没有待核行':'没有匹配的记录','切换分类或调整筛选条件。');
   $('pager').hidden=pages<=1;
-  $('pager').innerHTML=pages<=1?'':`<span>${types[batch.tab]} ${fmt(total)} 条</span><div class="group">${btn('prev','上一页','small',batch.page?'':'disabled')}<span>${batch.page+1} / ${pages}</span>${btn('next','下一页','small',batch.page<pages-1?'':'disabled')}</div>`;
+  $('pager').innerHTML=pages<=1?'':`<span>${merge.only&&batch.tab==='ok'?'可用款':merge.only&&batch.tab==='dupe'?'已合并':types[batch.tab]} ${fmt(total)} ${merge.only&&batch.tab==='ok'?'款':'条'}</span><div class="group">${btn('prev','上一页','small',batch.page?'':'disabled')}<span>${batch.page+1} / ${pages}</span>${btn('next','下一页','small',batch.page<pages-1?'':'disabled')}</div>`;
   $('detail').innerHTML=current?detail(current):`<h3>本批核对结果</h3>${notice('已计入 '+batch.result.stats.read+' 条，所有行都有去向。')}<p class="hint">交付时只把可用行写入标准表。重复、待核及人工排除行留在逐行核对中。</p>`;
   dirty=false;
   if(withPhotos)requestCompare({mode:'rows',active:batch.active,rows:page.map(r=>r.id)});
@@ -532,7 +620,7 @@ function drawRows(){
 function detail(r){
   const s=catalog[r.table],file=batch.info.find(i=>i.id===r.part),viewOnly=r.frozen||r.skip;
   const action=batch.edits[r.id];
-  const issues=[...r.errors,...r.notes,...(r.duplicateOf?['已与 '+r.duplicateOf+' 折叠，只保留一次。']:[])];
+  const issues=[...r.errors,...r.notes,...(r.duplicateOf&&r.table!=='D05'?['已与 '+r.duplicateOf+' 折叠，只保留一次。']:[])];
   const siblings=r.group?batch.result.rows.filter(x=>x.group===r.group&&x.id!==r.id):[];
   // 未导出的可选列默认收好。主标识、待修信息和设计原话始终可见。
   const source=batch.plans[r.part],visible=[],extra=[];
@@ -552,6 +640,8 @@ function detail(r){
   const fields=form(visible)+(extra.length&&!viewOnly?
     `<details class="moreCells"><summary>其他选填项 · ${extra.length} 项未提供，无需补齐</summary>${form(extra)}</details>`:'');
   return `<div class="line"><h3>${esc(s.title)}</h3>${badge(zones[r.zone],r.zone==='common'?'':'warn')}</div>
+    ${styleSourceBar(r)}
+    ${rowTitle(r)?`<div class="productTitle"><span class="hint">商品标题</span><strong>${esc(rowTitle(r))}</strong></div>`:''}
     <div><strong class="mono">${r.id}</strong><p class="hint">${esc(file.label)}${file.sheetLabel?'　·　'+esc(file.sheetLabel):''}　·　${file.scope?'序号 ':'第 '}${r.line}${file.scope?'':' 行'}${file.layout?.type==='sizes'?' · '+esc(r.values.尺码||'')+' 码':''}</p></div>
     ${issues.length?notice(issues.join('　/　'),!!r.errors.length):''}
     ${rowPlates(r)}
@@ -739,12 +829,27 @@ async function operate(el){
   if(op==='explainField')return say('先别把货号当成款号','请从商品档案导出款号与 SKU 对应表。若原表另有真实款号列，可直接选那一列。',[['查看来源列',locateField]]);
   if(op==='sampleNext'||op==='samplePrev')return sampleStep(op==='sampleNext'?1:-1);
   if(op==='compareOpen'||op==='rowPlate'&&dirty)return openCompare(el.dataset.ref);
+  if(op==='galleryStep')return galleryStep(+i);
   if(op==='compareTurn')return turnCompare(+i);
   if(dirty&&!['plateZoom','edit','skip','help','close','revert','resources','resourcesPage','template','sample','caseBook','photoDemo','licenses'].includes(op)&&!discard())return;
   if(photoOps.has(op))return photoOperate(op,el);
   if(op.startsWith('lib'))return libOperate(op,el);
   if(op.startsWith('match')||op.startsWith('vision'))return matchOperate(op,el);
   switch(op){
+    case 'useStyleNumber':{
+      const choice=styleCandidate();
+      if(!choice||el.dataset.part!==batch.part||busy)return;
+      const {sheet,index}=choice;
+      const prev=selected(sheet.id);
+      if(prev.table!=='D05')await updatePlan(sheet.id,{detect:true,header:prev.header,table:'D05'});
+      const p=structuredClone(selected(sheet.id));
+      if(p.table!=='D05'||p.header!==prev.header||p.photos?.[index])return;
+      p.map.款号=index;
+      await updatePlan(sheet.id,{plan:p});
+      // 已确认整款编号后直接进入只读核对。不能推断图片类型，也不代替用户保存。
+      if(validBatch())return check();
+      window.scrollTo(0,0);return;
+    }
     case 'departmentSheets':return departmentSheets();
     case 'downloadSheet':{
       if(typeof GALAXY_FORMS==='undefined')return;
@@ -774,13 +879,15 @@ async function operate(el){
     case 'guess':return updatePlan(batch.part,{detect:true});
     case 'confirmFields':{
       const p=structuredClone(selected(batch.part));delete p.confirm;await updatePlan(batch.part,{plan:p});
-      const next=batch.info.find(i=>selected(i.id).use&&i.errors.length);
+      const next=batch.info.find(i=>selected(i.id).use&&blockedSheet(i));
       if(next&&next.id!==batch.part){batch.part=next.id;render()}
       return toast('已确认本表。'+(next?'请继续核对提示。':'可以开始清洗。'));
     }
     case 'apply':return $('recipe').click();
     case 'save':return saveRecipe();
-    case 'check':return check();
+    case 'check':return el.getAttribute('aria-controls')==='mapOptions'?locateField():check();
+    case 'assignTags':case 'designerMap':case 'designerTemplate':case 'designerReset':case 'designerCollect':
+    case 'leaveDesigner':case 'backDesigner':case 'designerTag':case 'designerWeb':case 'designerWebZip':case 'designerSheet':case 'designerZip':return designerAction(op,+i);
     case 'styleTags':return startTags();
     case 'unlock':
       if(batch.tagEdits.size||batch.undo.length||batch.redo.length||Object.keys(batch.edits).length||batch.photoChoices.length||Object.keys(batch.attach).length||Object.keys(batch.links).length){
@@ -809,6 +916,11 @@ async function operate(el){
       batch.filter='';batch.issue='';batch.q='';batch.active=null;batch.page=0;render();return;
     case 'prev':case 'next':batch.page+=op==='next'?1:-1;batch.active=null;drawRows();return;
     case 'select':batch.active=row;drawRows();if(innerWidth<=860)$('detail').scrollIntoView({block:'start'});return;
+    case 'styleSource':
+      if(batch.tab==='ok'&&styleMerges().only&&!batch.filter&&!batch.q.trim()){
+        batch.active=row;drawRows();return;
+      }
+      // 目标原行可能在当前搜索或状态范围以外，按原始位置打开。
     case 'jump':batch.ordinary=false;batch.issue='';batch.tab='all';batch.filter='';batch.q='';batch.active=row;batch.page=Math.floor(batch.result.rows.findIndex(r=>r.id===row)/pageSize);go(3);$('detail').scrollIntoView({block:'nearest'});return;
     case 'edit':case 'skip':case 'revert':return edit(op);
     case 'undo':case 'redo':if(batch[op].length)return commit(batch[op].at(-1),op);return;
@@ -829,6 +941,7 @@ async function operate(el){
 async function change(e){
   const el=e.target,id=batch.part;
   if(busy)return;
+  if(el.id==='designerFile'||el.id==='designerResults')return designerFiles(el);
   if(el.id==='inspectFirst'){inspectFirst=el.checked;return}
   if(el.id==='queryImg'||el.id==='remLink'||el.id==='selectCue')return matchChange(el);
   if(el.dataset.choice||el.id==='libIndex')return libChange(el);
@@ -868,11 +981,6 @@ async function change(e){
     p.use=el.checked;
     const scopes=batch.info.filter(i=>i.scope&&(i.id===id?p.use:selected(i.id).use)).map(i=>i.scope);
     if(scopes.length&&!library)batch.scope=scopes[0];
-    return updatePlan(id,{plan:p});
-  }
-  if(el.dataset.angle!==undefined){
-    p.photos??={};
-    if(el.value)p.photos[el.dataset.angle]=el.value;else delete p.photos[el.dataset.angle];
     return updatePlan(id,{plan:p});
   }
   if(el.dataset.map){
@@ -986,5 +1094,20 @@ window.addEventListener('beforeunload',e=>{
 });
 window.addEventListener('pagehide',()=>{clearRowPictures();releasePhotos();plateURLs.forEach(url=>URL.revokeObjectURL(url));worker?.terminate();if(workerSrc)URL.revokeObjectURL(workerSrc)});
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
-init().catch(error);
+const initialized=init();
+initialized.catch(error);
+if(desktopStudio){
+  // 只接受同一窗口传来的本次选择。即使用户在工作台内已有未保存的批次也不会替换或混入文件。
+  window.acceptLocalBatch=async files=>{
+    await initialized;
+    if(busy||walking||hasInput()||library||batch.step!==1||document.querySelector('dialog[open]')){
+      return 'retained';
+    }
+    const before=inspectFirst;
+    inspectFirst=true;
+    try{await receiveFiles(files)}
+    catch(e){error(e)}
+    finally{inspectFirst=before;if($('inspectFirst'))$('inspectFirst').checked=before}
+  };
+}
 })();

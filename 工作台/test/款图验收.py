@@ -113,7 +113,7 @@ def test(play, args, tmp):
         expected = {key: ['00127', i] if i < 5 else ['00082', 4] for i, key in enumerate(hashes)}
         click('exercise')
         wait('#tableKind')
-        assert el('#tableKind').input_value() == 'D05' and el('[data-angle]').count() == 5
+        assert el('#tableKind').input_value() == 'D05' and el('[data-angle],#extraImageCol,#extraImageType').count() == 0
         check()
         click('gallery')
         pictures(5)
@@ -296,19 +296,19 @@ def test(play, args, tmp):
             path = tmp / ('item.' + fmt)
             path.write_bytes(base64.b64decode(data))
             formats.append(path)
-        table.write_text('款号,主图,工艺细节图\n00127,item.jpeg,item.webp', encoding='utf8')
+        table.write_text('款号,正面平铺图,工艺细节图\n00127,item.jpeg,item.webp', encoding='utf8')
         rights=tmp/'格式演练授权.csv'
         rights.write_text('素材代号,授权版次,文件版本,授权依据,用途,权限范围,到期日,款号,文件摘要\n'+'\n'.join(
             f'D{i},V1,V1,SYNTH,内部预览,内部预览,2099-01-01,00127,{sha256(f.read_bytes()).hexdigest()}' for i,f in enumerate(formats)),encoding='utf-8-sig')
         imported([table, *formats,rights])
-        el('[data-angle="1"]').select_option(label='正面平铺图')
+        assert el('[data-angle],#extraImageCol,#extraImageType').count()==0
         check()
         click('gallery')
         pictures(2)
         click('close')
         delivery()
         verified_index(package('formats.zip'), {sha256(f.read_bytes()).hexdigest(): ['00127', i * 2] for i, f in enumerate(formats)})
-        print('PASS JPEG / WebP、表内文件名、手动角度对应')
+        print('PASS JPEG / WebP、表内文件名、按明确列名自动识别类型')
 
         start()
         table.write_text('款号\n00127', encoding='utf8')

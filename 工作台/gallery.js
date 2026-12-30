@@ -208,26 +208,16 @@ function photoImport(fixed){
   if(!choices.length&&!count&&!placements)return '';
   const auto=!!(count||choices.some(i=>selected(i.id).table==='D05'||i.pictures||Object.keys(selected(i.id).photos||{}).length));
   return `<section class="panel photoLine"><div><h3>款式图片　<span class="hint">${bytesText(bytes)} · 本批</span></h3>
-    <p>${count||placements?`表内 ${fmt(placements)} 处图片，另选 ${fmt(count)} 张${ignored?'，忽略 '+fmt(ignored)+' 个非图片条目':''}。`:`每款最多 ${meta.maxPerStyle} 张，不必填满。正反可合可分，细节最多 ${meta.detailLimit} 张。`}${choices.length?'':library?.styles?'独立款图按库内款号核对。':!count&&placements?'原表图片只作对照。':'请先选商品色码表或款式图片表。'}</p></div>
+    <p>${count||placements?`表内 ${fmt(placements)} 处图片，另选 ${fmt(count)} 张${ignored?'，忽略 '+fmt(ignored)+' 个非图片条目':''}。`:`每款最多 ${meta.maxPerStyle} 张，不必填满。正反可合可分，细节最多 ${meta.detailLimit} 张。`}${choices.length?(count||placements?'能确定类型的图片自动整理，其余留待核对。':''):library?.styles?'独立款图按库内款号核对。':!count&&placements?'原表图片只作对照。':'请先选商品色码表或款式图片表。'}</p></div>
     <div class="btns">${count?bareOption():''}${!auto?`<label class="toggle"><input type="checkbox" id="requirePhotos" ${batch.requirePhotos?'checked':''} ${fixed?'disabled':''}>核对缺图</label>`:''}
       ${batch.demo?'':btn('folder',icon('folder')+'添加图片文件夹','small')+(fixed?btn('photos','补图','small'):'')}</div>${has?'<div id="sheetImages" aria-live="polite"><p class="hint">正在读取本表图片…</p></div>':''}</section>`;
-}
-function photoMapping(current,plan,freeze){
-  if(!['B02','D05'].includes(plan.table)||current.locked)return '';
-  const known=Object.keys(plan.photos||{}).length,anchors=current.anchors;
-  const choices=current.labels.map((label,i)=>({i,label})).filter(x=>x.label&&!Object.values(plan.map).includes(x.i));
-  if(!choices.length)return '';
-  const needs=anchors.some(i=>!plan.photos?.[i]&&current.labels[i]);
-  return `<details class="angleMap" ${known||needs||plan.table==='D05'?'open':''}><summary>图片列 · ${known?'已识别 '+known+' 列':needs?'请确认图片类型':'可选'}</summary>
-    <p class="hint">表格里有图或文件名时，核对原列对应的类型。独立图片按文件名配款。</p>
-    <div class="angleCols">${choices.map(({i,label})=>`<label class="stack">${colName(i+current.offset+1)} · ${esc(label)}
-      <select data-angle="${i}" aria-label="${esc(label)} 图片类型" ${freeze}>${opt('',anchors.includes(i)?'有图 · 请选择类型':'非图片列',plan.photos?.[i]||'')}${viewOptions(plan.photos?.[i])}</select></label>`).join('')}</div></details>`;
 }
 function photoStrip(){
   const pics=batch.result.photos;
   if(!pics)return '';
   const s=pics.stats;
-  return `<section class="panel photoLine"><div><h3>款图核对　${fmt(s.photos)} 张　<span class="hint">${fmt(s.styles)} 款</span></h3>
+  const embedded=batch.info.reduce((n,i)=>n+(selected(i.id).use&&['D05','B02'].includes(selected(i.id).table)?i.pictures:0),0);
+  return `<section class="panel photoLine"><div><h3>${embedded?'原表有图 '+fmt(embedded)+' 处':'款图核对'}　已确认 ${fmt(s.photos)} 张　<span class="hint">${fmt(s.styles)} 款</span></h3>
     <p>已配图 ${fmt(s.ready)} 款　缺图 ${fmt(s.missing)} 款　待核 ${fmt(s.review)} 款${s.unmatched?'　未配款 '+fmt(s.unmatched)+' 处':''}${s.duplicates?'　折叠同图 '+fmt(s.duplicates)+' 次':''}</p>${s.rightsPending?'<p class="hint">'+fmt(s.rightsPending)+' 张图片授权待核。请在交付表「逐图授权」登记，随原表重新导入。</p>':''}</div>
     <div class="btns">${batch.demo?'':btn('folder','补图片文件夹','small')+btn('photos','补图','small')}${pics.issues.length?btn('photoIssues','看问题 '+fmt(pics.issues.length),'small'):''}${s.styles?btn('gallery','按款看图 '+icon('arrow',15),'small soft'):''}${btn('visionHome','看图找款'+(pics.unassigned?' · '+fmt(pics.unassigned):''),'small '+(pics.unassigned?'primary':'soft'))}</div></section>`;
 }

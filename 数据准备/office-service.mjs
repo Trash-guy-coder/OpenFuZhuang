@@ -1,3 +1,5 @@
+import {createReadStream} from 'node:fs';
+import {studioShelf,shelfLimit} from './studio-store.mjs';
 import {createServer} from 'node:http';
 import {randomBytes} from 'node:crypto';
 import {readFile,lstat} from 'node:fs/promises';
@@ -72,7 +74,11 @@ export async function createOffice({preset,driver,localEnv,root=home(),launch=op
   }):null;
   const erp=prep?createErp({prep,clock,launch,onAuthorized,...(!useLocal?{env:{},vault:null}:{}),...erpOptions}):null;
   // 仅桌面版可打开同包内的固定页面。页面不接收文件路径、会话凭据或原表。
-  const studioPage=fileURLToPath(new URL('../工作台.html',import.meta.url));
+  // 源码目录优先使用含部门清单的构建产物，免安装包中它的固定名称是工作台.html。
+  const built=prep&&await lstat(new URL('../工作台/build.mjs',import.meta.url)).then(f=>f.isFile(),()=>false)&&
+    await lstat(new URL('../OpenFuZhuang.html',import.meta.url)).then(f=>f.isFile(),()=>false);
+  const studioPage=fileURLToPath(new URL(built?'../OpenFuZhuang.html':'../工作台.html',import.meta.url));
+  let studioActive=false;
   const hasStudio=async()=>!!prep&&await lstat(studioPage).then(f=>f.isFile(),()=>false);
   const session=code();
   let plan,output,connection,active,state='idle',hint='',authUrl='',progress,old=await previous(root);
@@ -155,11 +161,14 @@ export async function createOffice({preset,driver,localEnv,root=home(),launch=op
         designLimit:uploadLimit('xlsx',true),designHint,reportLimit,reportHint}}:{}),
       old:old?{scope:old.scope,tables:old.tables}:null};
     if(single&&o.action==='state')return info();
+    if(single&&o.action==='studioActive'&&studioActive&&prep){
+      resetTimeout();return {ok:true};
+    }
     if(single&&o.action==='openStudio'&&prep){
       check(state==='idle'&&!active&&!choosingFolder&&!checkingFolder,'请先完成当前操作。');
       check(await hasStudio(),'未找到离线工作台，请重新完整解压 openfuzhuang.zip。');
-      try{await launch(studioPage)}catch{throw new IntakeError('请检查 Chrome 或 Edge 能否打开本机 HTML 文件。')}
-      return {opened:true};
+      studioActive=true;resetTimeout();
+      return {opened:true,embedded:true};
     }
     if(o.action==='visible'&&(single||only(o,['action','fullscreen'])&&typeof o.fullscreen==='boolean')){
       const notify=onVisible;onVisible=undefined;
@@ -293,12 +302,51 @@ export async function createOffice({preset,driver,localEnv,root=home(),launch=op
       }
       picker?.close();
       const panel=createPicker({driver,source,teamId:d.id,clock,reset:resetTimeout,openWecom,
+        allowDocument:!prep?.bound,
+        onWorkbook:prep&&source==='dingtalk'&&driver.dingWorkbook?async(item,signal,sheet)=>{
+          let file;
+          try{file=await driver.dingWorkbook(item,signal,sheet?.key)}
+          catch(e){
+            if(signal.aborted||e instanceof IntakeError)throw e;
+            throw new IntakeError(sheet?'读取所选工作表时出错，请核对工具版本和工作表大小。':'钉钉表格导出未完成，请检查连接及本机临时目录。');
+          }
+          signal.throwIfAborted();
+          const {ext,bytes}=file;
+          check(!closed&&state==='picking'&&picker===panel&&selected===source,'本次选表已结束。');
+          resetTimeout();
+          const standalone=!prep.bound&&d.id==='team8',task=!!prep.bound||standalone;
+          let view,auth,missing;
+          const onMissingRows=counts=>{missing=counts};
+          try{
+            if(standalone)await prep.run({type:'designStart'},destination);
+            if(task)view=await prep.file(ext,bytes,onMissingRows);
+            else{
+              auth=await erp.run({type:'offline',source:'local'},destination);
+              view=await erp.localFile('local',ext,bytes,onMissingRows);
+            }
+            signal.throwIfAborted();
+          }catch(e){
+            if(standalone)prep.forget();
+            signal.throwIfAborted();
+            if(missing&&e instanceof IntakeError){
+              check(!closed&&picker===panel&&state==='picking'&&selected===source,'本次选表已结束。');
+              resetTimeout();
+              return {missing:{...missing,design:d.id==='team8'}};
+            }
+            if(e instanceof IntakeError)throw e;
+            throw new IntakeError('已收到钉钉表格，但本机预览失败。请核对表头和数据行。');
+          }
+          panel.close();picker=undefined;state='idle';resetTimeout();
+          return {task,view,auth,title:sheet?item.title+' / '+sheet.title+'（仅单表显示值）':item.title};
+        }:undefined,
         onRead:(current,approval)=>{
+          const doc=source==='dingtalk'&&!prep?.bound&&!current.file&&current.tables.length===1&&
+            current.tables[0].source===source&&current.tables[0].document===true;
           check(!closed&&state==='picking'&&picker===panel&&!panel.signal.aborted&&selected===source&&
-            current.file?.source===source&&current.department===d.id,'本次选表已结束。');
+            (doc||current.file?.source===source&&current.department===d.id),'本次选表已结束。');
           state='idle';begin('reading',async opts=>{
             const result=await receiveArchive(current,approval,driver,opts);
-            if(prep&&!closed&&(prep.bound||result.design))await prep.online(result,d.id,source);
+            if(prep&&!doc&&!closed&&(prep.bound||result.design))await prep.online(result,d.id,source);
             return result;
           });
           panel.close();picker=undefined;
@@ -381,7 +429,13 @@ export async function createOffice({preset,driver,localEnv,root=home(),launch=op
     }
     check(!closed&&!active&&!choosingFolder&&!checkingFolder&&state==='idle'&&prep.bound,'请在当前部门任务中选择本机文件。');
     resetTimeout();return prep.file(ext,bytes);
-  }:null,()=>!!prep?.designSource);
+  }:null,()=>!!prep?.designSource,prep?{
+    page:studioPage,ready:()=>studioActive&&!closed,
+    shelf:bytes=>{
+      check(studioActive&&!closed,'请从桌面首页进入款式库。');
+      resetTimeout();return studioShelf(root,bytes);
+    }
+  }:null);
   const {address}=page;
   resetTimeout();
   if(autoLaunch){
@@ -392,30 +446,41 @@ export async function createOffice({preset,driver,localEnv,root=home(),launch=op
 }
 
 // 两种页面共用本机访问限制，各自只注册本页允许的操作，凭据每次启动重新生成。
-export async function serveLocalPage(assets,action,taskFile=null,designSource=()=>false){
+export async function serveLocalPage(assets,action,taskFile=null,designSource=()=>false,studio=null){
   const ticket=code()+code();
   let origin,closed=false;
   let uploading=false;
   const server=createServer({maxHeaderSize:4096,headersTimeout:10000,requestTimeout:taskFile?600000:15000},async(req,res)=>{
     function reply(code,type,body){
-      res.writeHead(code,{'Content-Type':type.startsWith('image/')?type:type+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+      res.writeHead(code,{'Content-Type':type.startsWith('image/')||type==='application/octet-stream'?type:type+'; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
         'Cross-Origin-Resource-Policy':'same-origin','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY',
-        'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"});
+        'Content-Security-Policy':(studio?"frame-src 'self'; ":"")+"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"});
       res.end(body);
     }
     const reject=(code=403)=>reply(code,'application/json','{"error":"本次确认已失效，请重新打开。"}');
     if(closed||req.socket.remoteAddress!=='127.0.0.1'||'http://'+req.headers.host!==origin)return reject();
     if(req.method==='GET'&&assets.has(req.url))return reply(200,...assets.get(req.url));
+    if(studio&&req.method==='GET'&&req.url==='/studio'){
+      if(!studio.ready()||req.headers['sec-fetch-site']!=='same-origin'||req.headers['sec-fetch-dest']!=='iframe')return reject();
+      const stream=createReadStream(studio.page);
+      stream.on('error',()=>res.destroy());
+      res.on('close',()=>stream.destroy());
+      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
+        'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Cross-Origin-Resource-Policy':'same-origin',
+        'X-Frame-Options':'SAMEORIGIN','Content-Security-Policy':"frame-ancestors 'self'; frame-src 'none'; connect-src 'none'"});
+      return stream.pipe(res);
+    }
+    const shelf=studio&&req.url==='/studio-shelf'&&studio.ready();
     const upload=taskFile&&uploadRoute.exec(req.url);
-    if(req.method!=='POST'||req.url!=='/local'&&!upload||req.headers.origin!==origin||req.headers['x-office-session']!==ticket||
-       req.headers['content-type']!==(upload?'application/octet-stream':'application/json')||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reject();
+    if(req.method!=='POST'||req.url!=='/local'&&!upload&&!shelf||req.headers.origin!==origin||req.headers['x-office-session']!==ticket||
+       req.headers['content-type']!==(upload||shelf?'application/octet-stream':'application/json')||(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'))return reject();
     const design=upload&&(upload[1]==='match-xlsx'||upload[1]==='xlsx'&&designSource());
-    const limit=upload?uploadLimit(upload[1],design):65536;
+    const limit=shelf?shelfLimit:upload?uploadLimit(upload[1],design):65536;
     const report=upload&&largeReport(upload[1],design);
     const tooBig=()=>reply(413,'application/json',JSON.stringify({error:design?designHint:report?reportHint:'内容超过 '+(limit>=1048576?limit/1048576+' MiB':'64 KiB')+'，请分批处理。'}));
     if(Number(req.headers['content-length'])>limit)return tooBig();
-    if(upload&&uploading)return reply(409,'application/json','{"error":"正在读取另一份文件，请稍后再试。"}');
-    if(upload)uploading=true;
+    if((upload||shelf)&&uploading)return reply(409,'application/json','{"error":"正在读取另一份文件，请稍后再试。"}');
+    if(upload||shelf)uploading=true;
     const raw=[];let size=0;
     try{
       if(report&&!(Number(req.headers['content-length'])<=memoryThreshold)){
@@ -432,11 +497,15 @@ export async function serveLocalPage(assets,action,taskFile=null,designSource=()
         raw.push(chunk);
       }
       const bytes=Buffer.concat(raw,size);raw.length=0;
+      if(shelf){
+        const value=await studio.shelf(bytes);
+        return value instanceof Uint8Array?reply(200,'application/octet-stream',value):reply(200,'application/json',JSON.stringify({value}));
+      }
       const result=upload?await taskFile(upload[1],bytes):await action(JSON.parse(bytes.toString('utf8')));
       reply(200,'application/json',JSON.stringify(result));
     }catch(e){
       reply(400,'application/json',JSON.stringify({error:safeError(e)}));
-    }finally{if(upload)uploading=false}
+    }finally{if(upload||shelf)uploading=false}
   });
   server.keepAliveTimeout=1000;
   await new Promise((ok,fail)=>{

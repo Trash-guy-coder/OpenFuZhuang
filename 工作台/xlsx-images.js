@@ -94,9 +94,9 @@ function makeXlsxReader(cat,{XLSX},streams,cellValue){
       }
     }});
   }
-  async function read(blob,code,cellLinks){
+  async function read(blob,code,cellLinks,onMissingRows){
     const book=await streams.archive(blob,true,code);
-    const parts=[],skipped=[],sheets=[],strings=[],formats=[],custom=new Map();
+    const short=[],parts=[],skipped=[],sheets=[],strings=[],formats=[],custom=new Map();
     const built=XLSX.SSF.get_table(),wb='xl/workbook.xml';
     const refs=await book.rels(wb);
     let mode=false,inXfs=false,shared=null,inText=false,phon=0,cells=0,placements=0;
@@ -231,7 +231,13 @@ function makeXlsxReader(cat,{XLSX},streams,cellValue){
           row=null;
         }
       }},false,label+' · 提取表格');
-      if(data.length<2){skipped.push(label+'没有明细');continue}
+      if(data.length<2){
+        if(onMissingRows){
+          const count=data[0]?.c.filter(v=>typeof v==='string'?v.trim()!=='':v!=null).length||0;
+          short.push({rows:count?1:0,cells:count});
+        }
+        skipped.push(label+'没有明细');continue;
+      }
       cells+=(width-start)*data.length;
       assert(cells<=limits.cells,'工作簿超过 300 万个单元格，请拆分。');
       for(const r of data){
@@ -260,6 +266,9 @@ function makeXlsxReader(cat,{XLSX},streams,cellValue){
       if(cellLinks)cellLinks.set(data,{hidden:(n,col)=>!!hiddenCols[col+start]||(heights.get(n)??(defaultHidden?0:defaultHeight))===0});
       parts.push({data,pics,encoding:'Excel',format:'XLSX',sheet,offset:start,sheetLabel:safeLabel(name)||'工作表 '+sheet,merges,lastMergeRow});
     }
+    // 完成全部可见表的结构检查后只报告数量。隐藏表、图表页、异常文件不能当作空表。
+    if(!parts.length&&short.length)onMissingRows?.({sheets:short.length,
+      rows:short.reduce((n,x)=>n+x.rows,0),cells:short.reduce((n,x)=>n+x.cells,0)});
     assert(parts.length,'没有可读取的可见明细表，请检查表头。');
     return {parts,skipped};
   }

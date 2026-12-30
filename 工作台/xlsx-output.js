@@ -37,7 +37,7 @@ function createReviewWorkbook(fflate,notify=()=>{},writeChunk){
   const relationships=lines=>decl+'<Relationships xmlns="'+rel+'">'+lines.map(([kind,target],i)=>
     '<Relationship Id="rId'+(i+1)+'" Type="'+doc+'/'+kind+'" Target="'+target+'"/>').join('')+'</Relationships>';
   // 每个位置直接对应一行，重复的图片对象只存一份。关系和名称由程序生成，不复用原工作簿的外部路径。
-  function drawPictures(number,pictures){
+  function drawPictures(number,pictures,box){
     const nsDrawing='http://schemas.openxmlformats.org/drawingml/2006/';
     const refs=[],seen=new Map(),name='drawing'+number+'.xml';
     drawings.push(name);
@@ -58,11 +58,11 @@ function createReviewWorkbook(fflate,notify=()=>{},writeChunk){
     let xml=decl+'<xdr:wsDr xmlns:xdr="'+nsDrawing+'spreadsheetDrawing" xmlns:a="'+nsDrawing+'main" xmlns:r="'+doc+'">';
     let i=0;
     for(const {row,column,image} of pictures){
-      const scale=108/Math.max(image.width,image.height);
+      const scale=(box-12)/Math.max(image.width,image.height);
       const w=Math.max(1,Math.round(image.width*scale)),h=Math.max(1,Math.round(image.height*scale));
       const extent=' cx="'+(w*9525)+'" cy="'+(h*9525)+'"';
-      xml+='<xdr:oneCellAnchor><xdr:from><xdr:col>'+(column-1)+'</xdr:col><xdr:colOff>'+Math.floor((120-w)/2)*9525+'</xdr:colOff>'+
-        '<xdr:row>'+(row-1)+'</xdr:row><xdr:rowOff>'+Math.floor((120-h)/2)*9525+'</xdr:rowOff></xdr:from><xdr:ext'+extent+'/>'+
+      xml+='<xdr:oneCellAnchor><xdr:from><xdr:col>'+(column-1)+'</xdr:col><xdr:colOff>'+Math.floor((box-w)/2)*9525+'</xdr:colOff>'+
+        '<xdr:row>'+(row-1)+'</xdr:row><xdr:rowOff>'+Math.floor((box-h)/2)*9525+'</xdr:rowOff></xdr:from><xdr:ext'+extent+'/>'+
         '<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="'+(++i)+'" name="Picture '+i+'"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>'+
         '<xdr:blipFill><a:blip r:embed="rId'+seen.get(image)+'"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>'+
         '<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext'+extent+'/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>'+
@@ -72,7 +72,7 @@ function createReviewWorkbook(fflate,notify=()=>{},writeChunk){
     write(xml+'</xdr:wsDr>');
   }
   // 出口只接受程序生成的表名和行号。只写工作簿内部定位，不创建外链或公式。
-  function sheet(name,rows,widths=[],links=[],stylePicker=false,asText=[],pictures=[]){
+  function sheet(name,rows,widths=[],links=[],stylePicker=false,asText=[],pictures=[],tagLayout=false){
     const header=rows[0],max=header.length,lead=name==='使用说明';
     const photoRows=new Set(),positions=new Set();
     for(const {row,column,image} of pictures){
@@ -83,6 +83,7 @@ function createReviewWorkbook(fflate,notify=()=>{},writeChunk){
         throw Error('工作表图片或行列位置有误。');
       photoRows.add(row);positions.add(row+'/'+column);
     }
+    const box=tagLayout?180:120;
     const wrapped=lead||name==='问题汇总';
     const template=stylePicker==='template';
     const numbering=name==='编号核对'&&header.at(-1)==='核对标识';
@@ -103,14 +104,14 @@ function createReviewWorkbook(fflate,notify=()=>{},writeChunk){
     names.push({name,count:rows.length});
     const flush=file('xl/worksheets/sheet'+names.length+'.xml');
     let xml=decl+'<worksheet xmlns="'+ns+'"><dimension ref="'+range+'"/><sheetViews><sheetView workbookViewId="0">'+
-      (lead?'':'<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>')+'</sheetView></sheetViews>'+
+      (lead?'':tagLayout?'<pane xSplit="1" ySplit="1" topLeftCell="B2" activePane="bottomRight" state="frozen"/>':'<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>')+'</sheetView></sheetViews>'+
       '<sheetFormatPr defaultRowHeight="20"/><cols>'+header.map((v,i)=>{
         const w=widths[i]||(/原因|摘要|口径|答复|任务|解释|原话/.test(v)?40:21);
         return '<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"'+(template&&i<2||numbering&&[10,11,12].includes(i)||asText.includes(i)?' style="4"':(stylePicker===true||numbering)&&i===header.length-1?' hidden="1"':'')+'/>';
       }).join('')+'</cols><sheetData>';
     for(let i=0;i<rows.length;i++){
       const row=rows[i],n=i+1;
-      let height=photoRows.has(n)?90:0;
+      let height=photoRows.has(n)?box*.75:tagLayout&&i?55:0;
       if(wrapped&&i){
         const lines=row.reduce((m,v,j)=>{
           const len=String(v??'').replace(/[^\u0000-\u007f]/g,'XX').length;
@@ -123,7 +124,7 @@ function createReviewWorkbook(fflate,notify=()=>{},writeChunk){
         const v=row[j];
         if(v==null||v==='')continue;
         const addr=cols[j]+n;
-        const style=!i?' s="1"':places.size&&places.has(addr)?' s="2"':wrapped?' s="3"':'';
+        const style=!i?' s="1"':places.size&&places.has(addr)?' s="2"':wrapped||tagLayout?' s="3"':'';
         if(typeof v==='number')xml+='<c r="'+addr+'"'+style+'><v>'+v+'</v></c>';
         else xml+='<c r="'+addr+'"'+style+' t="inlineStr"><is><t xml:space="preserve">'+clean(v)+'</t></is></c>';
       }
@@ -137,9 +138,11 @@ function createReviewWorkbook(fflate,notify=()=>{},writeChunk){
       '<hyperlink ref="'+ref+'" location="'+clean(location)+'"/>').join('')+'</hyperlinks>':'';
     // 只写固定枚举。允许 WPS 或 Excel 用顿号输入多项，交回时会再次校验。
     const menu=stylePicker?'<dataValidations count="1"><dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="0" promptTitle="款式标签" prompt="下拉选择，多个特征用顿号隔开" sqref="E2:E'+(template?180001:rows.length)+'"><formula1>"基础款,图案款,质感款,结构款"</formula1></dataValidation></dataValidations>':'';
+    const rolePicker=stylePicker===true&&name==='打标任务'&&header[3]==='款式角色'?
+      menu.replace('count="1"','count="2"').replace('</dataValidations>','<dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="D2:D'+rows.length+'"><formula1>"引流款,动销款,利润款"</formula1></dataValidation></dataValidations>'):menu;
     const drawing=pictures.length?'<drawing xmlns:r="'+doc+'" r:id="rId1"/>':'';
-    flush(xml+'</sheetData>'+(!lead&&rows.length>1?'<autoFilter ref="'+range+'"/>':'')+menu+anchors+drawing+'</worksheet>');
-    if(pictures.length)drawPictures(names.length,pictures);
+    flush(xml+'</sheetData>'+(!lead&&rows.length>1?'<autoFilter ref="'+range+'"/>':'')+rolePicker+anchors+drawing+'</worksheet>');
+    if(pictures.length)drawPictures(names.length,pictures,box);
   }
   function finish(){
     const lengths=new Map(names.map(({name,count})=>[name,count]));
@@ -206,6 +209,37 @@ function createReviewWorkbook(fflate,notify=()=>{},writeChunk){
     if(writeChunk){writeChunk(result);return}
     return result;
   }
-  return {sheet,finish};
+  // 设计师任务保留 D、E 两列供填写，任务校验仍在隐藏的最后一列。每个款号只占一行。
+  function tagSheet(rows,widths,photos,task=false){
+    const limit=6,at=task?5:3;
+    if(rows.length!==photos.length+1)throw Error('图片与打标款数不一致。');
+    const count=photos.reduce((n,p)=>Math.max(n,Math.min(limit,p.images.length)),1);
+    const titles=Array.from({length:count},(_,i)=>'款图 '+(i+1));
+    const main=[],extra=[],more=[['款号','图片序号',...titles]];
+    const data=rows.map((raw,i)=>{
+      const cells=raw.slice();
+      if(!i){cells.splice(at,0,...titles);return cells}
+      const {images,note}=photos[i-1],slots=Array(count).fill('');
+      if(!images.length)slots[0]=note||'暂无图片';
+      const hint=[images.length>limit?'另有 '+(images.length-limit)+' 张见「更多款图」':'',images.length&&note].filter(Boolean).join('，');
+      if(hint){
+        if(task)cells[2]+=' · '+hint;
+        else cells[5]=[cells[5],hint].filter(Boolean).join(' · ');
+      }
+      cells.splice(at,0,...slots);
+      for(let j=0;j<images.length;j++){
+        if(j<limit)main.push({row:i+1,column:at+j+1,image:images[j]});
+        else{
+          if(j%limit===0)more.push([raw[0],(j+1)+'–'+Math.min(images.length,j+limit),...Array(limit).fill('')]);
+          extra.push({row:more.length,column:3+j%limit,image:images[j]});
+        }
+      }
+      return cells;
+    });
+    const sizes=widths.slice();sizes.splice(at,0,...Array(count).fill(27));
+    sheet(task?'打标任务':'款式打标',data,sizes,[],task,[0],main,true);
+    if(extra.length)sheet('更多款图',more,[24,16,...Array(limit).fill(27)],[],false,[0],extra,true);
+  }
+  return {sheet,tagSheet,finish};
 }
 if(typeof module!=='undefined')module.exports={createReviewWorkbook};

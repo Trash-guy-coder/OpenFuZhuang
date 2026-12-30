@@ -167,3 +167,9 @@ dialog#tagRoom{position:fixed;inset:0;margin:0;padding:0;border:0;border-radius:
 @media(max-width:359px){.tagger .tgActions button,.tagger .tgHint,.tagger .tgHint .tgText{font-size:11px}.tagger .tgRoles .tgChoice{gap:4px;font-size:13px}}
 @media(prefers-reduced-motion:reduce){.tagger *{transition:none!important}}
 .tagger h1[tabindex="-1"]:focus{outline:none}
+
+.tagger .tgRail{display:flex;min-width:0;align-items:center;justify-content:center;gap:6px}
+.tagger .tgRail:has(.tgThumbs:empty){display:none}
+.tagger .tgRail>button{flex:none;padding:4px;width:28px;font-size:22px}
+.tagger .tgRail .tgThumbs button{min-width:0}
+.tagger .tgMeta{overflow-wrap:anywhere}

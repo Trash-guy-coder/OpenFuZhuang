@@ -1,6 +1,15 @@
 // 固定官方地址。禁止重定向、记录凭证或回显接口正文。
 export class IntakeError extends Error {}
 export function check(ok,msg){if(!ok)throw new IntakeError(msg)}
+// dws 在明确成功的回执上也会给出 error: {}。仅处理最外层的空占位，
+// 不改变业务数据、子表、其他平台或失败回执，后续仍须核对完整性与分页。
+export function officeReadReply(source,reply){
+  if(source!=='dingtalk'||reply?.success!==true||reply.status!=='success'||reply.ok===false||
+    reply.warning||reply.partial||reply.partialSuccess||reply.partial_success||reply.truncated||
+    reply.complete===false||reply.errors?.length)return reply;
+  const {error,...rest}=reply;
+  return error&&typeof error==='object'&&!Array.isArray(error)&&Object.keys(error).length===0?rest:reply;
+}
 export const asText=id=>String(id===null||id===undefined?'':id).trim();
 export async function request(fetcher,url,options) {
   const u=new URL(url);

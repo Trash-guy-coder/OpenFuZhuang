@@ -62,6 +62,14 @@ lines.push(await get('assistant.js'),await get('registry.js'),await get('metrics
 lines.push('const GALAXY_REFERENCES='+await get('模型/参照.json')+';');
 lines.push('const GALAXY_PHOTO_SCHEMA='+JSON.stringify(JSON.parse(await get('款式图片.schema.json')))+';');
 lines.push('const GALAXY_DB='+JSON.stringify(JSON.parse(db))+';\nconst GALAXY_DEMO='+JSON.stringify(demo)+';',await get('worker.js'));
+import {foldDesign,designerField,styleField} from '../数据准备/design-fields.mjs';
+// 与部门派单共用列名规则。只内联这三个纯函数，不加载联网工具或设计批次。
+lines.splice(-1,0,'const designFields=(()=>{const foldDesign='+foldDesign+';return {designerField:'+designerField+',styleField:'+styleField+'}})();');
+const designerUI={css:await get('tagger.css'),license:await get('../LICENSE'),
+  script:(await get('tagging.js'))+'\n;\n'+(await get('tagger.js'))};
+if(/<\/script/i.test(designerUI.script))throw Error('打标网页不能内嵌结束标签。');
+new vm.Script(designerUI.script,{filename:'designer-task.js'});
+lines.splice(-1,0,'const DESIGNER_UI='+JSON.stringify(designerUI)+';',await get('designer-web.js'));
 const worker=lines.join('\n;\n');
 const notices=[];
 for(const file of ['ort.LICENSE','bge.LICENSE','clip.LICENSE','ort.NOTICE'])notices.push(file+'\n'+await get('模型/'+file));

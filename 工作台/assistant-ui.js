@@ -71,6 +71,19 @@ function taskGuard(){
   if(dirty){toast('请先保存当前行的修正，再提问。');return false}
   return true;
 }
+// “货号/款号”可能指整款，也可能是一个色码。仅在单一普通商品表上提问，不能自动认定。
+function styleCandidate(){
+  if(batch.step!==2||batch.result||batch.info.length!==1||batch.demo||library)return;
+  const sheet=batch.info[0],p=selected(sheet.id);
+  if(sheet.locked||sheet.scope||sheet.skipped?.length||!p?.use||p.table&&p.table!=='D05'&&!(p.localProduct&&p.table==='B02')||
+     Object.hasOwn(p.map,'款号')||p.amb?.length||p.confirm)return;
+  const headers=sheet.labels.map(x=>x.trim().replaceAll('／','/'));
+  const index=headers.indexOf('货号/款号');
+  if(index<0||index!==headers.lastIndexOf('货号/款号')||p.photos?.[index]||
+     !headers.some(x=>/主图|款图|商品图/.test(x))||
+     headers.some(x=>/sku|^(?:款号|商品款号|款式编码|款式编号|规格编码|单品编码)$/i.test(x)))return;
+  return {sheet,index};
+}
 function fieldQuestion(){
   if(batch.step!==2||batch.result||batch.media.only)return null;
   const sheet=batch.info.find(s=>s.id===batch.part),p=selected(batch.part);
@@ -117,7 +130,7 @@ async function answerField(el){
   control.value=String(i);
   if(control.value!==String(i))return;
   await change({target:control});
-  const next=batch.info.find(s=>selected(s.id).use&&(s.errors.length||s.scope&&s.scope!==batch.scope));
+  const next=batch.info.find(s=>selected(s.id).use&&blockedSheet(s));
   if(next){
     batch.part=next.id;render();
     return toast('已按你的选择对应「'+q.field+'」。请继续看下一处。');

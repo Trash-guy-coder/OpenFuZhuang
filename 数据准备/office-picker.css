@@ -44,3 +44,19 @@ input{width:17px;height:17px;accent-color:#235bc8}
 .ledgerRow input{flex:none;margin:0}
 .ledgerRow:has(input:disabled){color:#626c79}
 .confirm .primary:disabled{cursor:not-allowed}
+
+#dingSearch{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+#dingWord{min-width:0;width:auto;height:auto;min-height:44px;flex:1 1 220px;font:inherit;border:1px solid #c5d3e6;padding:9px 12px;border-radius:8px}
+#dingTools p{font-size:13px;line-height:1.75;color:#526580;margin:9px 0 18px}
+#dingManual{background:none;border:0;padding:0;color:#1451cf;margin:0 0 18px}
+#dingManual:hover{text-decoration:underline}
+#dingTools p{margin-bottom:8px}
+
+.cards [data-format=sheet] .icon{background:#e7f7ee;color:#08733c}
+.cards [data-format=aitable] .icon{background:#edf1ff;color:#3c52c6}
+.cards [data-format=folder] .icon{background:#fff2da;color:#805018}
+.cards button:disabled{cursor:default;opacity:.67}
+#up{color:#1451cf}
+
+#missingRows{border:1px solid #b9d4fa;border-radius:12px;background:#f4f8ff;padding:16px 18px;margin:16px 0;color:#183a67}
+#missingRows p{margin:6px 0 0;line-height:1.75;font-size:14px}

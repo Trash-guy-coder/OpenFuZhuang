@@ -319,7 +319,7 @@ async function chooseMock(driver,{ledger,source='feishu',teamId='team8'}={}){
   let result;
   const picker=createPicker({driver,ledger,source,teamId,reset:()=>{},onRead:(plan,approval)=>{result={plan,approval}}});
   const go=(action,extra)=>picker.action({action,...extra});
-  const list=await go('list',{mode:'recent'}),scope=await go('choose',{id:list.files[0].id});
+  const list=await go('list',{mode:source==='dingtalk'?'documents':'recent'}),scope=await go('choose',{id:list.files[0].id});
   return {scope,close:()=>picker.close(),async approve(o){
     await go('confirm',{id:scope.id,download:false,...o});return result;
   }};

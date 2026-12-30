@@ -7,6 +7,7 @@ from playwright.sync_api import sync_playwright, expect
 
 cli=argparse.ArgumentParser(description=__doc__)
 cli.add_argument('release',type=Path,help='本机打包生成的公开附件目录')
+cli.add_argument('--browser',choices=['chrome','msedge'],default='chrome')
 cli.add_argument('--shot',type=Path,help='将已遮挡路径的首页截图写入本机文件')
 args=cli.parse_args()
 if sys.platform!='win32' or not __debug__:cli.error('请使用 Windows，保持 Python 断言开启。')
@@ -17,7 +18,6 @@ import {createOffice} from './数据准备/office-service.mjs';
 import {exercise} from './数据准备/office-batch.mjs';
 import {desktopInstance,launchDesktop} from './数据准备/office-window.mjs';
 import {platforms} from './数据准备/office-cli.mjs';
-import {resolve} from 'node:path';
 const instance=await desktopInstance();
 if(!instance)throw Error('测试窗口冲突');
 const {driver}=exercise();
@@ -25,7 +25,7 @@ driver.providers=()=>Object.fromEntries(Object.entries(platforms).map(([k,p])=>[
 const desktop=await launchDesktop({instance,
   start:async address=>{console.log(address);return {activate:async()=>{}}},openLocal:async()=>{throw Error()},
   createOffice:o=>createOffice({...o,root:process.argv[1],driver,launch:async file=>{
-    if(file!==resolve('工作台.html'))throw Error();
+    throw Error('不应打开外部页面');
   },selectFolder:async()=>null})
 });
 """
@@ -65,36 +65,65 @@ def verify(tmp,browser):
         origin=address.split('/#')[0].rstrip('/')
         tab.route('**/*',lambda r:r.continue_() if r.request.url.startswith(origin+'/') else r.abort())
         tab.goto(address)
-        expect(tab.locator('#openStudio')).to_be_visible()
+        expect(tab.locator('#connect-local')).to_be_visible()
         assert '#' not in tab.url
         for w in (320,375,768,1024,1280):
             tab.set_viewport_size({'width':w,'height':854})
-            expect(tab.locator('#openStudio')).to_be_visible()
+            expect(tab.locator('#connect-local')).to_be_visible()
             assert tab.evaluate("document.documentElement.scrollWidth<=innerWidth+1"),w
-            assert tab.locator('#openStudio').evaluate("el=>el.getBoundingClientRect().right<=innerWidth+1"),w
+            assert tab.locator('#connect-local').evaluate("el=>el.getBoundingClientRect().right<=innerWidth+1"),w
         second=launch(root,env)
         assert second.returncode==0 and '已请求置前' in second.stdout.decode('utf8','replace'),'重复启动失败'
         print('PASS 无系统 Node.js，中文及空格目录，双击原版 CMD 后复用同一窗口')
         if args.shot:
             tab.evaluate('document.fonts.ready')
             tab.screenshot(path=args.shot,animations='disabled',full_page=True,mask=[tab.locator('#savePath')],mask_color='#e8eef5')
+        expect(tab.locator('.localSources button:visible')).to_have_count(1)
+        choosers=[]
+        tab.on('filechooser',lambda fc:choosers.append(fc))
+        tab.locator('#connect-local').click()
+        expect(tab.locator('#erpLocalPick')).to_be_visible()
+        assert not choosers
         tab.locator('#openStudio').click()
-        expect(tab.locator('#notice')).to_contain_text('多表整理与款式库')
-        studio=browser.new_page()
-        studio.context.set_offline(True)
-        studio.goto((app/'工作台.html').as_uri())
+        expect(tab.locator('#studioDialog')).to_be_visible()
+        studio=tab.frame_locator('#studioFrame')
+        assert len(tab.context.pages)==1
         # 模拟刚打开就选部门，页首只在导入区就绪后才能点击。
         studio.locator('[data-do=departmentSheets]:visible').first.click(timeout=65000)
         expect(studio.locator('#dropzone')).to_be_visible()
         expect(studio.locator('#openShelf')).to_be_visible()
         expect(studio.locator('dialog[open] [data-do=downloadSheet]')).to_have_count(14)
-        studio.keyboard.press('Escape')
+        tab.keyboard.press('Escape')
         expect(studio.locator('dialog[open]')).to_have_count(0)
+        studio.locator('#openShelf').click()
+        expect(studio.locator('dialog[open]')).to_contain_text('Windows')
+        studio.locator('[data-do=libCreate]').click()
+        studio.locator('#libScope').fill('演练窗口')
+        for name in ['libPass','libRepeat']:studio.locator('#'+name).fill('exercise-sample-123')
+        studio.locator('[data-do=libUnlock]').click()
+        expect(studio.locator('.openBar')).to_be_visible()
+        assert (tmp/'本机模拟/款式库/styles.sqlite').is_file()
+        studio.locator('[data-do=libLock]').first.click()
+        expect(studio.locator('.openBar')).to_have_count(0)
+        studio.locator('#openShelf').click()
+        expect(studio.locator('#libScope')).to_have_value('演练窗口')
+        studio.locator('#libPass').fill('exercise-sample-123')
+        studio.locator('[data-do=libUnlock]').click()
+        expect(studio.locator('.openBar')).to_be_visible()
+        studio.locator('[data-do=libLock]').first.click()
+        expect(studio.locator('.openBar')).to_have_count(0)
+        print('PASS 内置运行时创建本机款式库，锁定并解锁')
         studio.locator('[data-do="caseTry"]:visible').first.click()
         studio.locator('[data-step="4"][aria-current="step"]').wait_for(timeout=65000)
         expect(studio.locator('.delivery .headcount')).to_have_text('6')
         print('PASS 固定离线入口，断网运行内置示例至 6 行结果')
-        studio.close()
+        tab.locator('#studioBack').click()
+        tab.locator('#openStudio').click()
+        expect(studio.locator('.delivery .headcount')).to_have_text('6')
+        assert len(tab.context.pages)==1
+        tab.locator('#studioBack').click()
+        tab.locator('#erpBack').click()
+        expect(tab.locator('#connect-local')).to_be_visible()
         tab.locator('#close').click()
         tab.close()
     finally:
@@ -117,6 +146,6 @@ def verify(tmp,browser):
     print('PASS 顶层唯一启动器，断网可用部门清单、款式库入口、打标、样表和图文资料')
 
 with TemporaryDirectory(prefix='ofz-portable-',ignore_cleanup_errors=True) as temp,sync_playwright() as pl:
-    b=pl.chromium.launch(channel='chrome',headless=True)
+    b=pl.chromium.launch(channel=args.browser,headless=True)
     try:verify(Path(temp).resolve(),b)
     finally:b.close()

@@ -155,3 +155,13 @@ input[type=checkbox]{accent-color:var(--t)}
 .delivery button:not(.primary){border-color:#92b4df}
 .delivery button:not(.primary):hover{background:#1a5097}
 .gxHeader[inert] button{opacity:.48}
+
+/* 各步骤和表格使用同一外框，展开明细时只滚动内容。 */
+html{scrollbar-gutter:stable both-edges;--work-width:1160px;--work-gap:42px}
+@media(max-width:1019px){html{--work-gap:26px}}
+@media(max-width:760px){html{--work-gap:16px}}
+body #view.wide,body footer.wide,body .gxMast{width:min(var(--work-width),calc(100% - 2 * var(--work-gap)));max-width:var(--work-width)}
+body .wide.subnav{padding-inline:max(var(--work-gap),calc((100% - var(--work-width))/2))}
+
+@media(max-width:750px){html{scrollbar-gutter:stable}}
+@media(max-width:390px){.deptFiles{grid-template-columns:minmax(0,1fr)}}

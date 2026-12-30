@@ -190,7 +190,7 @@ function makeAlbum(cat,engine,{zip,sha,notify=()=>{}},streams,imageCheck){
             if(p.asset&&!p.issue&&p.col!==null&&/图|照片|平铺|模特|正面|反面|正背|photo|image/i.test(cat.headersOf(part,plan.header)[p.col])){
               tableImages.add(p.asset);
               offer(id+'-I'+attached.indexOf(p),p.asset,style,'',location,'未指定类型，可用看图找款确认');
-            }else report(style,'',location,'图片列未指定类型，请返回选列确认');
+            }else report(style,'',location,'无法核实图片位置或类型，请核对原表');
             continue;
           }
           if(p.issue||!p.asset){report(style,view,location,p.issue||'无法定位原图');continue}

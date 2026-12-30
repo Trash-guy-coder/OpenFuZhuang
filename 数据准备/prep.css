@@ -16,7 +16,7 @@ body.inPrep{background:#fff;color:#17263d}
 body.inPrep header{border-color:#e0e6ec;background:#fff}
 body.inPrep .brand{font-size:24px}
 body.inPrep .nav{min-height:68px}
-#prepWorkspace{margin:0 auto;width:min(1100px,calc(100% - 80px));max-width:none;padding:0 0 52px;overflow-wrap:anywhere}
+#prepWorkspace{margin:0 auto;width:var(--content-width);max-width:none;padding:0 0 52px;overflow-wrap:anywhere}
 #prepWorkspace *{min-width:0}
 #prepWorkspace button:disabled{background:#f3f4f5;color:#777e86;border-color:#e7e9eb}
 #prepWorkspace button:focus-visible,#prepWorkspace select:focus-visible{outline-offset:2px}
@@ -131,7 +131,7 @@ body.inPrep .nav{min-height:68px}
 .pSheet{padding:16px 22px}
 .pSheet:has(:checked){box-shadow:0 0 0 2px #2b66bf inset;border-radius:12px}
 @media(max-width:900px){
-  #prepWorkspace{width:calc(100% - 36px)}
+
   .pTask{gap:7px;padding-inline:14px;grid-template-columns:1.65fr 1fr repeat(4,40px) 68px 80px}
   .pMetrics{grid-template-columns:repeat(4,1fr);row-gap:16px}
   .pOverall{grid-column:1/-1}

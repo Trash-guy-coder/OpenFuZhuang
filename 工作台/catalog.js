@@ -378,7 +378,7 @@ function makeCatalog(db, kit) {
     else for(const [key,view] of Object.entries(p.photos||{})){
       const j=Number(key);
       if(!pictureTable(s.id)||part.locked||!/^(0|[1-9]\d?)$/.test(key)||!labels[j]||price.test(fold(labels[j]))||!canonicalView(view))
-        errors.push('图片列或角度无效，请重新选列');
+        errors.push('图片对应规则无效，请检查原表或重新导入本批资料');
       used.push(j);
     }
     if(new Set(used).size!==used.length)errors.push('一列不能重复用于多个目标字段');
@@ -408,7 +408,15 @@ function makeCatalog(db, kit) {
     if(p.amb?.some(k=>s.fields.includes(k)&&!all.includes(k)))errors.push('请确认多义列 · '+p.amb.filter(k=>!all.includes(k)).join('、'));
     return [...new Set(errors)];
   }
-  return {brandFields,brandField,brandProof,proofHash,parseNamedSpec,needsItemReview,tags,recordKeys:kit.recordKeys,reviewDay:kit.reviewDay,approvedAnswer:kit.approvedAnswer,reasonLabel,assert,plain,own,fold,compact,unsafeValue,unsafeNote,hasPrivate,safeLabel,codeOk,context,headersOf,examplesFor,
+  // 工作台可先看缺列的普通资料。只放行缺字段本身，逐行校验、规则保存及其他入口依然严格。
+  function missingForReview(part,p,errors=verify(part,p)){
+    const s=catalog[p?.table];
+    if(!errors.length||!p?.use||s?.zone!=='common'||part.locked||part.upstream||part.evidenceOnly||
+       p.confirm||!errors.every(x=>x.startsWith('待选 · ')))return [];
+    if(!Object.keys(p.map).length&&!(pictureTable(s.id)&&part.pics?.length))return [];
+    return errors.map(x=>x.slice('待选 · '.length));
+  }
+  return {missingForReview,brandFields,brandField,brandProof,proofHash,parseNamedSpec,needsItemReview,tags,recordKeys:kit.recordKeys,reviewDay:kit.reviewDay,approvedAnswer:kit.approvedAnswer,reasonLabel,assert,plain,own,fold,compact,unsafeValue,unsafeNote,hasPrivate,safeLabel,codeOk,context,headersOf,examplesFor,
     views,photoKinds,photoOrder,photoKind,maxPerStyle,detailLimit,photoProblem,repeatable,compatibleView,exactView,viewFor,canonicalView,legacyView,pictureTable,genericImage,catalog,zoneNames,defaults,auto,suggest,conflict,verify,reasonPair,columnIndexes};
 }
 if(typeof module!=='undefined')module.exports={makeCatalog,parseNamedSpec};

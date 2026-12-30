@@ -1,5 +1,5 @@
 // 只列出用户指定的一份多维表格文件。目录使用固定命令，禁止从单元格或响应链接继续打开其他文件。
-import {check,IntakeError} from './transport.mjs';
+import {check,IntakeError,officeReadReply} from './transport.mjs';
 const id=v=>typeof v==='string'&&/^[A-Za-z0-9_][\w.-]{0,159}$/.test(v);
 const validApp=v=>id(v)&&/^[A-Za-z0-9]+$/.test(v);
 const bad='请填写一个飞书多维表格、钉钉 AI 表格或企微智能表格的原文件链接。';
@@ -53,7 +53,7 @@ export async function discover(file,driver,signal){
     check(caps.directory&&caps.table,'飞书缺少子表目录或记录权限。请在个人连接中点「在飞书补充只读授权」，或选择单个视图。');
   }
   check(typeof driver.directory==='function',incomplete);
-  const result=await driver.directory(file,signal);
+  const result=officeReadReply(source,await driver.directory(file,signal));
   signal?.throwIfAborted();
   const wecom=source==='wecom',feishu=source==='feishu';
   let data=result;

@@ -406,6 +406,15 @@ def inspect_departments(tab,tmp,source):
 import {createOffice} from './数据准备/office-service.mjs';
 import {choiceFixture} from './数据准备/office-archive-fixture.mjs';
 const {driver}=choiceFixture();
+const list=driver.listOfficeFiles;
+driver.listOfficeFiles=async(s,team,mode,cursor,signal,word)=>{
+  if(s==='dingtalk'&&team==='设计开发'){
+    if(mode==='documents')throw Error('模拟列表异常');
+    if(mode==='search'&&word==='样衣')return list(s,team,mode,cursor,signal);
+    return {entries:[],next:'',omitted:0};
+  }
+  return list(s,team,mode,cursor,signal);
+};
 import {join} from 'node:path';
 import {mkdir} from 'node:fs/promises';
 const custom=join(process.argv[1],'测试保存 & 资料');
@@ -466,7 +475,28 @@ console.log((await createOffice({driver,full:true,autoLaunch:false,openWecom:asy
         expect(q('#brand')).to_be_hidden()
         q('[data-team="team8"]').click()
         expect(q('#picking')).to_be_visible()
-        q('#cancelPicker').click()
+        if source=='dingtalk':
+            p=q('#filePicker').locator
+            expect(p('#retryBack')).to_be_visible()
+            expect(p('#dingWord')).to_be_visible()
+            p('#dingWord').fill('无结果')
+            p('#dingWord').press('Enter')
+            expect(p('#library')).to_be_visible()
+            expect(p('#files button')).to_have_count(0)
+            p('#dingWord').fill('样衣')
+            p('#dingSearch button').click()
+            expect(p('#files')).to_contain_text('部门档案')
+            p('#files button').first.click()
+            expect(p('#scope')).to_be_visible()
+            p('#back').click()
+            expect(p('#dingWord')).to_have_value('样衣')
+            p('#dingManual').click()
+            expect(q('#brand')).to_be_visible()
+            expect(q('#allSheets')).to_be_checked()
+            expect(q('#tables select').first).to_have_value('dingtalk')
+            expect(q('#tables input').first).to_have_value('')
+            q('#showTeams').click()
+        else:q('#cancelPicker').click()
         expect(q('#teams')).to_be_visible()
         for w in (320,390,880,1280):
             tab.set_viewport_size({'width':w,'height':900})
@@ -481,9 +511,9 @@ console.log((await createOffice({driver,full:true,autoLaunch:false,openWecom:asy
         expect(p('#files')).to_contain_text('商品档案')
         white()
         expect(q('#flow [aria-current=step]')).to_have_text('选表格')
-        expect(q('#heading')).to_contain_text({'feishu':'飞书多维表格','dingtalk':'钉钉 AI 表格','wecom':'企业微信智能表格'}[source])
+        expect(q('#heading')).to_contain_text({'feishu':'飞书多维表格','dingtalk':'我的文档','wecom':'企业微信智能表格'}[source])
         assert '#' not in page.url
-        assert p('input:not([type=checkbox])').count()==0
+        assert p('input:not([type=checkbox]):visible').count()==(1 if source=='dingtalk' else 0)
         for w in (320,410,880):
             page.set_viewport_size({'width':w,'height':805})
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
@@ -515,7 +545,7 @@ console.log((await createOffice({driver,full:true,autoLaunch:false,openWecom:asy
         expect(p('#sheets details')).to_have_count(3)
         expect(q('#flow [aria-current=step]')).to_have_text('核对子表')
         p('#back').click()
-        p('[data-mode="recent"]').click()
+        p('[data-mode="documents"]' if source=='dingtalk' else '[data-mode="recent"]').click()
         expect(p('#files')).to_contain_text('商品档案')
         p('#files button').first.click()
         expect(p('#sheets')).to_contain_text('商品色码')

@@ -37,8 +37,8 @@ export function createErp({prep,launch,onAuthorized,clock=Date.now,env=process.e
   }
   function reset(){pending=null;output=null;discardLocal()}
   const reactivate=()=>Promise.resolve().then(()=>onAuthorized?.()).catch(()=>{});
-  async function loadFile(ext,bytes,received){
-    const file=await inspectErpFile(current,ext,bytes,clock,control.signal);
+  async function loadFile(ext,bytes,received,onMissingRows){
+    const file=await inspectErpFile(current,ext,bytes,clock,control.signal,onMissingRows);
     if(control.signal.aborted){file.close();control.signal.throwIfAborted()}
     if(received)file.received=received;
     local=file;
@@ -278,9 +278,9 @@ export function createErp({prep,launch,onAuthorized,clock=Date.now,env=process.e
     });
   }
   return {providers,imports,run,get busy(){return locked},
-    localFile:(vendor,ext,bytes)=>exclusive(async()=>{
+    localFile:(vendor,ext,bytes,onMissingRows)=>exclusive(async()=>{
       check(!oauth.waiting&&vendor===current&&!!current,stale);reset();
-      return loadFile(ext,bytes);
+      return loadFile(ext,bytes,undefined,onMissingRows);
     }),
     upload:(ext,bytes)=>exclusive(async()=>{
       reset();check(!oauth.waiting&&connected(),missing);

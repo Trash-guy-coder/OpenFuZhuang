@@ -14,7 +14,20 @@
 <button class="action" id="more" hidden>加载更多</button>
 <p class="foot" id="foot"></p>
 </section>
+<div id="dingTools" hidden>
+  <form id="dingSearch">
+    <input id="dingWord" type="search" placeholder="输入钉钉 AI 表格名称中的几个字" aria-label="钉钉 AI 表格名称" maxlength="64" autocomplete="off" required>
+    <button class="primary" type="submit">按表名查找</button>
+  </form>
+  <p>部门关键词和表名搜索仅查找 AI 表格。普通表格请在「我的文档」里选择。</p>
+  <button id="dingManual" type="button" hidden>改用原表链接核对子表</button>
+</div>
+
 <section id="scope" hidden>
+<div id="missingRows" role="status" hidden>
+  <strong id="missingTitle"></strong>
+  <p id="missingHelp"></p>
+</div>
 <div id="sheets" class="cards"></div>
 <div class="confirm">
 <p id="designConsent" hidden>设计人列的显示名仅在本机用于选择设计人，不读取通讯录。读取后可把未选款式交给设计经理。建议从设计初稿起增加「款式标签」列。</p>
@@ -22,7 +35,7 @@
 <label id="assetChoice"><input type="checkbox" id="download">同时保存表内图片和附件原件</label>
 <p id="ledgerNotice" hidden></p>
 <p id="scopeNotice">请确认各子表属于同一品牌，且你有权在这台电脑保存所列资料。将读取全部可读行，包括视图筛掉的行。原表保持不变。</p>
-<div class="buttons"><button id="back">重新选表</button><button id="approve" class="primary">确认全量读取并清洗</button></div>
+<div class="buttons"><button id="back">重新选表</button><button id="dingSingle" hidden>按工作表读取</button><button id="approve" class="primary">确认全量读取并清洗</button></div>
 </div>
 </section>
 <div class="buttons" id="retry" hidden>

@@ -52,14 +52,6 @@
   <div class="mainSources">
   <div class="localSources">
    <div id="quickImport"></div>
-   <button type="button" id="openStudio" hidden>
-    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-     <path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
-     <path d="M7 16l3-3 2 2 3-4 3 5M8 10h.1"/>
-    </svg>
-    <span><strong>多表整理与款式库</strong><small>批量配图、复盘或用示例试一遍</small></span>
-    <b aria-hidden="true">›</b>
-   </button>
   </div>
   <section id="officeHome" aria-label="办公协同">
   <h2 id="officeGroup" class="sourceGroup" hidden>办公协同</h2>
@@ -70,7 +62,7 @@
     </button>
     <button class="portal" id="connect-dingtalk" data-source="dingtalk" aria-label="连接钉钉">
       <img class="platformLogo" src="platform-icons/dingtalk.png" width="40" height="40" alt="" aria-hidden="true">
-      <span><strong>钉钉</strong><small>AI 表格</small></span><span class="go">连接钉钉 <b>↗</b></span>
+      <span><strong>钉钉</strong><small>表格 · AI 表格 · 文档</small></span><span class="go">连接钉钉 <b>↗</b></span>
     </button>
     <button class="portal" id="connect-wecom" data-source="wecom" aria-label="连接企业微信">
       <img class="platformLogo" src="platform-icons/wecom.png" width="40" height="40" alt="" aria-hidden="true">
@@ -194,4 +186,13 @@
   <div id="prepBusy" role="status" hidden></div>
   <div id="prepBody"></div>
 </main>
+<dialog id="studioDialog" aria-label="多表整理与款式库">
+  <div class="studioBar">
+    <button id="studioBack" type="button">← 返回首页</button>
+    <strong>多表整理与款式库</strong>
+    <small>返回保留当前批次 · 15 分钟无操作将关闭，请及时保存</small>
+  </div>
+  <div id="studioAlert" role="status" hidden></div>
+  <div id="studioHost"><p id="studioStatus" role="status">正在加载本机工作台…</p></div>
+</dialog>
 </body></html>

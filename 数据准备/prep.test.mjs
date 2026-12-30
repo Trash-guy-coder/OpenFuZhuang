@@ -544,7 +544,7 @@ for(const source of ['feishu','dingtalk','wecom'])test(source+' 模拟平台先�
   const r=await act('pickDepartment',{department:'team7',assignment});
   assert.ok(r.picker?.id);
   const pane=(action,data={})=>act('picker',{id:r.picker.id,command:{action,...data}});
-  const list=await pane('list',{mode:'recent'});
+  const list=await pane('list',{mode:source==='dingtalk'?'documents':'recent'});
   const found=await pane('choose',{id:list.files[0].id});
   assert.equal(found.tables.length,3);assert.ok(!calls.some(c=>c[1]==='records'));
   assert.ok((await prep('leave')).error);

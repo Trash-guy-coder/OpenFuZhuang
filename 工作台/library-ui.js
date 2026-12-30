@@ -35,19 +35,19 @@ function storePanel(){
 async function libLogin(mode='open'){
   const list=await rpc('libList',{},'检查本机款式库');
   const creating=['create','adopt'].includes(mode),restore=mode==='import';
-  if(!list.length&&mode==='open')return modal('开始使用款式库',`<p>这个浏览器还没有本机库。以品牌内部代号建库，可在下次导入时复用。</p>
-    <p class="hint">已有备份可用原口令恢复。更换浏览器、用户或清除网站数据后，原库可能无法直接找到。</p>
+  if(!list.length&&mode==='open')return modal('开始使用款式库',`<p>${desktopStudio?'这个 Windows 用户还没有桌面款式库。':'这个浏览器还没有本机库。'}以品牌内部代号建库，可在下次导入时复用。</p>
+    <p class="hint">${desktopStudio?'原浏览器里的库可以迁入。请先用原浏览器打开旧版，在「备份与管理」导出 .galaxy 文件，再用原口令恢复。':'已有备份可用原口令恢复。更换浏览器、用户或清除网站数据后，原库可能无法直接找到。'}</p>
     <div class="btns end">${btn('libImport','从备份恢复')}${btn('libCreate','新建款式库','primary')}</div>`);
   libMode=mode;
   const lockedScope=mode==='adopt'&&(batch.info.some(i=>i.scope)||batch.scope!=='本地批次');
   modal(restore?'恢复加密备份':creating?'新建本机款式库':'打开本机款式库',`
     ${creating?`<label class="stack">品牌代号<input id="libScope" maxlength="32" placeholder="如 青禾_春夏" autocomplete="off" value="${lockedScope?esc(batch.scope):''}" ${lockedScope?'readonly':''}></label>
-      <p class="hint">按品牌和编号体系区分。代号可在本浏览器的库列表中看到，请勿使用个人姓名、电话等信息。</p>`:
+      <p class="hint">按品牌和编号体系区分。代号可在本机库列表中看到，请勿使用个人姓名、电话等信息。</p>`:
     restore?'<label class="stack">选择原备份<input type="file" id="libRestore" accept=".galaxy"></label>':
     `<label class="stack">品牌<select id="libScope">${list.map(x=>opt(x.scope,x.scope+' · '+x.count+' 批',list[0].scope)).join('')}</select></label>`}
     <label class="stack">${creating?'设定库口令':'库口令'}<input type="password" id="libPass" maxlength="160" autocomplete="new-password" placeholder="${creating?'至少 8 个字符，建议使用长口令':'输入原库口令'}"></label>
     ${creating?`<label class="stack">重复口令<input type="password" id="libRepeat" maxlength="160" autocomplete="new-password"></label>
-      ${notice('请记好口令。无法找回或重置。数据加密保存在本浏览器，清理浏览器数据或使用无痕窗口可能丢失，需另存备份。',true)}
+      ${notice(desktopStudio?'请记好口令，无法找回。记录加密保存在当前 Windows 用户的 OpenFuZhuang-Data / 办公取数 / 款式库 中，品牌代号和批次数可见。请另存备份。':'请记好口令。无法找回或重置。数据加密保存在本浏览器，清理浏览器数据或使用无痕窗口可能丢失，需另存备份。',true)}
       ${mode==='adopt'?'<p>建库后先预览这批变化。点击确认存入才会写入业务数据。</p>':''}`:''}
     ${restore?notice('完整校验后恢复。为保护现有数据，不会覆盖同名库。'):''}
     <div class="btns end">${mode==='open'?btn('libImport','恢复备份','link'):''}${list.length&&creating&&mode!=='adopt'?btn('libEntry','已有库','link'):''}${mode==='open'?btn('libCreate','新建库','link'):''}
@@ -109,10 +109,10 @@ function libManage(){
   roomy(x.scope+' · 备份与管理',libraryNav('libManage')+`<div class="libNums"><div><b>${fmt(x.styles)}</b><small>款式</small></div><div><b>${fmt(x.count)}</b><small>当前有效记录</small></div><div><b>${fmt(x.events)}</b><small>已存批次</small></div></div>
     <p>有 ${fmt(x.vectors)} 张可用于看图找款的缩略图，${fmt(x.rules)} 份表头规则，${fmt(x.aliases)} 条已确认编号对照。</p>
     <div class="btns">${btn('libBackup',icon('download')+'加密备份','primary')}</div>
-    <p class="hint">备份包含历史批次和本地图片特征，不含原始报表或高清原图。请用原口令恢复，用另一个浏览器配置可演练恢复。</p>
+    <p class="hint">备份包含历史批次和本地图片特征，不含原始报表或高清原图。请用原口令恢复，可在另一台电脑演练恢复。</p>
     <div class="journal"><h3>累计业务资料</h3><p>导出当前款式、有效记录、未配清单、图片索引和来源。下载内容为明文，仅限经授权的内部使用。</p>
     ${btn('libJourney','累计复盘','soft',x.count?'':'disabled')}${btn('libExport','导出累计资料','soft',x.count?'':'disabled')}</div>
-    ${hasInput()?notice('清空临时批次后才能回退或删除库。'):`<details><summary>回退与删除</summary><p>回退会移除最新一批的全部变化。删除会将这个品牌库从本浏览器中移除。操作前建议先做加密备份。</p>
+    ${hasInput()?notice('清空临时批次后才能回退或删除库。'):`<details><summary>回退与删除</summary><p>回退会移除最新一批的全部变化。删除会将这个品牌库从当前本机库中移除。操作前建议先做加密备份。</p>
     <div class="btns">${btn('libUndoAsk','回退最近一批','danger',x.latest?'':'disabled')}${btn('libRemoveAsk','删除本机库','danger')}</div></details>`}`);
 }
 
@@ -209,7 +209,7 @@ async function libOperate(op,el){
       library=await rpc('libSave',{expected:libPinned,tags:tagFile(),choice:{...libChoice,confirmScope}},'核对后加密写入款式库');
       batch.saved=true;recordOutput('common');render();
       return modal('已存入 '+library.scope,`<p>当前有 ${fmt(library.styles)} 款，${fmt(library.count)} 条有效记录，${fmt(library.binding?.unbound||0)} 条未配款。当前批次 ${esc(library.latest)}。</p>
-        <p class="hint">清理浏览器数据可能会移除本机库。请在「款式库 → 备份与管理」另存加密备份，高清原图和当批资料也要单独保存。</p>`);
+        <p class="hint">${desktopStudio?'换电脑或 Windows 用户前请备份。':'清理浏览器数据可能会移除本机库。'}请在「款式库 → 备份与管理」另存加密备份，高清原图和当批资料也要单独保存。</p>`);
     }
   }
 }

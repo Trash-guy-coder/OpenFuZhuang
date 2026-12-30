@@ -57,7 +57,7 @@ export function windowArgs(address,dir,edge=false){
     throw Error('本机连接页地址无效。');
   return ['--user-data-dir='+dir,'--no-first-run','--no-default-browser-check','--disable-background-mode',
     '--disable-background-networking','--disable-sync','--disable-component-update','--disable-search-engine-choice-screen',
-    edge?'--inprivate':'--incognito','--new-window','--start-maximized',address];
+    '--disable-save-password-bubble','--start-maximized','--app='+address];
 }
 
 async function discard(root,dir){

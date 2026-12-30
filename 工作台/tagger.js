@@ -33,8 +33,11 @@ function mountStyleTagger(root,batch,settings={}){
   const labelKey=(k,t,single=false)=>btn(k,`<kbd>${k}</kbd><span>${t}</span><i>${single?'':checkIcon}</i>`,'tgChoice',`aria-keyshortcuts="${k}" aria-label="${t}" ${single?'role="radio" aria-checked="false"':'aria-pressed="false"'}`);
   const keyset=(keys,first,single)=>keys.map((t,i)=>labelKey(first+i,t,single)).join('');
   const num=n=>n.toLocaleString('zh-CN'),id=n=>String(n).padStart(2,'0');
-  const queue=[];
-  batch.cards.forEach((c,i)=>{if(c.补标原因||c.特征待核||!settings.manualOnly&&tags.eligible(c))queue.push(i)});
+  const task=settings.task,queue=[];
+  const scoped=settings.indices,localBatch=scoped?{...batch,cards:scoped.map(i=>batch.cards[i])}:batch;
+  const allowed=scoped&&new Set(localBatch.cards.map(c=>c.款号));
+  const ownEdits=()=>allowed?new Map([...edits].filter(([k])=>allowed.has(k))):edits;
+  batch.cards.forEach((c,i)=>{if(allowed&&!allowed.has(c.款号))return;if(c.补标原因||c.特征待核||!settings.manualOnly&&tags.eligible(c))queue.push(i)});
   const at=i=>batch.cards[queue[i]],n=queue.length;
   const cursor=()=>at(Math.min(pos,n-1))?.款号||'';
   let pos=Math.max(0,queue.findIndex(i=>batch.cards[i].款号===settings.cursor));
@@ -58,9 +61,9 @@ function mountStyleTagger(root,batch,settings={}){
     <div class="tgMenu" hidden>${available?btn('auto','暂停 AI 预选','','aria-pressed="true"'):''}${btn('load','读取打标进度')}${settings.agent?btn('excel','导出 Excel'):btn('save','保存打标进度')}${license?btn('license','项目与第三方许可','','aria-haspopup="dialog"'):''}<p>进度文件保留选项和当前位置，只用于同一批资料。</p></div></div>`;
   root.classList.add('tagger');
   root.innerHTML=`<div class="tgBar">
-      <div class="tgLead">${settings.close?btn('exit',back+'<span>返回清洗</span>','tgText','aria-label="返回清洗"'):'<b>GALAXY</b>'}<span class="tgSlash">/</span><h1>款式打标</h1></div>
+      <div class="tgLead">${settings.close?btn('exit',back+'<span>'+(scoped?'返回分配':'返回清洗')+'</span>','tgText','aria-label="'+(scoped?'返回分配':'返回清洗')+'"'):task?'<b>OpenFuZhuang</b>':'<b>GALAXY</b>'}<span class="tgSlash">/</span><h1>款式打标${settings.owner?" · "+plain(settings.owner):""}</h1></div>
       <div class="tgActions">${settings.pick?btn('import','导入表格','tgText'):helper?btn('relink','补看原图','tgText'):''}${menu}
-      ${settings.agent?btn('save',downloadIcon+'保存给助手','tgBlack'):btn('excel',downloadIcon+'导出 Excel','tgBlack')}</div>
+      ${task?btn('reply',downloadIcon+'下载打标结果','tgBlack'):settings.agent?btn('save',downloadIcon+'保存给助手','tgBlack'):btn('excel',downloadIcon+'导出 Excel','tgBlack')}</div>
       <input type="file" accept=".json" hidden class="tgFile"><input type="file" accept=".xlsx,.zip,.png,.jpg,.jpeg,.webp" hidden multiple class="tgExtras"></div>
     <div class="tgLayout">
       <section class="tgGallery" aria-label="款式图片">
@@ -69,7 +72,7 @@ function mountStyleTagger(root,batch,settings={}){
           <button type="button" class="tgShow" data-tag="zoom" aria-label="放大当前款图" hidden><img alt=""><span>${plus}</span></button>
           <div class="tgPicLabel"></div>
         </div>
-        <div class="tgThumbs" aria-label="切换款图"></div>
+        <div class="tgRail">${btn('prevSet','‹','','hidden aria-label="上一组图片"')}<div class="tgThumbs" aria-label="切换款图"></div>${btn('nextSet','›','','hidden aria-label="下一组图片"')}</div>
       </section>
       <section class="tgPanel" aria-label="标签选择">
         <div class="tgTrack"><div><strong class="tgPosition"></strong><span class="tgCount" aria-live="polite"></span></div>
@@ -82,9 +85,9 @@ function mountStyleTagger(root,batch,settings={}){
           <section class="tgGroup"><div><h3 id="tgRole">款式角色</h3><span class="tgRoleType">单选</span>${btn('clear','清除角色','tgClear')}</div>
             <div class="tgRoles" role="radiogroup" aria-labelledby="tgRole">${keyset(tags.roles,7,true)}</div></section>
         </div>
-        <section class="tgEnd" hidden><h2></h2><p></p>${btn('pending','继续补标 '+next,'tgBlack')}</section>
+        <section class="tgEnd" hidden><h2></h2><p></p>${btn('pending','继续补标 '+next,'tgBlack')}${task?btn('reply',downloadIcon+'下载打标结果','tgBlack'):''}</section>
         <div class="tgFoot"><div class="tgNav">${btn('v',back+'上一款 <kbd>V</kbd>','','aria-keyshortcuts="V"')}${btn('space','<span>下一款</span> <kbd>空格</kbd>'+next,'tgBlack','aria-keyshortcuts="Space"')}</div>
-        <div class="tgHint"><span></span>${btn('pending','跳到待补','tgText')}</div></div>
+        <div class="tgHint"><span></span>${task?btn('skip','跳过这款','tgText'):''}${btn('pending','跳到待补','tgText')}</div>${task?'<p class="tgDraft"></p>':''}</div>
       </section>
     </div>
     <div hidden class="tgZoom" role="dialog" aria-modal="true" aria-label="放大看图"><img alt=""><div>${btn('picPrev',back,'','aria-label="上一张"')}<b></b>${btn('picNext',next,'','aria-label="下一张"')}${btn('shrink',closeIcon,'','aria-label="关闭大图"')}</div></div>
@@ -93,7 +96,10 @@ function mountStyleTagger(root,batch,settings={}){
     const t=$('.tgMessage');t.hidden=false;t.textContent=msg;
     clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>t.hidden=true,3600);
   };
+  let offset=0,totalImages=0,repeat=0,chunk=0;
   function release(){
+    offset=totalImages=repeat=0;
+    $('[data-tag="prevSet"]').hidden=$('[data-tag="nextSet"]').hidden=true;
     clearTimeout(predictionTimer);prediction='';
     source()?.postMessage({type:'tagCancel'});
     clearTimeout(delay);token='';
@@ -115,13 +121,13 @@ function mountStyleTagger(root,batch,settings={}){
       img.alt=alt;img.src=p.src;
     }else img.removeAttribute('src');
     $('.tgShow').hidden=!p.src;$('.tgBlank').hidden=!!p.src;
-    $('.tgBlank').textContent=p.failed?'这张图暂时无法读取':'正在读取款图…';
-    $('.tgPicLabel').textContent=name+'　'+id(photo+1)+' / '+id(imgs.length);
+    $('.tgBlank').textContent=p.denied?'这张图尚未获得内部预览授权':p.failed?'这张图暂时无法读取':'正在读取款图…';
+    $('.tgPicLabel').textContent=name+'　'+id(offset+photo+1)+' / '+id(totalImages||imgs.length)+(repeat?' · 已去重 '+repeat+' 张':'');
     $$('.tgThumbs button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===photo)));
     if(!$('.tgZoom').hidden){
       const big=$('.tgZoom img');big.alt=alt;
       if(p.src)big.src=p.src;else big.removeAttribute('src');
-      $('.tgZoom b').textContent=p.src?name+'　'+(photo+1)+' / '+imgs.length:$('.tgBlank').textContent;
+      $('.tgZoom b').textContent=p.src?name+'　'+(offset+photo+1)+' / '+(totalImages||imgs.length):$('.tgBlank').textContent;
       for(const b of $$('.tgZoom [data-tag^="pic"]'))b.disabled=imgs.length<=1;
     }
   }
@@ -138,9 +144,16 @@ function mountStyleTagger(root,batch,settings={}){
     img.src=url;img.hidden=false;b.querySelector('span').hidden=true;
     img.onerror=()=>{img.hidden=true;b.querySelector('span').hidden=false};
   }
-  function pictures(c){
+  function pictures(c,from=0){
     release();
     $('.tgBlank').textContent='正在读取款图…';
+    if(task){
+      chunk=6;totalImages=c.photos.length;offset=from;
+      const pics=c.photos.slice(offset,offset+chunk).map(i=>({src:task.picture(i),name:'同款图片'}));
+      $('[data-tag="prevSet"]').hidden=!offset;
+      $('[data-tag="nextSet"]').hidden=offset+pics.length>=totalImages;
+      return startPhotos(pics,c.note||'暂无图片，可先跳过');
+    }
     if(!settings.worker){
       const pics=(c.previews||[]).filter(p=>(!p.hash||tags.allows(c,p.hash,'内部预览'))&&(matched.has(p.hash)||p.src?.startsWith('data:image/jpeg;base64,'))).map((p,i)=>({...p,key:i+1}));
       startPhotos(pics,c.有图?'点「补看原图」选择本批带图表格、图片 ZIP 或原图。':'这款暂无图片，可先跳过');
@@ -152,18 +165,25 @@ function mountStyleTagger(root,batch,settings={}){
       return;
     }
     token='tag-'+(++last)+'-'+performance.now();
-    delay=setTimeout(()=>settings.worker.postMessage({type:'tagPhoto',token,card:queue[pos],style:c.款号}),45);
+    delay=setTimeout(()=>settings.worker.postMessage({type:'tagPhoto',token,card:queue[pos],style:c.款号,offset:from}),45);
   }
   function receivePhoto({data}){
     if(!token||data.tagPhoto!==token)return;
     if(data.error)return startPhotos([],'款图读取失败，请核对本机原图。');
-    if(data.pics)return startPhotos(data.pics,data.hint);
+    if(data.pics){
+      offset=data.offset||0;totalImages=data.total||data.pics.length;repeat=data.duplicates||0;
+      if(!offset)chunk=data.pics.length;
+      $('[data-tag="prevSet"]').hidden=!offset;
+      $('[data-tag="nextSet"]').hidden=offset+data.pics.length>=totalImages;
+      return startPhotos(data.pics,data.hint);
+    }
     const i=imgs.findIndex(p=>p.key===data.key);
     if(i<0)return;
     if(data.blob){
       const url=URL.createObjectURL(data.blob);urls.add(url);
       imgs[i].src=url;thumb(i,url);
-    }else imgs[i].failed=true;
+      if(imgs[photo]?.failed&&!imgs[photo].src)return focusImage(i);
+    }else{imgs[i].failed=true;imgs[i].denied=data.denied}
     if(i===photo)focusImage(i);
   }
   function guess(i){
@@ -232,10 +252,21 @@ function mountStyleTagger(root,batch,settings={}){
     $('.tgNav').hidden=!n;
     $('.tgHint [data-tag="pending"]').hidden=all||end;
     $('.tgHint span').textContent=!n?'原表角色已保留。':(end?'可按 V 回看。':!at(pos).补标原因?'沿用原表角色。':selected(pos).role?'已选角色，可切换。':'可以先跳过。')+(settings.close?'选择已保留在本批。':settings.agent?'完成后保存给助手。':'离开前请保存进度。');
+    if(task){
+      $('[data-tag="skip"]').hidden=end;
+      $('.tgHint span').textContent=end?'按 V 可回看上一款':'1–4 选特征，7–9 选角色，空格下一款';
+      $('.tgBar [data-tag="reply"]').hidden=end;
+      for(const b of $$('[data-tag="reply"]'))b.disabled=!completed;
+    }
     if(end){
       $('.tgEnd h2').textContent=!n?'无需补标':all?'全部标完':'这轮已看完';
       $('.tgEnd p').textContent=(!n?'原表里的每款都有明确角色。':all?'已完成 '+num(completed)+' 款。':'还有 '+num(remaining)+' 款未选角色或特征待确认，未确认的建议不会写入。')+
         (settings.close?'返回清洗即可随本批交付。':settings.agent?'保存打标结果后，让助手用原批次合并。':'导出 Excel 查看全部款号。');
+      if(task){
+        $('.tgEnd p').textContent=(all?'已完成 '+num(n)+' 款。':'还有 '+num(remaining)+' 款待补。')+
+          (completed?'下载后，把结果文件发回给分配人即可。'+(all?'':'只交回已完成的款。'):'请先补标，再下载结果。');
+        $('.tgEnd [data-tag="reply"]').hidden=!completed;
+      }
       $('.tgEnd button').hidden=all;return;
     }
     const c=at(pos),v=selected(pos),s=guess(pos),r=v.review,lock=!c.补标原因;
@@ -243,7 +274,8 @@ function mountStyleTagger(root,batch,settings={}){
     const displayed=pending||v.features;
     const status=$('.tgAi');
     let title='',why='',kind='';
-    if(r?.draft){title='待确认';why='已调整预选，确认后写入';kind='draft'}
+    if(task&&c.保留特征){title='特征已保留';why='只需选款式角色';kind='original'}
+    else if(r?.draft){title='待确认';why='已调整预选，确认后写入';kind='draft'}
     else if(r){
       title='已复核';why=r.suggested.length?'AI 原建议为'+r.suggested.join('、'):'本款已人工核对';kind='reviewed';
     }else if(v.empty){title='已留空';why='本款暂不标特征，可重新选择';kind='empty'}
@@ -251,8 +283,8 @@ function mountStyleTagger(root,batch,settings={}){
     else if(c.特征来源==='原表'&&v.features.length===c.款式特征.length&&v.features.every((k,j)=>k===c.款式特征[j])){
       title='原表';why='沿用原表特征，可手动调整';kind='original';
     }else if(c.特征待核){
-      title='原表待核';
-      why=(c.特征待核原因||'特征不在四个标准标签内')+'，请手动核对后按空格确认';
+      title=task?'待确认':'原表待核';
+      why=(c.特征待核原因||'特征不在四个标准标签内')+(task?'，空格确认':'，请手动核对后按空格确认');
       kind='uncertain';
     }
     else if(v.features.length||manual.has(c.款号)){title='手动';why='已保留你的选择';kind='manual'}
@@ -269,15 +301,18 @@ function mountStyleTagger(root,batch,settings={}){
     const confirm=!!v.role&&(!!(r?.draft||s?.used)||!!(c.特征待核&&!v.resolved&&v.features.length));
     const blank=canLeaveEmpty()||confirm&&!displayed.length;
     $('[data-tag="space"] span').textContent=blank?'留空并下一款':confirm?'确认并下一款':'下一款';
+    if(task&&c.保留特征)$('.tgHint span').textContent='按 7–9 选角色，空格下一款';
+    if(task&&lock&&!blank)$('.tgHint span').textContent='角色已保留，按 1–4 选特征，空格确认';
     if(blank)$('.tgHint span').textContent='按空格保留空白，不再重复提示。';
     else if(r?.draft||s?.features.length)$('.tgHint span').textContent=!v.role?'选角色后按空格确认，直接翻页可跳过。':'按空格确认特征，未确认不写入。';
     else if(v.role&&enabled&&!isDone(pos))$('.tgHint span').textContent='可先跳过，再回到待补款。';
     $$('.tgFeatures button').forEach((b,i)=>{
       const k=tags.features[i],present=displayed.includes(k);
+      if(task)b.disabled=c.保留特征;
       b.setAttribute('aria-pressed',String(present));
       b.classList.toggle('tgPredicted',!!pending&&present&&(r?.suggested||s?.features)?.includes(k));
     });
-    $('.tgRoleType').textContent=lock?'已从原表读取':'单选';
+    $('.tgRoleType').textContent=lock?(task?'已保留':'已从原表读取'):'单选';
     $$('.tgRoles button').forEach((b,i)=>{b.disabled=lock;b.setAttribute('aria-checked',String(v.role===tags.roles[i]))});
     $('.tgClear').hidden=!v.role||lock;
   }
@@ -295,11 +330,11 @@ function mountStyleTagger(root,batch,settings={}){
       release();startPhotos([],n?'已浏览 '+num(n)+' 款':'每款都有角色');return;
     }
     const c=at(pos);
-    $('.tgContext').textContent=[settings.demo?'演示批次':batch.scope,c.补标原因||'只需核对特征'].filter(Boolean).join('　/　');
+    $('.tgContext').textContent=task?('我的任务　/　'+settings.owner):[settings.demo?'演示批次':batch.scope,c.补标原因||'只需核对特征'].filter(Boolean).join('　/　');
     $('.tgCode').textContent=c.款号;
     const colors=c.颜色||[...new Set((c.色码||[]).map(x=>x.颜色).filter(Boolean))];
     const skuCount=c.skuCount||c.色码?.length||0;
-    const info=[c.款名,colors.slice(0,3).join('、')+(colors.length>3?' 等 '+num(colors.length)+' 色':''),skuCount?num(skuCount)+' 个 SKU':''].filter(Boolean);
+    const info=[c.款名||settings.titles?.get(c.款号),colors.slice(0,3).join('、')+(colors.length>3?' 等 '+num(colors.length)+' 色':''),skuCount?num(skuCount)+' 个 SKU':''].filter(Boolean);
     const meta=$('.tgMeta');meta.textContent=info.join('　·　');meta.hidden=!info.length;
     const issue=$('.tgIssue');
     const diffText=c.色款特征差异?.length?(c.色款特征差异.some(d=>d.尺码)?'尺码差异　':'色款差异　')+c.色款特征差异.map(d=>[d.颜色,d.尺码].filter(Boolean).join(' ')+'（'+d.特征.join('、')+'，'+d.证据+'）').join('；'):'';
@@ -318,7 +353,7 @@ function mountStyleTagger(root,batch,settings={}){
     if(pos>=n)return;
     const c=at(pos),before=selected(pos),was=isDone(pos),s=guess(pos);
     const after=tags.decide(c,before,s,k);
-    if(before===after)return;
+    if(before===after||task&&c.保留特征&&/^[1-4]$/.test(k))return;
     if(/^[1-4]$/.test(k)&&!after.review)manual.add(c.款号);
     tags.update(c,edits,after);
     completed+=Number(isDone(pos))-Number(was);
@@ -332,7 +367,7 @@ function mountStyleTagger(root,batch,settings={}){
   function save(bytes,name,type){
     const url=URL.createObjectURL(new Blob([bytes],{type}));
     const a=document.createElement('a');
-    a.download='Galaxy-'+batch.scope+'-'+batch.day+'-'+name;a.href=url;
+    a.download=task?name.slice(0,-5)+'-'+settings.owner+'-'+batch.day+'.json':'Galaxy-'+batch.scope+'-'+batch.day+'-'+(settings.owner?settings.owner+'-':'')+name;a.href=url;
     root.append(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(url),30000);
   }
@@ -341,12 +376,18 @@ function mountStyleTagger(root,batch,settings={}){
     try{
       hint('正在生成 Excel…');
       await new Promise(r=>setTimeout(r,30));
-      const book=createReviewWorkbook(fflate);
-      book.sheet('款式打标',tags.matrix(batch.cards.map(c=>tags.project(c,edits))),tags.widths);
-      save(book.finish(),'款式打标.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      let bytes;
+      if(settings.exportTable)bytes=await settings.exportTable();
+      else{
+        const book=createReviewWorkbook(fflate);
+        book.sheet('款式打标',tags.matrix(localBatch.cards.map(c=>tags.project(c,edits))),tags.widths);
+        bytes=book.finish();
+      }
+      if(disposed)return;
+      save(bytes,scoped?'打标任务.xlsx':'款式打标.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       if(!settings.agent&&![...edits.values()].some(v=>v.review?.draft))modified=false;
-      hint('已生成 '+num(batch.cards.length)+' 款的 Excel。'+(completed<n?'未确认的建议未写入。':''));
-    }catch{hint('导出未完成，请先保存打标进度。')}finally{working=false}
+      hint('已生成 '+num(localBatch.cards.length)+' 款的 Excel。'+(completed<n?'未确认的建议未写入。':''));
+    }catch(e){if(!disposed)hint(e.message||'导出未完成，请先保存打标进度。')}finally{working=false}
   }
   function action(k,button){
     if(disposed||working)return;
@@ -361,12 +402,23 @@ function mountStyleTagger(root,batch,settings={}){
         button.setAttribute('aria-pressed',String(enabled));recount();draw();return;
       case 'space':change(canLeaveEmpty()?'empty':'confirm');return step(1);
       case 'v':return step(-1);
+      case 'skip':if(task)return step(1);return;
+      case 'reply':{
+        if(!task||!completed)return;
+        const data=task.reply();
+        if(!data.changes.length)return hint('请先完成一款的打标。');
+        save(JSON.stringify(data)+'\n','打标结果.json','application/json');
+        modified=completed<n;
+        return hint('已下载 '+num(data.changes.length)+' 款结果，请将文件发回给分配人。');
+      }
       case 'pending':
         for(let i=1;i<=n;i++){
           const j=((pos>=n?-1:pos)+i)%n;
           if(!isDone(j)){pos=j;draw();return}
         }
         return;
+      case 'prevSet':return pictures(at(pos),Math.max(0,offset-chunk));
+      case 'nextSet':return pictures(at(pos),offset+imgs.length);
       case 'photo':return focusImage(Number(button.dataset.index));
       case 'picPrev':return focusImage(photo-1);
       case 'picNext':return focusImage(photo+1);
@@ -377,7 +429,7 @@ function mountStyleTagger(root,batch,settings={}){
       case 'load':$('.tgFile').click();return;
       case 'relink':$('.tgExtras').click();return;
       case 'save':
-        save(JSON.stringify(tags.file(batch,edits,cursor()))+'\n',common+'.json','application/json');
+        save(JSON.stringify(tags.file(localBatch,ownEdits(),cursor()))+'\n',common+'.json','application/json');
         modified=false;hint('已生成'+common+'，下次可从「更多」读取。');return;
       case 'excel':return excel();
       case 'license':
@@ -399,7 +451,7 @@ function mountStyleTagger(root,batch,settings={}){
       let data;
       try{data=JSON.parse((await f.text()).replace(/^\uFEFF/,''))}catch{throw Error('打标进度无法读取，请选择本页生成的 JSON。')}
       if(disposed)return;
-      const merged=tags.read(batch,data,edits,!!settings.pick);
+      const merged=tags.read(localBatch,data,edits,!!settings.pick);
       edits.clear();for(const [code,v] of merged)edits.set(code,v);
       recount();pos=Math.max(0,queue.findIndex(i=>batch.cards[i].款号===data.cursor));
       settings.change?.(edits);draw();hint('已恢复进度，已完成 '+num(completed)+' 款。');
@@ -426,7 +478,7 @@ function mountStyleTagger(root,batch,settings={}){
     if(!e.repeat)action(k);
   },{capture:true});
   if(!settings.close)on(window,'beforeunload',e=>{
-    if(!modified||!edits.size||settings.demo)return;
+    if(!modified||!edits.size||settings.demo||task?.stored())return;
     e.preventDefault();e.returnValue='';
   });
   recount();draw();

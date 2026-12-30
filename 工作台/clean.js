@@ -494,7 +494,8 @@ function makeCleaner(db,kit,cat) {
     const brands=new Map(Object.entries(options.book?.brandIdentity||{})),commonBrands={};
     for(const part of parts){
       const p=plans[part.id],errors=verify(part,p);
-      assert(!errors.length,part.id+' · '+errors.join(' / '));
+      const missing=options.reviewMissing===true?cat.missingForReview(part,p,errors):[];
+      assert(!errors.length||missing.length,part.id+' · '+errors.join(' / '));
       if(!p.use)continue;
       if(part.upstream)assert(part.upstream.scope===scope,'上游品牌批次代号不同，请分批处理。');
       const s=catalog[p.table],labels=headersOf(part,p.header);
@@ -652,7 +653,9 @@ function makeCleaner(db,kit,cat) {
           const name=row.c[titleCols[0]];
           if(typeof name==='string'&&name.length<=80&&!unsafeValue(name)&&!r.errors.length&&!r.skip)r.tagName=name.trim();
         }
-        const unused=options.forTagsOnly&&s.id==='D05'?[]:spare.map(j=>[labels[j],row.c[j]]);
+        // D05 一款一条。不同商品标题、商品 ID、价格等未选字段只属于各自原行，
+        // 不参与整款判重。所有原行仍参与款图收集和标签核对，其他业务表维持原有判重规则。
+        const unused=s.id==='D05'?[]:spare.map(j=>[labels[j],row.c[j]]);
         variants.set(r,JSON.stringify([r.values,r.originalResult,unused,r.draft]));
       }
     }
@@ -692,6 +695,13 @@ function makeCleaner(db,kit,cat) {
     if(photoOnly)zones.common=statsFor([]);
     const profiles=sources.map(s=>profileFor(s,byPart.get(s.part)));
     const cards=cardsFor(rows);
+    // 多个商品名不能任选其一充当整款名称。核对页独立按原行显示商品标题。
+    const names=new Map();
+    for(const row of rows)if(row.tagName&&['ok','dupe'].includes(row.status)){
+      const no=row.values.款号;
+      names.set(no,names.has(no)&&names.get(no)!==row.tagName?null:row.tagName);
+    }
+    for(const row of rows)if(row.tagName&&names.get(row.values.款号)===null)delete row.tagName;
     cat.tags.collect(cards,rows,tagInputs,cat.pictureTable);
     if(tagInputs.size)batch[Symbol.for('ofz.tagInputs')]=tagInputs;
     if(options.book)for(const c of cards){

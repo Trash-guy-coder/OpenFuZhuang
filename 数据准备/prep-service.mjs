@@ -263,9 +263,9 @@ export async function createPreparation({root,clock,launch,selectFolder,getMesse
       await exclusive(()=>run({type:'start',id:t.id,rev:o.assignment.rev}));
     },
     designFile:(kind,bytes)=>exclusive(()=>design.uploaded(kind,bytes)),
-    file:(ext,bytes)=>exclusive(async()=>{
+    file:(ext,bytes,onMissingRows)=>exclusive(async()=>{
       check(active,invalid);discardPending();
-      const target=active.task,result=await previewFile(target,ext,bytes,clock);
+      const target=active.task,result=await previewFile(target,ext,bytes,clock,onMissingRows);
       check(!signal.aborted&&sameTask(target,active?.task),invalid);pending=result;
       if(result.view.sheets.some(s=>s.pictures))pendingFile=holdPreview(bytes,result,clock,()=>{
         if(pending===result)discardPending();

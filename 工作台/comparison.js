@@ -5,9 +5,18 @@ function makeComparison(cat,engine,album,checker,parts,plans,session,book){
   const result=session?.result,limit=cat.maxPerStyle;
   const rights=cat.tags.rightsIndex(result?.rows,book?.rows.values());
   const permitted=(hash,style)=>cat.tags.permitted(rights(hash,style,result?.day),'内部预览');
+  // 打开本地表格时，可在核对与本批打标时对照内嵌原图。库图、散图、识别和交付不走这条路径。
+  // 有素材清单时（包括未选用、未核完、过期或互相冲突的授权）始终按逐图权限处理。
+  let hasRegister=parts.some(part=>plans[part.id]?.table==='D03'||part.locked==='D03'||
+    cat.headersOf(part,plans[part.id]?.header??0).some(k=>/授权版次|授权依据|权限范围|文件摘要|图片摘要/.test(k)))||
+    !!result?.rows.some(r=>r.table==='D03');
+  if(book&&!hasRegister)for(const row of book.rows.values())if(row.table==='D03'){hasRegister=true;break}
   const sheets=new Map(),lists=new Map();
   let loose,byRow,byCode,reference,byHash,tagRefs;
   const main=cat.pictureTable;
+  // 查看同款的不同原行时，优先展示该行的商品图，避免沿用整款相册的第一张。
+  const merged=new Set();
+  for(const r of result?.rows||[])if(r.table==='D05'&&r.status==='dupe')merged.add(r.duplicateOf);
   const cleanRow=r=>r&&r.zone==='common'&&!r.skip&&!r.redacted&&!r.upstream&&!r.frozen;
 
   const stem=name=>name.split('/').at(-1).replace(/\.[^.]+$/,'');
@@ -70,13 +79,13 @@ function makeComparison(cat,engine,album,checker,parts,plans,session,book){
       const raw=row.c[plan.map.款号];
       return typeof raw==='string'&&!cat.unsafeValue(raw,true)?raw.trim():'';
     }
-    function originals(row,style,includeNamed){
+    function originals(row,style,includeNamed,all=false){
       const images=[],seen=new Set();
-      function add(asset,col){
-        if(images.length>=limit||seen.has(asset))return;
-        images.push({asset,...cols.get(col),origin:'原表图片'});seen.add(asset);
+      function add(asset,col,embedded=false){
+        if(!all&&(images.length>=limit||seen.has(asset)))return;
+        images.push({asset,...cols.get(col),origin:'原表图片',embedded});seen.add(asset);
       }
-      for(const p of attached.get(row.n)||[])add(p.asset,p.col);
+      for(const p of attached.get(row.n)||[])add(p.asset,p.col,true);
       if(parts.media?.loose.length){
         const {refs,byStyle,codes}=looseIndex();
         for(const [col,{view}] of cols){
@@ -179,10 +188,15 @@ function makeComparison(cat,engine,album,checker,parts,plans,session,book){
       }
     }
     const show=link?approved(link.款号,link.依据,!!link.pending):noMatch();
-    if(!main(r.table)||!show.groups.length||show.library||show.pending){
+    // 已识别角度但还不能调用相册时，改用当前原行的图片，不从其他行或其他款取图。
+    const card=show.groups[0]?.pics[0]?.card;
+    const useSource=card!=null&&!hasRegister&&result.cards[card].图片.some(p=>!permitted(p.SHA256,show.style));
+    const ownRow=r.table==='D05'&&merged.has(r.duplicateOf||r.id);
+    if(ownRow||!main(r.table)||!show.groups.length||show.library||show.pending||useSource){
       const x=sheet(r.part),row=x?.sourceLine(r.line);
       if(x?.safe(row)){
         const pics=x.originals(row,x.styleOf(row),false);
+        if(ownRow&&pics.length||useSource&&pics.some(p=>p.embedded))show.groups=[];
         if(pics.length)show.groups.unshift({name:'原表图片',pics,raw:true});
       }
     }
@@ -210,7 +224,68 @@ function makeComparison(cat,engine,album,checker,parts,plans,session,book){
     }
     return byHash.get(image.hash)||null;
   }
-  function page(msg){
+  // 只从普通区、款号通过核对的原行提取内嵌图。按当前款按需计算摘要，缓存不持有图片字节。
+  let styleRows;
+  const galleries=new Map();
+  const styleKey=r=>cleanRow(r)&&main(r.table)&&!r.blocked&&!r.unbound&&['ok','dupe'].includes(r.status)?r.values.款号:'';
+  async function reviewPage(msg,stale=()=>false){
+    if(!result||!['rows','tags'].includes(msg.mode))return page(msg);
+    const tag=msg.mode==='tags';
+    byRow??=new Map(result.rows.map(r=>[r.id,r]));
+    const style=tag?result.cards[msg.card]?.款号:msg.rows.slice(0,10).includes(msg.active)&&styleKey(byRow.get(msg.active));
+    if(!style)return page(msg);
+    if(!styleRows){
+      styleRows=new Map();
+      for(const r of result.rows){
+        const code=styleKey(r);
+        if(!code)continue;
+        if(!styleRows.has(code))styleRows.set(code,[]);
+        styleRows.get(code).push(r);
+      }
+    }
+    let list=galleries.get(style);
+    if(!list){
+      const unique=new Map();
+      for(const r of styleRows.get(style)||[]){
+        const x=sheet(r.part),row=x?.sourceLine(r.line);
+        if(!x?.safe(row)||!x.attached.has(r.line))continue;
+        for(const p of x.originals(row,style,false,true)){
+          if(!p.embedded)continue;
+          if(stale())return;
+          const meta=await checker.inspect(p.asset);
+          if(meta.problem||!meta.hash)continue;
+          if(!unique.has(meta.hash))unique.set(meta.hash,{...p,hash:meta.hash,style,lines:new Set(),count:0});
+          const entry=unique.get(meta.hash);
+          entry.lines.add(r.id);entry.count++;
+        }
+      }
+      if(stale())return;
+      // 散图、库图只沿用原预览凭据。已有角度的同一文件不再重复显示。
+      if(unique.size){
+        const fullyCovered=new Set();
+        const formal=approved(style);
+        for(const group of formal.groups)for(const p of group.pics){
+          const hash=p.hash||result.cards[p.card].图片.find(i=>i.路径===p.path)?.SHA256;
+          if(!hash||!permitted(hash,style))continue;
+          if(!unique.has(hash))unique.set(hash,{...p,hash,style,count:1});
+          if(p.path)fullyCovered.add(hash);
+        }
+        // 已授权的正式相册覆盖了整款时，保留原有相册角度、放大和顺序。
+        if(fullyCovered.size===unique.size&&styleRows.get(style).length===1&&
+          [...unique.values()].every(p=>p.count===1))unique.clear();
+      }
+      list=[...unique.values()];galleries.set(style,list);
+    }
+    if(!list.length)return page(msg);
+    const ordered=tag?list:[...list.filter(p=>p.lines?.has(msg.active)),...list.filter(p=>!p.lines?.has(msg.active))];
+    const total=ordered.length,offset=Number.isInteger(msg.offset)&&msg.offset>=0&&msg.offset<total?msg.offset:0;
+    const duplicates=list.reduce((n,p)=>n+p.count-1,0);
+    // 未合并的单行继续使用原表对照及已授权相册的原有标题、角度和操作。
+    if(!tag&&styleRows.get(style).length===1&&!duplicates&&total<=limit)return page(msg);
+    const pics=ordered.slice(offset,offset+limit).map(p=>({...p,here:!tag&&!!p.lines?.has(msg.active)}));
+    return page(msg,{style,name:tag?'参考图':'同款图片',raw:true,pics,total,offset,duplicates});
+  }
+  function page(msg,gallery=null){
     const refs=new Map(),handles=new Map(),covers=[];
     function register(p){
       const identity=p.asset||p.path||p.thumb;
@@ -219,7 +294,8 @@ function makeComparison(cat,engine,album,checker,parts,plans,session,book){
         refs.set(identity,key);handles.set(key,p);
       }
       const {path,card,view,type,number,field,label,origin}=p;
-      return {key:refs.get(identity),path,card,view,type,number,field,label,origin};
+      return {key:refs.get(identity),path,card,view,type,number,field,label,origin,
+        ...(p.lines?{here:p.here,count:p.count,line:[...p.lines][0]}:{})};
     }
     let selected=noMatch(),pos=0,total=0;
     if(msg.mode==='supplement'){
@@ -249,7 +325,7 @@ function makeComparison(cat,engine,album,checker,parts,plans,session,book){
       selected=rows.get(msg.active)||selected;
       for(const [id,row] of rows){
         const cover=row.groups[0]?.pics[0];
-        if(cover)covers.push({id,style:row.style,source:row.groups[0].name,...register(cover)});
+        if(cover)covers.push({id,style:row.style,source:row.groups[0].name,...register({...cover,style:row.style})});
       }
     }else if(result&&(msg.mode==='card'||msg.mode==='tags')){
       selected=approved(result.cards[msg.card]?.款号);
@@ -268,18 +344,41 @@ function makeComparison(cat,engine,album,checker,parts,plans,session,book){
         if(pics?.length)selected.groups=[{name:'参考图',pics,raw:true}];
       }
     }
+    if(gallery)selected={style:gallery.style,groups:[gallery]};
     const groups=selected.groups.map(g=>({...g,pics:g.pics.map(register)}));
     const detail=new Set(groups.flatMap(g=>g.pics.map(p=>p.key)));
     const keys=[...new Set([...detail,...covers.map(p=>p.key)])];
     async function preview(key,zoom=false){
       const p=handles.get(key);
       cat.assert(p,'当前预览已切换，请重新选择。');
-      const edge=zoom?1300:detail.has(key)?420:120;
+      const edge=zoom==='task'?840:zoom?1300:detail.has(key)?420:120;
       if(p.path)return session.preview(p.path,edge);
       const hash=p.hash||(await checker.inspect(p.asset)).hash;
-      cat.assert(permitted(hash),'图片预览授权待核');
+      const sourceOnly=p.embedded&&!hasRegister&&(msg.mode==='sheet'||msg.mode==='rows'||
+        msg.mode==='tags'&&gallery&&gallery.style===p.style);
+      cat.assert(permitted(hash,p.style||undefined)||sourceOnly,'图片预览授权待核');
       if(p.thumb)return new Blob([Uint8Array.from(atob(p.thumb),s=>s.charCodeAt(0))],{type:'image/jpeg'});
       return checker.thumbnail(p.asset,edge);
+    }
+    // 内部任务表复用打标页的同款预览。库内缩略图不随批次导出，权限检查在复用缓存之前。
+    async function taskImage(key,cache,web){
+      const p=handles.get(key);
+      cat.assert(msg.mode==='tags'&&p&&selected.style,'当前款号无效。');
+      if(p.thumb)return {note:'仅限库内预览'};
+      const hash=p.path?result.cards[p.card].图片.find(i=>i.路径===p.path)?.SHA256:
+        p.hash||(await checker.inspect(p.asset)).hash;
+      if(!hash)return {note:'原图读取失败'};
+      if(!(p.embedded&&gallery&&!hasRegister&&p.style===selected.style)&&!permitted(hash,selected.style))
+        return {note:'预览授权待核'};
+      if(cache.has(hash))return cache.get(hash);
+      if(typeof self!=='undefined'&&(typeof OffscreenCanvas==='undefined'||typeof createImageBitmap!=='function'))
+        return {note:'当前环境无法生成缩略图'};
+      const blob=await preview(key,web?'task':false);
+      const bytes=new Uint8Array(await blob.arrayBuffer()),meta=checker.probe(bytes);
+      cat.assert(['jpg','png'].includes(meta.ext),'无法生成表内预览。');
+      const image={bytes,ext:meta.ext,width:meta.width,height:meta.height};
+      cache.set(hash,image);
+      return image;
     }
     async function canSuggest(key){
       const p=handles.get(key);
@@ -288,8 +387,26 @@ function makeComparison(cat,engine,album,checker,parts,plans,session,book){
       return cat.tags.permitted(rights(hash,undefined,result?.day),'本机识别');
     }
     const samePhoto=()=>msg.mode==='rows'&&msg.rows.slice(0,10).includes(msg.active)?exact(byRow?.get(msg.active)):null;
-    return {manifest:{...selected,groups,covers,pos,total},keys,preview,canSuggest,samePhoto};
+    return {manifest:{...selected,groups,covers,pos,total},keys,preview,taskImage,canSuggest,samePhoto};
   }
-  return {page,exact};
+  async function tagImages(card,cache=new Map(),web=false){
+    const images=new Set(),notes=new Set();
+    let offset=0;
+    for(;;){
+      const view=await reviewPage({mode:'tags',card,offset});
+      for(const key of view.keys){
+        try{
+          const p=await view.taskImage(key,cache,web);
+          if(p.note)notes.add(p.note);else images.add(p);
+        }catch{notes.add('原图读取失败')}
+      }
+      const g=view.manifest.groups[0];
+      if(!g?.total||!g.pics.length||offset+g.pics.length>=g.total)break;
+      offset+=g.pics.length;
+    }
+    if(!images.size&&!notes.size)notes.add('暂无图片');
+    return {images:[...images],note:[...notes].join('、')};
+  }
+  return {page,reviewPage,tagImages,exact};
 }
 if(typeof module!=='undefined')module.exports={makeComparison};

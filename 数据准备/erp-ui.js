@@ -1,6 +1,6 @@
 'use strict';
 // 与办公取数共用本机页面和保存位置，不加载远程脚本。普通操作只选择来源和编号范围。
-window.mountErp=function({request,upload,providers,imports,workbook,hasLocation,resetPageTimer,canOpen,moveLocation,returnHome}){
+window.mountErp=function({request,upload,localStudio,providers,imports,workbook,hasLocation,resetPageTimer,canOpen,moveLocation,returnHome}){
   const $=id=>document.getElementById(id),body=$('erpBody'),page=$('erpWorkspace'),back=$('erpBack');
   let vendor,auth,working=false,ended=false,interval,epoch=0,watchTimer,watchId=0,poll;
   let pickedNames=[],acceptFiles;
@@ -234,18 +234,29 @@ window.mountErp=function({request,upload,providers,imports,workbook,hasLocation,
   async function copyPath(path){
     try{await navigator.clipboard.writeText(path);return true}catch{return false}
   }
+  const unified=()=>vendor?.id==='local'&&!!localStudio;
+  function openBatch(files){
+    stopWatch();
+    return run(()=>localStudio(files),'正在打开本机工作台…');
+  }
   function filePicker(){
     const pick=el('input');pick.type='file';pick.accept='.xlsx,.xls,.csv,.tsv';pick.hidden=true;pick.id='erpLocalFile';
     const types=['xlsx','xls','csv','tsv'],max=vendor.maxFiles||1;
     if(max>1){types.push('zip');pick.accept+=',.zip'}
-    pick.multiple=max>1;
+    const batchMode=unified();
+    if(batchMode)pick.accept+=',.zip,.jpg,.jpeg,.png,.webp,.json';
+    pick.multiple=batchMode||max>1;
     const drop=button('',()=>pick.click(),'erpLocalPick','erpDrop');
-    drop.append(el('strong','选择报表'),el('span',max>1?'或拖入最多 '+max+' 份文件，可带一份图片 ZIP，合计最大 2 GB':'也可以拖入带图的 XLSX，最大 2 GB'));
+    drop.append(el('strong','选择报表'),el('span',batchMode?'也可拖入一份或多份报表，款图和图片包可以一起选':max>1?'或拖入最多 '+max+' 份文件，可带一份图片 ZIP，合计最大 2 GB':'也可以拖入带图的 XLSX，最大 2 GB'));
     function importFile(files){
       if(working||ended||!files?.length)return;
+      const chosen=Array.from(files);
+      if(batchMode&&(chosen.length>1||$('checkColumns')?.checked||/\.(zip|jpe?g|png|webp|json)$/i.test(chosen[0].name))){
+        return openBatch(chosen);
+      }
       if(files.length>max)return message('一次最多选择 '+max+' 份报表，可包含多张子表。',true);
       // 拖放的文件列表仅在当前事件内有效。文件名不进入本机服务或结果清单。
-      const all=Array.from(files),formats=all.map(f=>f.name.toLowerCase().split('.').pop());
+      const all=chosen,formats=all.map(f=>f.name.toLowerCase().split('.').pop());
       if(max>1&&formats.includes('zip')&&(all.length===1||formats.filter(e=>e==='zip').length>1))
         return message('请选择商品报表和一份图片 ZIP，一起拖入。',true);
       const batch=all.length>1,prefix=new Uint8Array(1+5*all.length),sizes=new DataView(prefix.buffer);
@@ -269,8 +280,18 @@ window.mountErp=function({request,upload,providers,imports,workbook,hasLocation,
           });
           if(ended)return;
           if(data.error)fail(data.error);
-          resetPageTimer();localReview(data);
-        }catch(e){if(!ended)localPage();throw e}
+          resetPageTimer();
+          const original=batchMode&&!data.restricted&&!data.discarded&&
+            !data.sheets.some(s=>s.discarded||s.archiveOnly&&!s.confirmStyle||s.why?.includes('登录凭据'))?all:null;
+          localReview(data,null,original);
+          // 不让快速导表的缺列提示把用户留在“已选 0 张子表”。用同一份原表核对可用资料。
+          if(original&&data.sheets.length===1&&!data.ignored){
+            const sheet=data.sheets[0],fields=new Set(sheet.mapping?.map(f=>f.field));
+            const incomplete=!data.selected.length&&(sheet.options||/待选 · |未找到同一行的款号和 SKU|缺少颜色、尺码或规格/.test(sheet.why));
+            const partial=sheet.table==='B02'&&!data.detected&&!fields.has('原规格')&&(!fields.has('颜色')||!fields.has('尺码'));
+            if(sheet.confirmStyle||incomplete||partial)await localStudio(original);
+          }
+        }catch(e){if(!ended&&!$('erpLocalSave'))localPage();throw e}
       },'正在本机识别子表、报表类型和对应列…');
     }
     acceptFiles=importFile;
@@ -299,7 +320,7 @@ window.mountErp=function({request,upload,providers,imports,workbook,hasLocation,
   function localPage(){
     pickedNames=[];
     title(vendor.id==='local'?'导入本机报表':vendor.name+' · 导入报表',
-      vendor.id==='qianchuan'?'只导入已授权的投放汇总表。请选择受限保存位置，单独核对归因窗口。':
+      unified()?'一次整理一个品牌。自动识别表头和图片，拿不准的地方再请你确认。':vendor.id==='qianchuan'?'只导入已授权的投放汇总表。请选择受限保存位置，单独核对归因窗口。':
       vendor.maxFiles>1?'同一品牌的商品、库存和销售报表可一起导入，自动核对款号和图片。':
       vendor.group==='shop'?'保留平台商品 ID、平台 SKU 和商家编码。请导出商品明细或按日汇总，不含买家信息。':
       '一次导入一个品牌。可以有多张子表，原文件保持不变。',true);
@@ -315,11 +336,20 @@ window.mountErp=function({request,upload,providers,imports,workbook,hasLocation,
     else if(vendor.offline)open.textContent='复制路径并打开'+vendor.name+'官网 ↗';
     const guide=el('details','','erpAdmin erpGuide');
     guide.append(el('summary',vendor.hasPortal?'还没有报表？查看导出方法':'使用接收文件夹'),
-      el('p',vendor.route||vendor.hint,'erpRoute'),vendor.columns&&note('商品色码表请保留'+vendor.columns+'。'),
+      el('p',vendor.route||vendor.hint,'erpRoute'),...(vendor.columns?[note('商品色码表请保留'+vendor.columns+'。')]:[]),
       note('在常用软件中导出，另存时粘贴接收路径。接收文件夹每次只收一份，多份请直接拖入。'),
       block('erpButtons',open));
     const dest=block('erpLocation');moveLocation(dest);
-    body.append(filePicker(),note('支持 XLSX、XLS、CSV 和 TSV。只有你点击下载后才会访问图片链接。'),dest,guide,help());
+    body.append(filePicker());
+    if(unified()){
+      const check=el('input');check.type='checkbox';check.id='checkColumns';
+      const inspect=el('label','','erpCheck');
+      inspect.append(check,el('span','先核对字段，再清洗'));
+      const shelf=button($('studioFrame')?'继续整理或查看款式库':'款式库与示例',()=>openBatch(),'openStudio','text');
+      body.append(block('localTools',inspect,shelf),
+        note('支持 Excel、CSV 和 TSV。多份文件会一起核对。原表保持不变，图片链接仅在你点击下载后访问。'));
+    }else body.append(note('支持 XLSX、XLS、CSV 和 TSV。只有你点击下载后才会访问图片链接。'));
+    body.append(dest,guide,help());
     if(!vendor.offline)body.append(onlineEntry());
     else body.append(note('请勿导入订单明细、个人信息、登录凭证或未获授权的资料。'));
     if(vendor.id==='jst'&&auth.mode!=='oauth')body.append(oauthEntry());
@@ -352,7 +382,7 @@ window.mountErp=function({request,upload,providers,imports,workbook,hasLocation,
       return true;
     });
   }
-  function columnChoice(sheet,fileId,selected){
+  function columnChoice(sheet,fileId,selected,original){
     const form=block('reportColumns');
     const add=(field,label)=>{
       const picker=el('select');picker.setAttribute('aria-label',label);
@@ -365,7 +395,7 @@ window.mountErp=function({request,upload,providers,imports,workbook,hasLocation,
     const style=add('style','款号 · 同款不同色码共用'),sku=add('sku','SKU · 每个色码独立');
     const confirm=button('确认两列含义并核对本表',()=>run(async()=>{
       const r=await call('columns',{fileId,selected,sheet:sheet.sheet,style:Number(style.value),sku:Number(sku.value),confirm:true});
-      localReview(r);
+      localReview(r,null,original);
     },'正在核对所选的款号和 SKU…'),'erpConfirmCols'+sheet.sheet,'erpPrimary');
     const validate=()=>{confirm.disabled=!style.value||!sku.value||style.value===sku.value};
     style.onchange=sku.onchange=validate;validate();
@@ -387,7 +417,7 @@ window.mountErp=function({request,upload,providers,imports,workbook,hasLocation,
     }
     return box.childElementCount?box:null;
   }
-  function downloadPanel(data,area){
+  function downloadPanel(data,area,original){
     const {pictures:p,downloadInfo:info}=data,d=p.download;
     if(!d)return;
     if(info){
@@ -413,7 +443,7 @@ window.mountErp=function({request,upload,providers,imports,workbook,hasLocation,
       updated.chosenHosts=new Set(chosen.map(x=>x.host));
       updated.sampled=sample;
       updated.keepPictures=keep??(onlyLinks&&updated.pictures?.download?.downloaded>0);
-      localReview(updated);
+      localReview(updated,null,original);
       body.querySelector('.erpPictures')?.scrollIntoView({block:'nearest'});
     },'正在下载图片并核对款号…',true);
     const download=button('下载图片并配款',()=>fetchSelected(false),'erpFetchPictures',p.bound?'':'erpPrimary');
@@ -445,7 +475,7 @@ window.mountErp=function({request,upload,providers,imports,workbook,hasLocation,
       area.append(details);
     }else area.append(wrap);
   }
-  function imageReport(data,panel,summary){
+  function imageReport(data,panel,summary,original){
     const p=data.pictures;
     if(!p){
       if(vendor.maxFiles>1&&data.selected.some(n=>data.sheets.some(s=>s.sheet===n&&s.table==='B02')))
@@ -466,7 +496,7 @@ window.mountErp=function({request,upload,providers,imports,workbook,hasLocation,
     const area=block('erpPictures',el('h3',headline),note(stats.join('，')||'未发现可读取的内嵌图片。'));
     if(p.legacy)area.append(note('旧版 XLS 不读内嵌图。可用图片直链，或导出带图的 XLSX。'));
     if(p.filenames)area.append(note('未取得的文件只记录位置。可将同名图片打成 ZIP，与报表一起导入。'));
-    downloadPanel(data,area);
+    downloadPanel(data,area,original);
     if(p.unresolved)area.append(note(p.archive&&!p.catalogStyles?'图片包需要可核对的商品档案。请检查商品表是否选中，或核对待核行。':'请在「商品图片」核对未配上的文件、原行或图片列。'));
     if(p.unbound)area.append(note((p.bound?'选择「未绑定」，再':'')+'点图放大，可查看原行和未绑定原因。'));
     const pending=p.unbound+p.unresolved+(p.download?p.download.blocked+p.download.failed:0);
@@ -564,7 +594,7 @@ window.mountErp=function({request,upload,providers,imports,workbook,hasLocation,
     }
     if(p.embedded||p.fromArchive)summary.append(note('只有已核对款号的 JPG、PNG 能随表保存。其他图片仅保留索引。'));
   }
-  function localReview(data,anchor){
+  function localReview(data,anchor,original=null){
     const {fileId,preview,sheets,selected,read,kept,held,ignored,skipped}=data;
     const pending=sheets.filter(s=>s.options).length,other=skipped-pending;
     const needsChoice=pending>0&&!selected.length;
@@ -586,7 +616,7 @@ window.mountErp=function({request,upload,providers,imports,workbook,hasLocation,
       if(sheet.fileIndex)card.append(el('div','表 '+sheet.sheet+'　'+(pickedNames[sheet.fileIndex-1]||''),'erpFileLabel'));
       if(sheet.why){
         card.append(el('strong',text+(sheet.options?' · 确认商品编号列':' · 跳过')),note(sheet.why));
-        if(sheet.options)card.append(columnChoice(sheet,fileId,selected));
+        if(sheet.options)card.append(columnChoice(sheet,fileId,selected,original));
         panel.append(card);continue;
       }
       const label=el('label','','erpCheck'),check=el('input');
@@ -598,7 +628,7 @@ window.mountErp=function({request,upload,providers,imports,workbook,hasLocation,
         const focus={value:check.value,top:check.getBoundingClientRect().top,
           expanded:Array.from(panel.querySelectorAll('.erpFieldMap[open]'),d=>d.closest('.erpSheet').querySelector('input').value)};
         run(async()=>{
-          try{localReview(await call('sheets',{fileId,selected:next}),focus)}
+          try{localReview(await call('sheets',{fileId,selected:next}),focus,original)}
           catch(e){check.checked=!check.checked;throw e}
         },'正在重新核对选中的明细…');
       };
@@ -659,7 +689,7 @@ window.mountErp=function({request,upload,providers,imports,workbook,hasLocation,
     }
     const dest=block('erpLocation');moveLocation(dest);
     const temporary=data.temporary?.length>0;
-    const include=preview?imageReport(data,panel,summary):null;
+    const include=preview?imageReport(data,panel,summary,original):null;
     const indexOnly=!!data.pictures?.sites?.length&&!data.pictures.bound;
     const save=button(indexOnly?'仅保存本批索引':styles?'确认同一品牌并保存':'确认同一品牌并保存 Excel',()=>run(async()=>{
       if(!hasLocation())return;
@@ -679,6 +709,10 @@ window.mountErp=function({request,upload,providers,imports,workbook,hasLocation,
     }
     if(!preview)panel.append(help());
     const actions=block('erpButtons erpEnd',button('重新选择报表',switchLocal,'erpRedo','text'),save);
+    if(original){
+      const adjust=button('调整字段或报表类型',()=>openBatch(original),'erpAdjust');
+      actions.insertBefore(adjust,save);
+    }
     if(split){
       summary.prepend(el('h2',archiveOnly?'待核记录':'本批核对'));
       summary.setAttribute('aria-live','polite');
@@ -845,21 +879,11 @@ window.mountErp=function({request,upload,providers,imports,workbook,hasLocation,
     title('本机导表','正在准备导入…',true);
     return run(async()=>{auth=await call('offline');localPage()},'正在准备导入…');
   }
-  // 保持浏览器的本次点击手势。取消系统选框时停在本机导入页，可改用拖入。
-  function quick(v,files){
-    const ready=connect(v);
-    const select=async list=>{
-      const chosen=Array.from(list);
-      await ready;
-      if(!ended&&v===vendor&&chosen.length)acceptFiles?.(chosen);
-    };
-    if(files)return select(files);
-    const pick=el('input');
-    pick.type='file';pick.hidden=true;pick.accept='.xlsx,.xls,.csv,.tsv';
-    pick.onchange=()=>{select(pick.files);pick.remove()};
-    pick.oncancel=()=>pick.remove();
-    $('quickImport').append(pick);
-    pick.click();
+  async function quick(v,files){
+    // 点击入口只展示导入页。拖入的 FileList 则必须在当前事件内取出。
+    const chosen=files?Array.from(files):[];
+    await connect(v);
+    if(!ended&&v===vendor&&chosen.length)acceptFiles?.(chosen);
   }
   function leave(){
     pickedNames=[];
@@ -877,8 +901,8 @@ window.mountErp=function({request,upload,providers,imports,workbook,hasLocation,
     if(v.icon){symbol.src='platform-icons/'+v.icon;symbol.alt='';symbol.width=32;symbol.height=32}
     symbol.setAttribute('aria-hidden','true');
     if(local){
-      portal.setAttribute('aria-label','选择本机报表，支持拖入文件');
-      portal.append(symbol,block('erpBrand',el('strong','直接导入报表'),el('small','Excel 或 CSV，带图 XLSX 最大 2 GB')),el('span','选择报表','erpQuickAction'));
+      portal.setAttribute('aria-label','导入本机报表');
+      portal.append(symbol,block('erpBrand',el('strong','导入本机报表'),el('small',localStudio?'单表、多表、款图和款式库 · 支持拖入文件':'Excel 或 CSV，带图 XLSX 最大 2 GB')),el('span','打开','erpQuickAction'));
       portal.ondragover=e=>{e.preventDefault();portal.classList.add('over')};
       portal.ondragleave=()=>portal.classList.remove('over');
       portal.ondrop=e=>{
@@ -896,5 +920,11 @@ window.mountErp=function({request,upload,providers,imports,workbook,hasLocation,
     if(hint)portal.title=hint;
     $(v.group+'Portals').append(portal);return portal;
   });
-  return {block(value){for(const b of portals)b.disabled=!!value},destroy(){ended=true;leave();for(const b of portals)b.remove()}};
+  function dingWorkbook(r){
+    vendor=imports.find(x=>x.id==='local');auth=r.auth;pickedNames=[];
+    $('connect').hidden=$('top').hidden=$('notice').hidden=$('prepEntry').hidden=true;
+    page.hidden=false;document.body.classList.add('erpActive');
+    localReview(r.view);message('已从钉钉读取所选表格，请核对工作表和列。');
+  }
+  return {dingWorkbook,block(value){for(const b of portals)b.disabled=!!value},destroy(){ended=true;leave();for(const b of portals)b.remove()}};
 };

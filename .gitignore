@@ -99,3 +99,11 @@ ads.zip
 交期核对.jsonl
 品牌经验.jsonl
 本批业务.json
+
+# 分发给个人的离线网页、内嵌款图、回收结果及本机款式库
+*打标任务*.html
+*打标任务*.xlsx
+打标网页-*.zip
+按设计师分配-*.zip
+款号与设计师对照*.xlsx
+款式库/styles.sqlite*

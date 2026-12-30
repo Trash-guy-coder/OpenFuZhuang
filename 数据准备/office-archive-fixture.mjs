@@ -1,5 +1,6 @@
 // 仅供测试，所有来源、标识、内容均为虚构。禁止调用实际客户端。
 import {platforms} from './office-cli.mjs';
+import {documentPage} from './ding-documents.mjs';
 import {listPage} from './office-choose.mjs';
 export const sources=['feishu','dingtalk','wecom'];
 export function archiveFixture(){
@@ -73,11 +74,13 @@ export function choiceFixture(){
   driver.resolveWiki=async key=>{calls.push(['feishu','wiki']);return 'wikiDemoFile'};
   driver.listOfficeFiles=async(source,team,mode,cursor)=>{
     calls.push([source,'list',mode,cursor]);
-    const recent=mode==='recent',newest=mode==='newest';
+    const recent=mode==='recent'||mode==='documents',newest=mode==='newest';
     const name=cursor?'更多档案':newest?'新打开的款式表':recent?'商品档案':'部门档案';
     const extra=cursor?'2':newest?'3':'1',more=recent&&!cursor;
-    if(source==='dingtalk')return listPage(source,mode,{success:true,data:{bases:[
-      {baseId:'demoBase_'+extra,baseName:name}],hasMore:more,nextCursor:more?'cursorDD':''}});
+    if(source==='dingtalk'&&mode==='documents')return documentPage({success:true,status:'success',error:{},data:{
+      nodes:[{nodeId:'demoBase_'+extra,nodeType:'file',extension:'able',name}],hasMore:more,...(more?{nextCursor:'cursorDD'}:{})}});
+    if(source==='dingtalk')return listPage(source,mode,{success:true,status:'success',error:{},meta:{},data:{
+      bases:[{baseId:'demoBase_'+extra,baseName:name}],returnedCount:1,hasMore:more,...(more?{nextCursor:'cursorDD'}:{})}});
     const row={docid:'demoDoc_'+extra,type:'smartsheet',file_name:name,doc_type:'smartsheet',doc_name:name};
     return listPage(source,mode,{errcode:0,has_more:more,next_cursor:more?'cursorWW':'',
       ...(recent||newest?{files:[{type:'file',id:'notTable',file_name:'不可见的普通文件'},row]}:{docs:[row]})});

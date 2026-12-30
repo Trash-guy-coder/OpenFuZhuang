@@ -9,10 +9,11 @@ import {IntakeError,check} from './transport.mjs';
 import {readOnlyFeishu,feishuPermissions} from './feishu-readonly.mjs';
 import {userTools,deviceLink,consentArgs} from './office-connect.mjs';
 import {platformMessenger,senderScopes} from './design-platform.mjs';
-import {loadAsset} from './office-assets.mjs';
+import {dingSheets} from './ding-documents.mjs';
+import {loadAsset,loadDingWorkbook} from './office-assets.mjs';
 import {directoryCommand} from './office-file.mjs';
 import {searchArgs,searchPage,wikiArgs,wikiBase} from './feishu-choose.mjs';
-import {dingProfile,selectedReader} from './office-choose.mjs';
+import {checkDingAccount,dingProfile,selectedReader} from './office-choose.mjs';
 
 export const platforms={
   feishu:{name:'飞书多维表格',cli:'lark-cli',pkg:'@larksuite/cli',install:'npm install -g @larksuite/cli',env:'OFZ_LARK_CLI',
@@ -227,18 +228,32 @@ export async function localDriver(env=process.env,{full=false,desktop=false}={})
     })}:{}),
     capabilities:()=>feishu.capabilities(),
     ...(full?{listOfficeFiles:(...a)=>selectedReader(call,profile)(...a)}:{}),
+    ...(full&&desktop?{
+      async dingSheets(item,signal){
+        check(item.kind==='sheet'&&/^[A-Za-z0-9_][\w.-]{0,159}$/.test(item.key),'所选钉钉表格已失效。');
+        await checkDingAccount(call,profile,signal);
+        const result=await call('dingtalk',['sheet','list','--node',item.key,'--format','json'],{signal});
+        return dingSheets(result);
+      },
+      async dingWorkbook(item,signal,sheetId){
+        await checkDingAccount(call,profile,signal);
+        return loadDingWorkbook(paths.dingtalk,childEnvironment(),item,profile,signal,sheetId);
+      }
+    }:{}),
     ...(full&&!feishu.app&&!feishu.oauth?{
       listBases:async(mode,cursor,signal)=>searchPage(await feishu.readAsset('browse',()=>call('feishu',searchArgs(mode,cursor),{signal}),signal)),
       resolveWiki:async(key,signal)=>wikiBase(await feishu.readAsset('wiki',()=>call('feishu',wikiArgs(key),{signal}),signal),key)
     }:{}),
     async directory(file,signal){
       check(full,'请从桌面完整资料入口读取子表目录。');
+      if(file.source==='dingtalk')await checkDingAccount(call,profile,signal);
       const args=directoryCommand(file);
       const operation=()=>call(file.source,args,{signal});
       return file.source==='feishu'?feishu.readAsset('directory',operation,signal):operation();
     },
     async asset(t,file,parent,signal){
       check(full&&Object.hasOwn(platforms,t.source),'请从桌面完整资料入口连接。');
+      if(t.source==='dingtalk'&&!file)await checkDingAccount(call,profile,signal);
       const operation=()=>loadAsset(paths[t.source],childEnvironment(),t,file,parent,signal,t.source==='dingtalk'?profile:'');
       return t.source==='feishu'?feishu.readAsset(file?'media':'document',operation,signal):operation();
     },

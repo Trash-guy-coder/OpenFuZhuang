@@ -192,7 +192,7 @@ def exercise(play, args, tmp):
         print('PASS 5 张封面、四种筛选、键盘切换、放大、四种空表、17 档宽度')
         click('caseTry')
         L('#tableKind').wait_for()
-        assert L('select[data-angle]').evaluate_all('a=>a.map(x=>x.value)') == [demo_labels[0], *GROUPS[1:]]
+        assert L('[data-angle],#extraImageCol,#extraImageType').count()==0
         assert L('#scope').input_value() == 'DEMO-JK001'
         shot('mapping', True)
         verify_check()

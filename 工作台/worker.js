@@ -14,19 +14,43 @@ const streams=makeStreams(cat,deps);
 const intake=makeIntake(db,kit,cat,deps,streams,makeXlsxReader);
 const engine=makeCleaner(db,kit,cat);
 const output=makeOutput(db,cat,engine,deps);
-const mapping=makeRules(db,cat,engine,sha);
+const mapping=makeRules(db,cat,engine,sha,designFields);
 const ai=makeInference(ort,GALAXY_REFERENCES,localWeight,notify);
 const learned=makeUnderstanding(db,cat,ai),assistant=makeDeskAssistant();
 const checker=makeImageCheck(cat,deps,streams);
 const album=makeAlbum(cat,engine,deps,streams,checker);
-const registry=makeRegistry(db,cat,engine,learned,deps),vault=makeVault(registry,cat,deps);
+// 仅桌面内嵌窗口使用本地持久库。独立网页沿用浏览器库，两个存储空间通过加密备份迁移。
+function desktopShelf(){
+  function request(header,pages=[]){
+    return new Promise((resolve,reject)=>{
+      const data=new TextEncoder().encode(JSON.stringify(header)),size=new Uint8Array(4);
+      new DataView(size.buffer).setUint32(0,data.length);
+      const body=new Blob([size,data,...pages],{type:'application/octet-stream'});
+      const {port1,port2}=new MessageChannel();
+      port1.onmessage=({data})=>{
+        port1.close();
+        if(data.error)reject(Error(data.error));
+        else resolve(data.value);
+      };
+      self.postMessage({shelf:body,port:port2},[port2]);
+    });
+  }
+  return {
+    read:(store,key)=>request({op:'read',store,key}),
+    commit:(scope,expected,next,puts=[],deletes=[])=>request({
+      op:'commit',scope,expected,next,puts:puts.map(([key,bytes])=>[key,bytes.byteLength]),deletes
+    },puts.map(([,bytes])=>bytes))
+  };
+}
+const registry=makeRegistry(db,cat,engine,learned,deps);
+const vault=makeVault(registry,cat,deps,self.name==='ofz-desktop'?desktopShelf():undefined);
 const desk=makeWorkspace(registry,vault,makeVision(ai,cat,checker,notify),engine.linker,learned,cat);
 const localOptions=opts=>({...opts,book:desk.book()});
 let parts=[],plans={},result=null,current=null,previewSeq=0;
 const tagFeatures=makeFeatureStream(cat.tags,ai,makeFeatureVision(GALAXY_FEATURES),()=>current);
 // 预览有独立消息通道，不占用清洗的应答。切换行、表或批次后抛弃上一个请求的结果。
 let comparison,visible,renderSeq=0,zoomSeq=0;
-const tagPictures=makeTagPictures(()=>comparison??=makeComparison(cat,engine,album,checker,parts,plans,current,desk.book()));
+const tagPictures=makeTagPictures(()=>comparison??=makeComparison(cat,engine,album,checker,parts,plans,current,desk.book()),true);
 function forgetComparison(){
   tagFeatures({type:'tagCancel'});
   tagPictures({type:'tagStop'});
@@ -47,7 +71,8 @@ async function compare(msg){
   if(msg.type==='compareStop')return;
   try{
     comparison??=makeComparison(cat,engine,album,checker,parts,plans,current,desk.book());
-    const page=comparison.page(msg);
+    const page=await comparison.reviewPage(msg,()=>seq!==renderSeq);
+    if(seq!==renderSeq||!page)return;
     visible={token,page};
     self.postMessage({compare:token,manifest:page.manifest});
     const uncertain=new Set(msg.mode==='sheet'&&cat.pictureTable(plans[msg.part]?.table)?
@@ -55,9 +80,9 @@ async function compare(msg){
     const suggest=[];
     for(const key of page.keys){
       if(seq!==renderSeq)break;
-      let blob;
-      try{blob=await page.preview(key)}catch{}
-      if(seq===renderSeq)self.postMessage({compare:token,key,blob});
+      let blob,permissionPending=false;
+      try{blob=await page.preview(key)}catch(e){permissionPending=e?.message==='图片预览授权待核'}
+      if(seq===renderSeq)self.postMessage({compare:token,key,blob,permissionPending});
       if(blob&&uncertain.has(key)&&await page.canSuggest(key))suggest.push([key,blob]);
     }
     if(seq===renderSeq&&msg.mode==='rows'&&page.manifest.groups[0]?.raw){
@@ -76,7 +101,100 @@ async function compare(msg){
 }
 const media=()=>({only:!parts.length&&!!parts.media?.loose.length,count:parts.media?.loose.length||0,ignored:parts.media?.ignored||0,bytes:parts.media?.total||0,
   zips:parts.media?.zips||0,placements:parts.reduce((n,p)=>n+(p.pics?.length||0),0)});
+// 本机商品列表经常只有商品 ID、主图和款号。缺少色码依据时，不能把商品 ID 当 SKU。
+function localPlan(part,p,forced=false){
+  if(part.locked||part.upstream||part.evidenceOnly||part.layout||!p.use||p.origin==='库内规则')return p;
+  const labels=cat.headersOf(part,p.header),names=labels.map(x=>x.trim().replaceAll('／','/'));
+  const sku=cat.catalog.B02.aliases.SKU编码;
+  const listing=(!p.table||cat.pictureTable(p.table))&&
+    names.some(x=>/主图|款图|商品图/.test(x))&&names.some(x=>/^(?:商品ID|商品标题|商品名称|商品价格|商品类目|货号\/款号)$/i.test(x))&&
+    !names.some(x=>sku.includes(cat.fold(x))||/sku|^(规格编码|单品编码|条码|国际条码)$/i.test(x));
+  if(listing&&!forced&&!desk.book()&&!part.skipped?.length){
+    const goods=cat.auto(part,p.header,'B02');
+    if(goods.map.SKU编码!==undefined||goods.amb.length)return p;
+    const exact=cat.auto(part,p.header,'D05');
+    const unclear=names.filter(x=>x==='货号/款号');
+    if(!exact.amb.length&&((unclear.length===1&&exact.map.款号===undefined)||
+        (!unclear.length&&exact.map.款号!==undefined&&names[exact.map.款号]!=='货号'))){
+      // 编号未确认前，保留明确的颜色和尺码等原表字段。只在本人确认后切换为整款清单。
+      if(unclear.length&&goods.map.款号===undefined&&cat.missingForReview(part,goods).length&&Object.keys(goods.map).length){
+        return {...goods,localProduct:true};
+      }
+      return {...exact,localProduct:true};
+    }
+  }
+  // 有缺口时只采用表头明确对应的列。推测列仍可通过调整字段补充。
+  if(p.confirm&&p.insight?.length&&cat.verify(part,p).some(x=>x.startsWith('待选 · '))){
+    const exact=cat.auto(part,p.header,p.table);
+    if(cat.missingForReview(part,exact).length)return exact;
+  }
+  return p;
+}
+// 导出、存库和进度继续使用原结果，不把原表展示字段写进业务记录。
+const reviewResult=()=>({...result,reviewTitles:mapping.reviewTitles(parts,plans,result.rows)});
 const info=()=>({plans,media:media(),info:parts.map(p=>mapping.describe(p,plans[p.id]))});
+// 按任务生成各自的带图表。图片在 Worker 内缩放并写入，文件间不复用媒体或关系。
+async function tagDelivery(msg){
+  const web=msg.type==='tagWeb';
+  cat.assert(result?.cards.length&&msg.proof===result.tagProof&&current,'本批已更新，请重新打开打标。');
+  const groups=msg.groups||[{indices:result.cards.map((_,i)=>i)}],task=!!msg.groups;
+  const edited=msg.tags?cat.tags.read(result,msg.tags):new Map();
+  const count=groups.reduce((n,g)=>n+g.indices.length,0),seen=new Set(),names=new Map();
+  cat.assert(count&&count<=result.cards.length&&(msg.pack||groups.length===1),'分工有变化，请重新打开打标。');
+  if(task){
+    const titles=mapping.reviewTitles(parts,plans,result.rows);
+    for(const r of result.rows){
+      const title=titles.get(r.id),code=r.values?.款号;
+      if(code&&title&&['ok','dupe'].includes(r.status)&&!names.has(code))names.set(code,title);
+    }
+  }
+  const view=comparison??=makeComparison(cat,engine,album,checker,parts,plans,current,desk.book());
+  const files={};
+  for(const [j,g] of groups.entries()){
+    const cache=new Map(),photos=[],cards=[];
+    for(const i of g.indices){
+      const card=result.cards[i];
+      cat.assert(Number.isInteger(i)&&card&&!seen.has(i)&&(!task||cat.tags.reviewable(card)),'分工中有重复或无效的款式，请重新分配。');
+      seen.add(i);
+      if(web){
+        const v=cat.tags.current(card,edited);
+        if(cat.tags.done(card,v))continue;
+        const code=card.款号,pending=cat.tags.featurePending(card,v);
+        // 仅分发尚待处理的标签和本人的对照图。不携带其余款卡字段、来源行、识别草稿或人员表。
+        cards.push({款号:code,款名:names.get(code)||card.款名||'',款式角色:v.role||null,
+          款式特征:v.review?.draft?[]:v.features,补标原因:v.role?'':'请选择款式角色',
+          特征待核:pending,特征待核原因:card.特征待核原因||'请看图选择款式特征',
+          保留特征:!pending&&!!(v.features.length||v.empty||v.review||v.resolved)});
+      }else cards.push(cat.tags.project(card,edited));
+      photos.push(await view.tagImages(i,cache,web));
+      notify('正在整理打标图片',seen.size,count);
+    }
+    if(web){
+      cat.assert(typeof g.name==='string'&&g.name&&!/[\\/]/.test(g.name),'请检查设计师代号。');
+      if(!cards.length)continue;
+      const blob=await designerWebPage(DESIGNER_UI,sha,g.name,result.tagProof,result.day,cards,photos);
+      if(!msg.pack)return blob;
+      files[(j+1)+'-打标任务-'+g.name+'.html']=new Uint8Array(await blob.arrayBuffer());
+      continue;
+    }
+    const book=createReviewWorkbook(fflate,notify);
+    if(task){
+      const rows=[['款号','商品标题','分配说明','款式角色','款式标签','任务校验']];
+      for(const c of cards){
+        const code=c.款号;
+        rows.push([code,names.get(code)||c.款名||'',g.reasons?.get(code)||'按设计师分配',c.款式角色||'',c.款式特征.join('、'),
+          JSON.stringify([result.tagProof,g.name,code])]);
+      }
+      book.tagSheet(rows,[23,40,27,18,25,14],photos,true);
+    }else book.tagSheet(cat.tags.matrix(cards),cat.tags.widths,photos);
+    const bytes=book.finish();
+    if(!msg.pack)return bytes;
+    cat.assert(typeof g.name==='string'&&g.name&&!/[\\/]/.test(g.name),'设计师代号不能作为文件名。');
+    files[(j+1)+'-打标任务-'+g.name+'.xlsx']=bytes;
+  }
+  cat.assert(Object.keys(files).length,'这些款已经标完，无需再次分发。');
+  return fflate.zipSync(files,{level:web?1:0});
+}
 async function invoke(msg){
   if(['load','plan','apply','check','addPhotos','nextBatch','libOpen','libSave','libUndo','libDelete','libAdopt'].includes(msg.type))forgetComparison();
   if(msg.type==='pauseVision'){desk.pause();return}
@@ -89,6 +207,26 @@ async function invoke(msg){
   }
   if(/^lib|^match|^vision/.test(msg.type))return desk.run(msg);
   switch(msg.type){
+    case 'tagWeb':case 'tagExcel':return tagDelivery(msg);
+    case 'designers':
+    case 'designerReturn':{
+      cat.assert(result?.cards.length&&msg.proof===result.tagProof,'本批已更新，请重新打开分工。');
+      const files=msg.files||[];
+      if(msg.type==='designerReturn'){
+        const sheets=files.filter(f=>/\.xlsx$/i.test(f.name)),replies=[];
+        cat.assert(files.length&&sheets.length<=intake.limits.files,'每次最多收回 18 份 Excel。');
+        for(const f of files){
+          if(sheets.includes(f))continue;
+          cat.assert(/\.json$/i.test(f.name)&&f.blob.size<=intake.limits.json,'请选择设计师交回的结果文件或原任务 Excel。');
+          try{replies.push(JSON.parse((await f.blob.text()).replace(/^\uFEFF/,'')))}
+          catch{throw Error('打标结果无法读取，请交回网页直接下载的文件。')}
+        }
+        const extra=sheets.length?await intake.loadBatch(sheets):[];
+        return mapping.designerReturn(result,extra,msg.keys,msg.tags,replies);
+      }
+      cat.assert(files.length<=18&&files.every(f=>/\.(xlsx?|csv|tsv)$/i.test(f.name)&&f.blob.size<=24*1024**2),'请使用 24 MB 以内的 Excel 或 CSV 对照表。');
+      return mapping.designerIndex(result,parts,plans,files.length?await intake.loadBatch(files):[]);
+    }
     case 'suggestTask':{
       if(typeof msg.text!=='string'||msg.text.length>100||assistant.interpret(msg.text).kind!=='unknown')return '';
       try{return assistant.suggest(await ai.rankTasks(msg.text,assistant.anchors))}
@@ -119,7 +257,7 @@ async function invoke(msg){
         msg.files;
       const parsed=await intake.loadBatch(next,msg.add?parts:[],{book:desk.book(),task:msg.task});
       const updated={};
-      for(const p of parsed)if(!msg.add||!plans[p.id])updated[p.id]=await learned.understand(p,desk.book()?.rules);
+      for(const p of parsed)if(!msg.add||!plans[p.id])updated[p.id]=localPlan(p,await learned.understand(p,desk.book()?.rules));
       if(msg.add)Object.assign(updated,plans);
       parts=parsed;plans=updated;result=null;current=null;
       desk.reset();
@@ -129,7 +267,7 @@ async function invoke(msg){
       const part=parts.find(p=>p.id===msg.id);
       if(!part)throw Error('请选择工作表。');
       const old=plans[msg.id];
-      const p=msg.detect?{...await learned.understand(part,null,msg.header,msg.table),use:old.use}:msg.plan;
+      const p=msg.detect?localPlan(part,{...await learned.understand(part,null,msg.header,msg.table),use:old.use},true):msg.plan;
       const row=mapping.describe(part,p);
       plans[msg.id]=p;result=null;current=null;
       return {plan:p,row};
@@ -139,7 +277,7 @@ async function invoke(msg){
       desk.accepted(msg.options.attach);
       current=candidate;result=candidate.result;
       desk.pin(current,parts,plans);
-      return result;
+      return reviewResult();
     }
     case 'addPhotos':{
       if(!result||msg.files.some(f=>!streams.isPhoto(f.name)&&streams.ext(f.name)!=='zip'))throw Error('此处请只补选 JPG、PNG、WebP 或图片 ZIP。');
@@ -147,7 +285,7 @@ async function invoke(msg){
       const candidate=await album.organize(next,plans,localOptions(msg.options));
       parts=next;current=candidate;result=current.result;
       desk.pin(current,parts,plans);
-      return {result,media:media()};
+      return {result:reviewResult(),media:media()};
     }
     case 'locate':{
       // 仅查当前待核项。绝对路径、工作簿内文件名和受保护名称不回显，不写入交付包。

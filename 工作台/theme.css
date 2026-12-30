@@ -35,11 +35,9 @@ dialog{border:1px solid var(--bd);border-radius:0;padding:23px;max-height:88dvh;
 .photoIntro,.photoLine{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
 .photoIntro{padding:15px 5px 0}.photoIntro p,.photoLine p{font-size:13px;color:var(--soft);margin-top:3px}
 .photoLine{padding:15px 20px;border-left:4px solid #858583;margin-bottom:16px}.photoLine h3 .hint{font-weight:450}
-.angles,.angleCols,.viewGrid,.candidates{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.angles,.viewGrid,.candidates{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .angles>div{background:#f7f7f6;padding:12px;border-radius:0}
 .angles>div span,.viewGrid h4 span{font-size:12px;color:#858583;margin-right:9px}
-.angleMap summary{cursor:pointer;font-weight:600;color:var(--t)}.angleMap p{margin-top:8px}
-.angleCols{grid-template-columns:repeat(auto-fit,minmax(155px,1fr));margin-top:12px}
 dialog.photoDialog{width:min(1050px,calc(100% - 32px));max-width:none;max-height:92dvh}
 .albumFilters{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.albumFilters input{flex:1 1 180px}
 .viewGrid{grid-template-columns:repeat(5,minmax(0,1fr))}

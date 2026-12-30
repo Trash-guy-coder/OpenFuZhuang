@@ -16,7 +16,7 @@ function clearRowPictures(){
 }
 function requestCompare(args){
   const token=compareToken;
-  compareState={mode:args.mode};
+  compareState={mode:args.mode,args};
   // 输入搜索词或连续切换时只解码停留的那一页。
   compareTimer=setTimeout(()=>{
     if(token===compareToken)worker.postMessage({type:'compare',token,...args});
@@ -50,7 +50,13 @@ function rowPlates(r){
   }
   return '<div id="rowImages" class="compareBlock" aria-live="polite"></div>';
 }
+function galleryStep(offset){
+  if(!compareState?.args||!$('rowImages'))return;
+  const args={...compareState.args,offset};
+  clearRowPictures();$('rowImages').textContent='正在读取同款图片…';requestCompare(args);
+}
 function compareCaption(p){
+  if(p.line)return (p.here?'本行':p.line)+(p.count>1?' · '+fmt(p.count)+' 处':'')+' · '+(p.view||p.label);
   if(p.path||p.thumb||p.type)return imageTitle(p.type,p.number,p.view);
   const col=p.field==null?'':colName(p.field+1)+' · ';
   return col+(p.label||p.view||'原表图片');
@@ -58,7 +64,7 @@ function compareCaption(p){
 function compareGrid(g){
   return `<div class="compareGrid rowPlates" style="--count:${g.pics.length}">${g.pics.map(p=>{
     const title=esc(compareCaption(p));
-    const op=p.path?'rowPlate':'compareOpen';
+    const op=p.path&&!g.total?'rowPlate':'compareOpen';
     const attrs=p.path?' data-i="'+p.card+'" data-image="'+esc(p.path)+'"':'';
     return `<figure><button type="button" class="rowPlate" data-do="${op}" data-ref="${p.key}" title="${title}" aria-label="放大${title}"${attrs} disabled>
       <img alt="${title}" data-compare="${p.key}" ${p.path?'data-row-picture="'+esc(p.path)+'"':''}></button>
@@ -84,7 +90,7 @@ function drawComparison(m){
     const arrows=sampleArrows(m,'行有图记录');
     sheet.innerHTML=`<div class="sampleHeading"><span>${m.line?'原表第 '+fmt(m.line)+' 行':'图片预览'}</span>
       <strong>${m.style?esc(m.style):'原表图片'}</strong>${m.specs.length?`<span>${esc(m.specs.join(' / '))}</span>`:''}
-      <span>${g.pics.length} 张预览 · 点图放大</span>${arrows}</div>${compareGrid(g)}`;
+      <span>${g.pics.length} 张图片 · 可预览时点图放大</span>${arrows}</div>${compareGrid(g)}`;
     return;
   }
   for(const p of m.covers){
@@ -98,10 +104,14 @@ function drawComparison(m){
   const nav=supplement&&m.total>1?`<div class="line"><b>按款核对补图</b>${sampleArrows(m,'组图片')}</div>`:'';
   block.innerHTML=nav+m.groups.map(g=>{
     const name=g.name;
-    const label=[name,g.raw&&!supplement?'':m.style,g.pics.length+' 张'].filter(Boolean).join('　/　');
+    const label=[name,g.raw&&!supplement?'':m.style,(g.total||g.pics.length)+' 张'].filter(Boolean).join('　/　');
     const note=g.raw?'仅作对照':m.pending?m.why+' · 待核':m.library?'仅供对照，不随本批导出':
       m.why&&m.why!=='原款号'?m.why+' · 款级参考':'点图放大';
-    return `<div class="compareGroup"><div class="rowPlatesHeader"><strong>${esc(label)}</strong><span class="hint">${esc(note)}</span></div>${compareGrid(g)}</div>`;
+    const prev=g.offset>0,next=g.offset+g.pics.length<g.total;
+    const turn=(offset,t)=>btn('galleryStep',t,'small','data-i="'+offset+'"');
+    const foot=prev||next?`<div class="sampleNav">${prev?turn(Math.max(0,g.offset-meta.maxPerStyle),'上一组'):''}
+      <span>${g.offset+1}–${g.offset+g.pics.length} / ${g.total}</span>${next?turn(g.offset+g.pics.length,'下一组'):''}</div>`:'';
+    return `<div class="compareGroup"><div class="rowPlatesHeader"><strong>${esc(label)}</strong><span class="hint">${g.duplicates?`已去重 ${fmt(g.duplicates)} 张 · `:""}${esc(note)}</span></div>${compareGrid(g)}${foot}</div>`;
   }).join('')+(m.hint?`<p class="hint missingPhoto">${esc(m.hint)}</p>`:'');
   block.hidden=!block.innerHTML;
 }
@@ -143,7 +153,14 @@ function onCompare(data){
     return;
   }
   if(!data.blob){
-    for(const img of images)img.replaceWith(img.closest('button')?'预览失败':'—');
+    for(const img of images){
+      const button=img.closest('button');
+      if(button&&data.permissionPending){
+        button.title='请先核对逐图授权中的内部预览权限。';
+        button.setAttribute('aria-label','图片预览授权待核');
+      }
+      img.replaceWith(button?(data.permissionPending?'预览授权待核':'预览失败'):'—');
+    }
     return;
   }
   const url=URL.createObjectURL(data.blob);

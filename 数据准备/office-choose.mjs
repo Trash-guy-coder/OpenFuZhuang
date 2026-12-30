@@ -1,7 +1,8 @@
 // 钉钉和企微的文件选择器。只在已连接的平台上按一次点选查一页。
-// 查询词由项目的部门清单提供，文件名、网页参数和搜索摘要不进入指令。
+// 仅使用固定部门词或用户明确提交的表名关键词。文件内容和搜索摘要不进入指令。
 import {randomBytes} from 'node:crypto';
-import {check} from './transport.mjs';
+import {check,officeReadReply} from './transport.mjs';
+import {spaceArgs,nodeArgs,personalSpace,documentPage} from './ding-documents.mjs';
 
 const keywords={
   '经营管理':['经营','产销','项目'],'财务':['预算','科目','贡献'],'人事行政':['交接','招聘','培训'],
@@ -19,57 +20,73 @@ const label=v=>typeof v==='string'?v.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-
 const day=v=>typeof v==='string'?v.match(/^\d{4}-\d{2}-\d{2}/)?.[0]||'':'';
 
 export function pickerTabs(source,team){
-  const tabs=[{mode:'recent',title:'最近打开'}];
+  const tabs=source==='dingtalk'?[{mode:'documents',title:'我的文档'}]:[{mode:'recent',title:'最近打开'}];
   if(source==='feishu')return [...tabs,{mode:'updated',title:'最近更新'},{mode:'mine',title:'我的表格'}];
   check(allowed.includes(source),error);
   if(source==='wecom')tabs.push({mode:'updated',title:'最近更新'});
   for(const [n,title] of (Object.hasOwn(keywords,team)?keywords[team]:[]).entries())tabs.push({mode:'topic'+n,title});
   return tabs;
 }
-export function listCommand(source,team,mode,cursor=''){
+export function dingQuery(value){
+  const q=typeof value==='string'?value.trim():'';
+  check(/^[\p{L}\p{N}（(【][\p{L}\p{N}\p{M} _().（）【】·-]{0,63}$/u.test(q)&&!/(?:^|\s)(?:--|@)/.test(q),
+    '请填写 1 至 64 个字的表名关键词。不要填写链接、口令或命令。');
+  return q;
+}
+export function listCommand(source,team,mode,cursor='',query=''){
   check(allowed.includes(source)&&validCursor(cursor),error);
   if(source==='wecom'&&mode==='newest'&&!cursor)
     return ['disk','files','list','--json',JSON.stringify({scope:'recent_files',limit:1})];
-  const tab=pickerTabs(source,team).find(t=>t.mode===mode);
+  check(!query||mode==='search'&&source==='dingtalk',error);
+  const tab=source==='dingtalk'&&mode==='search'?{title:dingQuery(query)}:pickerTabs(source,team).find(t=>t.mode===mode);
   check(tab,error);
   if(source==='dingtalk'){
-    const pick=mode==='recent'?['list','--limit','10']:['search','--query',tab.title];
-    return ['aitable','base',...pick,...(cursor?['--cursor',cursor]:[]),'--format','json'];
+    check(mode!=='documents',error);
+    return ['aitable','base','search','--query',tab.title,...(cursor?['--cursor',cursor]:[]),'--format','json'];
   }
   const page={limit:20,...(cursor?{cursor}:{})};
   if(mode==='recent')return ['disk','files','list','--json',JSON.stringify({scope:'recent_files',...page})];
   return ['doc','search','--json',JSON.stringify({keywords:mode==='updated'?[]:[tab.title],doc_types:['smartsheet'],
     search_scope:'title',sort_by:'modify_time',number_of_fragments:0,hl_fragment_len:0,...page})];
 }
-function envelope(o){
+function envelope(o,message){
   check(plain(o)&&!o.error&&!o.warning&&!o.partial&&!o.partialSuccess&&!o.partial_success&&!o.truncated&&
     o.success!==false&&o.ok!==false&&!['error','failed','partial','partial_success','failure'].includes(o.status)&&
-    [o.code,o.errcode].every(v=>v==null||[0,'0','OK','Success'].includes(v)),error);
+    [o.code,o.errcode].every(v=>v==null||[0,'0','OK','Success'].includes(v)),message);
 }
 function pageData(reply,name){
+  const ding=name==='bases';
+  const format=ding?'钉钉工具返回的列表格式无法识别。请检查工具版本，或改用原表链接。':error;
+  const paging=ding?'钉钉列表的分页信息不一致，请刷新后重试。':error;
+  const incomplete=ding?'钉钉返回了错误或不完整的列表。请核对当前组织与访问权限后再试。':error;
   const layers=[];
   function visit(data,depth){
-    check(depth<6&&layers.length<24,error);
-    envelope(data);layers.push(data);
+    check(depth<6&&layers.length<24,format);
+    envelope(data,incomplete);layers.push(data);
     for(const k of ['result','data','page','pagination'])if(plain(data[k]))visit(data[k],depth+1);
   }
   visit(reply,0);
   const get=(...keys)=>{
     const all=layers.flatMap(o=>keys.filter(k=>o[k]!=null).map(k=>o[k]));
-    check(all.every(v=>v===all[0]),error);
+    check(all.every(v=>v===all[0]),keys[0]==='nextCursor'||keys[0]==='hasMore'?paging:format);
     return all[0];
   };
   const next=get('nextCursor','next_cursor')??'',more=get('hasMore','has_more');
-  check(validCursor(next)&&(more===undefined||more===!!next),error);
+  check(validCursor(next)&&(more===undefined||more===!!next),paging);
   const count=get(name+'_count','returnedCount');
-  const rows=get(name)??(count===0||more===false&&layers.some(o=>o.errcode===0)?[]:undefined);
-  check(Array.isArray(rows)&&rows.length<=100&&(count===undefined||rows.length===count),error);
+  // dws 可把列表直接放在成功响应的 result 或 data 中。多份列表或失败响应不能猜选。
+  const arrays=ding?layers.flatMap(o=>[o.result,o.data].filter(Array.isArray)):[];
+  const named=get(name);
+  check(!arrays.length||arrays.length===1&&named===undefined&&layers.some(o=>o.success===true||o.ok===true),format);
+  const rows=named??arrays[0]??(count===0||more===false&&layers.some(o=>o.errcode===0)?[]:undefined);
+  check(Array.isArray(rows)&&rows.length<=100,format);
+  check(count===undefined||rows.length===count,ding?'钉钉报告的表格数量与本页不符，请刷新列表。':error);
   return {rows,next};
 }
 export function listPage(source,mode,reply){
   check(allowed.includes(source),error);
   const ding=source==='dingtalk',disk=!ding&&['recent','newest'].includes(mode);
-  const {rows,next}=pageData(reply,ding?'bases':disk?'files':'docs');
+  const {rows,next}=pageData(officeReadReply(source,reply),ding?'bases':disk?'files':'docs');
   const entries=[],seen=new Set();
   let omitted=0;
   for(const row of rows){
@@ -93,13 +110,27 @@ export function dingProfile(o){
   const org=p?.corpId??p?.corp_id,who=p?.userId??p?.user_id;
   return keyOK(org)&&keyOK(who)?org+':'+who:'';
 }
+export async function checkDingAccount(call,profile,signal){
+  signal?.throwIfAborted();
+  const o=await call('dingtalk',['auth','status','--readonly','--format','json'],{signal});
+  check(o?.authenticated===true&&o.success!==false&&(!profile||profile===dingProfile(o)),'钉钉组织或账号已切换，请重新连接后选表。');
+  signal?.throwIfAborted();
+}
 export function selectedReader(call,profile){
-  return async(source,team,mode,cursor,signal)=>{
-    const args=listCommand(source,team,mode,cursor);
+  return async(source,team,mode,cursor,signal,query,location={})=>{
+    const docs=source==='dingtalk'&&mode==='documents';
+    const args=docs?null:listCommand(source,team,mode,cursor,query);
     signal?.throwIfAborted();
     if(source==='dingtalk'){
-      const o=await call(source,['auth','status','--readonly','--format','json'],{signal});
-      check(o?.authenticated===true&&o.success!==false&&(!profile||profile===dingProfile(o)),'钉钉组织或账号已切换，请重新连接后选表。');
+      await checkDingAccount(call,profile,signal);
+      if(docs){
+        check(!query&&(!cursor||location.workspace),error);
+        const workspace=location.workspace||personalSpace(await call(source,spaceArgs(),{signal}));
+        signal?.throwIfAborted();
+        const reply=await call(source,nodeArgs(workspace,location.folder,cursor),{signal});
+        signal?.throwIfAborted();
+        return {...documentPage(reply,workspace),workspace};
+      }
     }else{
       check(await call(source,['auth','show','--status'],{signal})==='authorized','企业微信已断开，请重新连接后选表。');
     }

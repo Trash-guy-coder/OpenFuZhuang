@@ -218,7 +218,7 @@ async function splitFiles(source,ext,bytes,signal){
   check(cursor===all.size,changed);
   return files;
 }
-export async function inspectErpFile(source,ext,bytes,clock=Date.now,signal){
+export async function inspectErpFile(source,ext,bytes,clock=Date.now,signal,onMissingRows){
   // 临时批次仅用字母，避免随机数字片段被当作手机号。
   fileSource(source);
   const scope='LOCAL_'+batchSuffix();
@@ -227,7 +227,7 @@ export async function inspectErpFile(source,ext,bytes,clock=Date.now,signal){
   const archive=files.findIndex(f=>f.ext==='zip')+1;
   const cellLinks=new WeakMap();
   let parts;
-  try{parts=await st.loadBatch(files.map((f,i)=>({name:'本次导出'+(i+1)+'.'+f.ext,blob:f.blob})),[],{cellLinks})}
+  try{parts=await st.loadBatch(files.map((f,i)=>({name:'本次导出'+(i+1)+'.'+f.ext,blob:f.blob})),[],{cellLinks,onMissingRows})}
   catch(e){
     if(/^Z\d+/.test(e.message))throw new IntakeError('图片包无法读取。请使用包含 JPG、PNG 或 WebP 的普通 ZIP，报表单独选择。');
     const index=multi&&/^F(\d+)/.exec(e.message)?.[1];

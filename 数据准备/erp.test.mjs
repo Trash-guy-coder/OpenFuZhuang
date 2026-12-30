@@ -60,7 +60,8 @@ async function session(t,{desktop=true,...options}={}){
 test('离线工作台只接受桌面首页的固定目标，拒绝外部路径及普通取数会话',async t=>{
   const page=fileURLToPath(new URL('../工作台.html',import.meta.url));
   const a=await session(t),web=await session(t,{desktop:false});
-  const available=await lstat(page).then(f=>f.isFile(),()=>false);
+  const available=await lstat(page).then(f=>f.isFile(),()=>false)||
+    await lstat(new URL('../OpenFuZhuang.html',import.meta.url)).then(f=>f.isFile(),()=>false);
   assert.equal((await a.action('init')).offlineStudio,available);
   assert.equal((await web.action('init')).offlineStudio,undefined);
   assert.ok((await web.action('openStudio')).error);
@@ -69,8 +70,9 @@ test('离线工作台只接受桌面首页的固定目标，拒绝外部路径�
   assert.deepEqual(web.open,[]);assert.deepEqual(a.open,[]);
   const result=await a.action('openStudio');
   if(available){
-    assert.deepEqual(result,{opened:true});
-    assert.deepEqual(a.open,[page]);
+    assert.deepEqual(result,{opened:true,embedded:true});
+    assert.deepEqual(a.open,[]);
+    assert.deepEqual(await a.action('studioActive'),{ok:true});
   }else{
     assert.ok(result.error);assert.deepEqual(a.open,[]);
   }

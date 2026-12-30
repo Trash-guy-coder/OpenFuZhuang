@@ -1,3 +1,4 @@
+import {createPicker} from './office-picker.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm,readdir,realpath,readFile} from 'node:fs/promises';
@@ -170,7 +171,7 @@ test('三平台已授权连接和点部门均不打开客户端或小窗，只�
     const {start,opened,calls}=await setup(t);
     const p=await start(source);
     assert.ok((await p('openWecom')).error);
-    const list=await p('list',{mode:'recent'});
+    const list=await p('list',{mode:source==='dingtalk'?'documents':'recent'});
     assert.deepEqual(opened,[]);
     assert.ok((await p('openWecom',{url:'other'})).error);
     if(source==='wecom'){
@@ -188,13 +189,17 @@ test('每个部门都有预设检索词，指令仅允许已知的只读列表�
     for(const s of ['dingtalk','wecom']){
       const tabs=pickerTabs(s,d.name);
       assert.ok(tabs.length>=3);
-      assert.equal(tabs[0].mode,'recent');
+      assert.equal(tabs[0].mode,s==='dingtalk'?'documents':'recent');
       for(const t of tabs){
+        if(t.mode==='documents'){
+          assert.throws(()=>listCommand(s,d.name,'recent'));
+          assert.throws(()=>listCommand(s,d.name,t.mode));continue;
+        }
         const a=listCommand(s,d.name,t.mode,'Next/1==');
         if(s==='dingtalk'){
-          assert.deepEqual(a.slice(0,3),['aitable','base',t.mode==='recent'?'list':'search']);
+          assert.deepEqual(a.slice(0,3),['aitable','base','search']);
           assert.equal(a[a.indexOf('--cursor')+1],'Next/1==');
-          if(t.mode!=='recent')assert.equal(a[a.indexOf('--query')+1],t.title);
+          assert.equal(a[a.indexOf('--query')+1],t.title);
         }else{
           const body=JSON.parse(a.at(-1));
           assert.equal(body.cursor,'Next/1==');
@@ -217,9 +222,9 @@ test('每个部门都有预设检索词，指令仅允许已知的只读列表�
 });
 test('钉钉空页保留下一页，企微仅接收智能表格文档 ID，排除链接、文件夹和摘要',()=>{
   const result={bases:[],hasMore:true,nextCursor:'NextDD',returnedCount:0};
-  assert.equal(listPage('dingtalk','recent',{data:{result}}).next,'NextDD');
+  assert.equal(listPage('dingtalk','search',{data:{result}}).next,'NextDD');
   const sample={baseId:'test-1',baseName:' 开发\u202e计划\n',url:'https://example.com/hidden',creator:'hidden'};
-  const page=listPage('dingtalk','recent',{data:{bases:[sample,sample,{...sample,baseId:'--other'}]},pagination:{hasMore:false}});
+  const page=listPage('dingtalk','search',{data:{bases:[sample,sample,{...sample,baseId:'--other'}]},pagination:{hasMore:false}});
   assert.equal(page.entries.length,1);
   assert.equal(page.entries[0].title,'开发计划');
   assert.equal(page.entries[0].key,'test-1');
@@ -233,7 +238,7 @@ test('钉钉空页保留下一页，企微仅接收智能表格文档 ID，排�
   assert.equal(doc.entries.length,1);
   assert.doesNotMatch(JSON.stringify({wecom,doc}),/hidden|File_1/);
   for(const change of [{hasMore:false},{nextCursor:''},{nextCursor:'error-v1:xx'},{returnedCount:4},{success:false},{partial:true},{truncated:true},{code:403}])
-    assert.throws(()=>listPage('dingtalk','recent',{result:{...result,...change}}));
+    assert.throws(()=>listPage('dingtalk','search',{result:{...result,...change}}));
   assert.throws(()=>listPage('wecom','recent',{errcode:851003,files:[rec]}));
   assert.throws(()=>listPage('wecom','recent',{files:[rec],has_more:true}));
 });
@@ -244,7 +249,7 @@ test('钉钉账号切换或企微绑定失效，均在查询文件列表前终�
     if(args[0]!=='auth')lists++;
     return source==='wecom'?'unauthorized':{...receipt,corpId:'AnotherOrg'};
   },dingProfile(receipt));
-  await assert.rejects(reader('dingtalk','设计开发','recent',''),/切换/);
+  await assert.rejects(reader('dingtalk','设计开发','documents',''),/切换/);
   await assert.rejects(reader('wecom','设计开发','recent',''),/断开/);
   assert.equal(lists,0);
 });
@@ -256,7 +261,7 @@ for(const source of ['dingtalk','wecom'])test(source+' 部门选表只用返回�
   assert.ok((await pane('list',{mode:'mine'})).error);
   assert.ok((await pane('list',{mode:'recent',source:'feishu'})).error);
   assert.equal(calls.length,0);
-  const list=await pane('list',{mode:'recent'});
+  const list=await pane('list',{mode:source==='dingtalk'?'documents':'recent'});
   assert.equal(list.files.length,1);
   assert.equal(list.files[0].title,'商品档案');
   assert.doesNotMatch(JSON.stringify(list),/demoBase|demoDoc|cursorWW|cursorDD|不可见/);
@@ -286,7 +291,7 @@ for(const source of ['dingtalk','wecom'])test(source+' 部门选表只用返回�
 });
 test('从钉钉切到企微，旧列表、文件选项及确认都不可用',async t=>{
   const {start,act,calls}=await setup(t);
-  const old=await start('dingtalk'),dlist=await old('list',{mode:'recent'});
+  const old=await start('dingtalk'),dlist=await old('list',{mode:'documents'});
   const first=await old('choose',{id:dlist.files[0].id});
   assert.ok((await act('connect',{source:'wecom'})).error);
   await act('cancelPicker');
@@ -316,4 +321,78 @@ test('企微最近一项变更后置顶，最多等待一分钟，未点选不�
   assert.equal(expired.watching,false);
   assert.equal(calls.length,3);
   assert.ok(calls.every(c=>c[1]==='list'));
+});
+
+test('钉钉 dws 成功数组、空页和下一页可解析，仍拒绝冲突、部分失败和非表格数据',()=>{
+  const mock={_mock:true,_tool:'list_bases',success:true,result:[]};
+  assert.deepEqual(listPage('dingtalk','search',mock),{entries:[],next:'',omitted:0});
+  const row={baseId:'demo_1',baseName:'设计样衣'};
+  assert.equal(listPage('dingtalk','search',{success:true,data:{result:[row]}}).entries[0].key,'demo_1');
+  assert.equal(listPage('dingtalk','search',{...mock,nextCursor:'NEXT',hasMore:true}).next,'NEXT');
+  for(const o of [{success:false},{partial:true},{warning:'warn'},{bases:[row]},{returnedCount:1},{data:[]},{result:null}])
+    assert.throws(()=>listPage('dingtalk','search',{...mock,...o}));
+  assert.throws(()=>listPage('wecom','recent',mock));
+});
+// 只复用返回结构。名称、编号和模拟业务数据均为测试专用。
+const dwsSuccess=data=>({data,error:{},meta:{},status:'success',success:true,summary:'测试摘要'});
+test('钉钉明确成功时，空错误对象不遮挡快捷查询、搜索或下一页',()=>{
+  const row={baseId:'demoBase1',baseName:'虚构样衣表'};
+  const reply=dwsSuccess({bases:[row],hasMore:false,returnedCount:1});
+  for(const mode of ['topic0','search']){
+    const result=listPage('dingtalk',mode,reply);
+    assert.equal(result.entries.length,1);
+    assert.equal(result.entries[0].title,row.baseName);
+    assert.equal(result.omitted,0);
+    assert.equal(result.next,'');
+  }
+  assert.deepEqual(reply.error,{});
+  assert.equal(listPage('dingtalk','search',dwsSuccess({bases:[],hasMore:true,nextCursor:'page2',returnedCount:0})).next,'page2');
+  for(const patch of [{error:{message:'PRIVATE'}},{error:[]},{status:'failed'},{success:false},{warning:'PRIVATE'},
+    {status:undefined},{success:undefined},{partial:true},{complete:false},{code:403},{ok:false},{truncated:true},
+    {data:{...reply.data,error:{code:403}}}]){
+    assert.throws(()=>listPage('dingtalk','search',{...reply,...patch}),e=>e.message.includes('不完整')&&!e.message.includes('PRIVATE'));
+  }
+  assert.throws(()=>listPage('wecom','recent',dwsSuccess({files:[]})));
+  assert.throws(()=>listPage('dingtalk','search',dwsSuccess({bases:[row],hasMore:true})),/分页/);
+  assert.throws(()=>listPage('dingtalk','search',dwsSuccess({bases:[row],returnedCount:2})),/数量/);
+  assert.throws(()=>listPage('dingtalk','search',dwsSuccess({unknown:[row]})),/格式/);
+});
+test('钉钉空错误对象贯穿模拟列表、目录、字段与记录，选表后仍须确认才能读记录',async t=>{
+  const {driver,start,wait,calls}=await setup(t);
+  const {directory,read}=driver;
+  driver.listOfficeFiles=selectedReader(async(s,args)=>args[0]==='auth'?{authenticated:true}:
+    args[1]==='space'?dwsSuccess({wikiSpaces:[{workspaceId:'demoSpace'}],hasMore:false}):
+    dwsSuccess({nodes:[{nodeId:'demoBase_1',name:'虚构样衣表',nodeType:'file',extension:'able'}],hasMore:false,returnedCount:1}));
+  driver.directory=async(...args)=>dwsSuccess((await directory(...args)).data);
+  driver.read=async(...args)=>dwsSuccess(await read(...args));
+  const pane=await start('dingtalk');
+  const list=await pane('list',{mode:'documents'});
+  assert.equal(list.files.length,1);
+  assert.equal(calls.length,0);
+  const preview=await pane('choose',{id:list.files[0].id});
+  assert.equal(preview.tables.length,3);
+  assert.ok(calls.every(c=>['directory','header'].includes(c[1])));
+  assert.equal((await pane('confirm',{id:preview.id,download:false})).state,'reading');
+  assert.equal((await wait('done')).summary.read,6);
+});
+test('钉钉按表名搜索只使用主动提交的词，文档列表失败仍可查找，翻页不串词',async()=>{
+  const calls=[];
+  const driver={listOfficeFiles:selectedReader(async(source,args)=>{
+    if(args[0]==='auth')return {authenticated:true,corpId:'Demo',userId:'Me'};
+    calls.push(args);
+    if(args[2]==='list')return {success:false};
+    return {success:true,result:[{baseId:'id'+calls.length,baseName:'样衣'}],nextCursor:args.includes('--cursor')?'':'next'};
+  },'Demo:Me')};
+  const p=createPicker({driver,source:'dingtalk',teamId:'team8',reset(){}});
+  await assert.rejects(p.action({action:'list',mode:'documents'}));
+  for(const q of ['--flag','@file','http://x','a\nb','',{},'表'.repeat(65)])
+    await assert.rejects(p.action({action:'search',query:q}));
+  assert.throws(()=>listCommand('wecom','设计开发','search','','款式'));
+  const first=await p.action({action:'search',query:' 样衣 2026 '});
+  assert.equal(first.files.length,1);assert.equal(first.more,true);
+  assert.equal(JSON.stringify(first).includes('2026'),false);
+  const second=await p.action({action:'more'});
+  assert.equal(second.files.length,2);assert.equal(second.more,false);
+  assert.deepEqual(calls[2],['aitable','base','search','--query','样衣 2026','--cursor','next','--format','json']);
+  assert.equal(calls.length,3);
 });

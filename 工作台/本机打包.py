@@ -59,11 +59,11 @@ office_runtime=[
     '设计款式打标.md','design-fields.mjs','design-model.mjs','design-service.mjs','design-store.mjs',
     'design-workbooks.mjs','design-ui.js','design.css',
     '企业AI准备.md','prep-model.mjs','prep-card.mjs','prep-store.mjs','prep-service.mjs','prep-file.mjs','prep-ui.js','prep.css',
-    '办公取数.md','office-archive.mjs','office-assets.mjs','office-choose.mjs',
+    '办公取数.md','office-archive.mjs','office-assets.mjs','office-choose.mjs','ding-documents.mjs',
     'office-department.mjs','office-destination.mjs','office-file.mjs','office-index.mjs',
     'office-picker.css','office-picker.html','office-picker.js','office-picker.mjs',
     'office-values.mjs','office-view.css','office-view.js','office-view.mjs',
-    'office-window.mjs',
+    'office-window.mjs','studio-store.mjs',
 ]
 # 桌面版从明确的文件清单构建。授权状态、工作目录和用户选取的文件不在清单内。
 office_runtime.extend([
@@ -90,11 +90,11 @@ office_files=office_runtime+[
     'design-match.test.mjs','编号核对验收.py',
     'design-delivery-fixture.mjs','design-delivery.test.mjs','设计分发验收.py',
     'feishu-readonly.test.mjs','office-archive-fixture.mjs','office-archive.test.mjs','office-destination.test.mjs',
-    'office-file.test.mjs','office-picker.test.mjs','office-view.test.mjs','office.test.mjs',
+    'office-file.test.mjs','office-picker.test.mjs','ding-documents.test.mjs','office-view.test.mjs','office.test.mjs',
     '办公取数验收.py','办公取数压力.mjs','生成试读表.mjs',
 ]
 office_files.extend([
-    'office-window.test.mjs','report-file.test.mjs','erp.test.mjs','erp-plus.test.mjs','erp-profiles.test.mjs',
+    'office-window.test.mjs','studio-store.test.mjs','report-file.test.mjs','erp.test.mjs','erp-plus.test.mjs','erp-profiles.test.mjs',
     'erp-file.test.mjs','ERP导表验收.py','erp-download.test.mjs','jst-oauth.test.mjs','jst-local.mjs',
     'batch-ledger.test.mjs','office-faults.test.mjs',
     '示例/免接口虚构报表.mjs','示例/三家ERP虚构导出.mjs','示例/七家ERP多图虚构导出.mjs',
@@ -123,7 +123,7 @@ photo_examples=['01_聚水潭商品档案.xlsx','02_设计原表.xlsx','03_款�
 studio.extend('示例/实拍/'+name for name in photo_examples)
 studio.extend(['agent.mjs','agent-columns.mjs','agent-inference.mjs','agent-review.mjs','agent-pixels.mjs','助手预览.py','助手操作说明.md','test/agent.test.mjs','test/助手验收.py'])
 tagging=['tagging.js','tag-page.mjs','tagger.js','tagger.css','tag-relink.js','feature-vision.js','feature-stream.js','browser-model.js']
-studio.extend(tagging+['tag-adapter.js','tag-reader.js','tag-standalone.js','tag-stream.js','test/tagging.test.mjs','test/打标验收.py','test/feature.test.mjs','test/特征验收.py','模型/准备特征.py'])
+studio.extend(tagging+['tag-adapter.js','designer-web.js','tag-reader.js','tag-standalone.js','tag-stream.js','test/tagging.test.mjs','test/打标验收.py','test/feature.test.mjs','test/特征验收.py','模型/准备特征.py'])
 optional=['合图双细节模板.xlsx','分图双细节模板.xlsx']
 studio.extend('示例/'+n for n in optional)
 studio.extend(['test/界面验收.py','款式图片.v0.7.1.schema.json','款式图片.v3.schema.json','collection.css','款式图片.v2.schema.json','示例/生成多视角案例.py','示例/合图与多视角案例.xlsx',
@@ -268,7 +268,7 @@ guide=guide.replace('已有本机原表就直接按下文整理。','原表和�
 (office/'先读我.txt').write_text(
     'OpenFuZhuang · 企业 AI 前置准备与办公取数\n'
     '整包解压后双击「openfuzhuang.cmd」。需要 Node.js 22。\n'
-    'Windows 优先用 Chrome 或 Edge 最大化打开，保留标签栏、地址栏和系统任务栏。点「全屏显示」可隐藏浏览器工具栏，按 Esc 返回。\n'
+    'Windows 使用 Chrome 或 Edge 独立应用窗口。需要时点「全屏显示」，按 Esc 返回。\n'
     '首页可直接导入报表，选择对应的 ERP 可按款号和 SKU 核对图片。\n'
     '设计打标原表和款号台账各支持 2 GB 的带图 XLSX，分别计算。\n'
     '设计部可点「从飞书选款号台账」直接选同品牌多维表格，也能导入本机台账。\n'
@@ -433,7 +433,7 @@ if args.github:
         f'OpenFuZhuang v{version} · 服装款图样表\n\n'
         '完整解压后，每次只选下面一步需要的文件。所有图片已嵌入 Excel。\n\n'
         '先看款式配图\n'
-        '打开 Windows 桌面版，点「选择报表」，选择 01_聚水潭商品档案.xlsx。\n'
+        '打开 Windows 桌面版，点「导入本机报表」→「选择报表」，选择 01_聚水潭商品档案.xlsx。\n'
         '预期看到 4 款、12 个 SKU、36 处图片引用。点牛仔夹克的细节图可以放大。\n\n'
         '试一次自动找款号\n'
         '点「设计打标 → 上传款式表」，选择 02_设计原表.xlsx。\n'
@@ -442,7 +442,7 @@ if args.github:
         '勾选小禾和小岚，生成本机任务表。小禾分到 2 款，小岚 1 款，经理 1 款。\n'
         '点小禾的「直接打标」即可练习，无需登录或发送任务。\n\n'
         '看五个角度\n'
-        '在首页点「多表整理与款式库」，也可用 Chrome 或 Edge 打开解压后的 app/工作台.html。\n'
+        '在首页点「导入本机报表」→「款式库与示例」，直接在当前窗口使用。\n'
         '点「用示例试一遍」，试着问「这款为什么没过稿」。\n'
         '也可单独导入 04_示例款图.xlsx，只查看这件细条纹夹克的五张示例图。\n\n'
         f'工具可从发布页下载\nhttps://github.com/Trash-guy-coder/OpenFuZhuang/releases/tag/v{version}\n\n'

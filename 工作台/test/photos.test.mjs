@@ -203,7 +203,7 @@ test('同款多行仅一行配图，重复业务行不因图片不同被全组�
   const replay=await st.applyRecipe(parts,defaults(parts),recipe,options.scope);
   assert.deepEqual(replay.plans.F01S01.photos,pl.F01S01.photos);
   pl.F01S01.photos={0:'平铺正面'};assert.throws(()=>st.clean(parts,pl,options),/重复用于/);
-  pl.F01S01.photos={5:'平铺正面'};assert.throws(()=>st.clean(parts,pl,options),/图片列/);
+  pl.F01S01.photos={5:'平铺正面'};assert.throws(()=>st.clean(parts,pl,options),/图片对应规则无效/);
 });
 test('业务原图与财务完全分开，受限表不可单独取图，选图后的源文件变化拒绝交付',async()=>{
   const financial=csv('主体代号,渠道,期间,款号,版次,统计口径,净收入,成本,渠道费\nA,天猫,9月,0109,01,结算,546,84.10,10');
